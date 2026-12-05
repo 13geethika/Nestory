@@ -1,0 +1,52 @@
+:root {
+  /* Warm off-white & surface palette */
+  --bg-canvas: #f6f5f1;
+  --bg-sidebar: #fafaf7;
+  --bg-surface: #ffffff;
+  --bg-inset: #f4f3ee;
+  --bg-hover: #efede6;
+  --bg-elevated: #fcfcfa;
+
+  /* Charcoal-green typography */
+  --text-primary: #1a2922;
+  --text-secondary: #56655e;
+  --text-muted: #7d8b84;
+  --text-on-accent: #ffffff;
+
+  /* Forest green accents */
+  --accent-forest: #1f5744;
+  --accent-forest-hover: #174535;
+  --accent-forest-soft: #e8f1ec;
+  --accent-forest-border: #cde0d5;
+
+  /* Restrained ochre highlights */
+  --accent-ochre: #c7983e;
+  --accent-ochre-deep: #9c7222;
+  --accent-ochre-soft: #f7f1e2;
+
+  /* Muted terracotta for balances owed / high budget usage */
+  --accent-terracotta: #a75848;
+  --accent-terracotta-bar: #c36f5a;
+  --accent-terracotta-soft: #f8ece8;
+
+  /* Borders & dividers */
+  --border-subtle: #e7e5de;
+  --border-divider: #efede7;
+  --border-strong: #d5d2c8;
+
+  /* Radius & elevation */
+  --radius-sm: 8px;
+  --radius-md: 12px;
+  --radius-lg: 14px;
+  --radius-pill: 999px;
+
+  --shadow-card: 0 1px 2px rgba(26, 41, 34, 0.035);
+  --shadow-popover: 0 10px 28px rgba(26, 41, 34, 0.1), 0 2px 6px rgba(26, 41, 34, 0.05);
+
+  /* Layout */
+  --sidebar-width: 248px;
+  --topbar-height: 60px;
+
+  /* Font */
+  --font-sans: 'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+}

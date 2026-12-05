@@ -1,0 +1,138 @@
+.card {
+  background: var(--bg-surface);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-lg);
+  box-shadow: var(--shadow-card);
+  padding: 20px 22px;
+}
+
+.cardHeader {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 16px;
+}
+
+.cardTitle {
+  font-size: 15px;
+  font-weight: 600;
+  color: var(--text-primary);
+  letter-spacing: -0.01em;
+}
+
+.cardSubtitle {
+  font-size: 12.5px;
+  color: var(--text-muted);
+  margin-top: 2px;
+}
+
+.linkAction {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--text-secondary);
+  padding: 4px 8px;
+  border-radius: 7px;
+  transition: background-color 140ms ease, color 140ms ease;
+  white-space: nowrap;
+}
+
+.linkAction:hover {
+  background: var(--bg-inset);
+  color: var(--text-primary);
+}
+
+.badgeShared {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 8px;
+  border-radius: var(--radius-pill);
+  background: var(--accent-forest-soft);
+  color: var(--accent-forest);
+  font-size: 11px;
+  font-weight: 600;
+}
+
+.badgePersonal {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 8px;
+  border-radius: var(--radius-pill);
+  background: var(--bg-inset);
+  border: 1px solid var(--border-subtle);
+  color: var(--text-secondary);
+  font-size: 11px;
+  font-weight: 600;
+}
+
+.primaryBtn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  padding: 9px 15px;
+  border-radius: 9px;
+  background: var(--accent-forest);
+  color: var(--text-on-accent);
+  font-size: 13px;
+  font-weight: 600;
+  transition: background-color 140ms ease;
+}
+
+.primaryBtn:hover {
+  background: var(--accent-forest-hover);
+}
+
+.secondaryBtn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  padding: 8px 13px;
+  border-radius: 9px;
+  background: var(--bg-surface);
+  border: 1px solid var(--border-subtle);
+  color: var(--text-primary);
+  font-size: 12.5px;
+  font-weight: 600;
+  transition: background-color 140ms ease, border-color 140ms ease;
+}
+
+.secondaryBtn:hover {
+  background: var(--bg-inset);
+  border-color: var(--border-strong);
+}
+
+.progressTrack {
+  width: 100%;
+  height: 7px;
+  background: #edeae2;
+  border-radius: var(--radius-pill);
+  overflow: hidden;
+}
+
+.progressFillForest {
+  height: 100%;
+  border-radius: var(--radius-pill);
+  background: var(--accent-forest);
+  transition: width 260ms ease;
+}
+
+.progressFillOchre {
+  height: 100%;
+  border-radius: var(--radius-pill);
+  background: var(--accent-ochre);
+  transition: width 260ms ease;
+}
+
+.progressFillTerracotta {
+  height: 100%;
+  border-radius: var(--radius-pill);
+  background: var(--accent-terracotta-bar);
+  transition: width 260ms ease;
+}
