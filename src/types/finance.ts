@@ -39,7 +39,7 @@ export type PaymentMethod =
 
 export type BudgetTone = 'forest' | 'ochre' | 'terracotta';
 
-export type MonthKey = '2026-11' | '2026-10' | '2026-09';
+export type MonthKey = '2026-12' | '2026-11' | '2026-10' | '2026-09';
 
 export type SplitMethod = 'equal' | 'percentage' | 'custom';
 

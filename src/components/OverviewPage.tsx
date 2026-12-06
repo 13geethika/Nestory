@@ -120,6 +120,8 @@ export function OverviewPage({
     : 0;
 
   const isOverBudget = metrics.budgetRemaining < 0;
+  const isApproachingBudget =
+    !isOverBudget && metrics.totalBudgetLimit > 0 && metrics.spent / metrics.totalBudgetLimit >= 0.8;
 
   const enabledWidgets = widgets.filter(
     (w) => w.enabled && (space === 'household' || w.id !== 'splits_preview')
@@ -356,7 +358,9 @@ export function OverviewPage({
                     style={{ fontSize: '12px', color: '#7D8B84', marginTop: 1 }}
                   >
                     Target {formatMoney(activeGoal.targetAmount, currency)} · due{' '}
-                    {formatLocalizedDate(activeGoal.targetDate, language, country)}
+                    {formatLocalizedDate(activeGoal.targetDate, language, country, {
+                      includeYear: true,
+                    })}
                   </div>
                   <div className={shared.progressTrack} style={{ marginTop: 8, height: 6 }}>
                     <div
@@ -528,24 +532,35 @@ export function OverviewPage({
                 <span className={styles.summaryLabel}>
                   {space === 'personal' ? t.personalIncome : t.householdIncome}
                 </span>
-                <span className={`${styles.summaryValue} tabular-nums`}>
+                <span className={`${styles.summaryValue} ${styles.summaryValueSavings} tabular-nums`}>
                   {formatMoney(metrics.income, currency)}
                 </span>
                 <span className={styles.summaryMeta}>
                   {space === 'personal'
-                    ? 'Private + shared income'
+                    ? 'Your recorded income'
                     : `${metrics.incomeContributorCount} contributors shared`}
                 </span>
               </div>
 
               <div className={styles.summaryCell}>
                 <span className={styles.summaryLabel}>{t.spending}</span>
-                <span className={`${styles.summaryValue} ${styles.summaryValueSpent} tabular-nums`}>
+                <span
+                  className={`${styles.summaryValue} tabular-nums`}
+                  style={{
+                    color: isOverBudget
+                      ? '#A75848'
+                      : isApproachingBudget
+                        ? '#9C7222'
+                        : '#1A2922',
+                  }}
+                >
                   {formatMoney(metrics.spent, currency)}
                 </span>
                 <span
                   className={styles.summaryMeta}
-                  style={{ color: isOverBudget ? '#A75848' : undefined }}
+                  style={{
+                    color: isOverBudget ? '#A75848' : isApproachingBudget ? '#9C7222' : undefined,
+                  }}
                 >
                   {isOverBudget
                     ? `${formatMoney(Math.abs(metrics.budgetRemaining), currency)} over budget`
@@ -554,12 +569,15 @@ export function OverviewPage({
               </div>
 
               <div className={styles.summaryCell}>
-                <span className={styles.summaryLabel}>Left to plan</span>
-                <span className={`${styles.summaryValue} ${styles.summaryValueSavings} tabular-nums`}>
+                <span className={styles.summaryLabel}>Income left after spending</span>
+                <span className={`${styles.summaryValue} tabular-nums`}>
                   {formatMoney(metrics.availableToPlan, currency)}
                 </span>
-                <span className={`${styles.summaryMeta} tabular-nums`}>
-                  {formatMoney(Math.max(0, metrics.budgetRemaining), currency)} {t.budgetRemaining}
+                <span
+                  className={styles.summaryMeta}
+                  style={{ whiteSpace: 'normal', lineHeight: 1.35 }}
+                >
+                  Based on tracked transactions; not your account balance.
                 </span>
               </div>
             </section>

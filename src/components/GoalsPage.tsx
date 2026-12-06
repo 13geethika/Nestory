@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { PiggyBank, Plus } from 'lucide-react';
-import { formatLocalizedDate, formatMoney, getCurrencyPrefix } from '../lib/currency';
+import { formatLocalizedDate, formatMoney, getCurrencyPrefix, getTodayLocalIso } from '../lib/currency';
 import { getTranslations } from '../lib/i18n';
 import type {
   CountryCode,
@@ -37,6 +37,7 @@ export function GoalsPage({
 }: GoalsPageProps) {
   const [contribAmounts, setContribAmounts] = useState<Record<string, string>>({});
   const t = getTranslations(language);
+  const todayIso = getTodayLocalIso();
 
   const totalSaved = goals.reduce(
     (sum, g) => sum + g.contributions.reduce((s, c) => s + c.amount, 0),
@@ -61,7 +62,11 @@ export function GoalsPage({
             {space === 'personal'
               ? `Private savings goals for ${currentUser.firstName}`
               : `Shared savings goals for ${householdName ?? 'your household'}`}{' '}
-            · {formatMoney(totalSaved, currency)} of {formatMoney(totalTarget, currency)} recorded
+            · {formatMoney(totalSaved, currency)} of {formatMoney(totalTarget, currency)} recorded.
+          </p>
+          <p style={{ fontSize: 12.5, color: '#7D8B84', marginTop: 3 }}>
+            Goals track your manual contributions toward a target; they don’t represent a bank
+            balance.
           </p>
         </div>
 
@@ -90,6 +95,7 @@ export function GoalsPage({
             const totalRecorded = goal.contributions.reduce((s, c) => s + c.amount, 0);
             const remaining = Math.max(0, goal.targetAmount - totalRecorded);
             const pct = Math.min(100, Math.round((totalRecorded / goal.targetAmount) * 100));
+            const isOverdue = goal.targetDate < todayIso && totalRecorded < goal.targetAmount;
             const inputVal = contribAmounts[goal.id] ?? '';
 
             return (
@@ -115,25 +121,36 @@ export function GoalsPage({
                     </div>
                     <div>
                       <div style={{ fontSize: 15, fontWeight: 600 }}>{goal.title}</div>
-                      <div className="tabular-nums" style={{ fontSize: 12, color: '#7D8B84' }}>
-                        Target {formatMoney(goal.targetAmount, currency)} · due{' '}
-                        {formatLocalizedDate(goal.targetDate, language, country)}
+                      <div
+                        className="tabular-nums"
+                        style={{
+                          fontSize: 12,
+                          color: isOverdue ? '#A75848' : '#7D8B84',
+                          fontWeight: isOverdue ? 600 : 400,
+                          marginTop: 1,
+                        }}
+                      >
+                        Target {formatMoney(goal.targetAmount, currency)} ·{' '}
+                        {isOverdue ? 'Overdue' : 'Due'}{' '}
+                        {formatLocalizedDate(goal.targetDate, language, country, {
+                          includeYear: true,
+                        })}
                       </div>
                     </div>
                   </div>
 
                   <div className="tabular-nums" style={{ textAlign: 'right' }}>
-                    <div style={{ fontSize: 15, fontWeight: 700 }}>
+                    <div style={{ fontSize: 15, fontWeight: 700, color: '#1F5744' }}>
                       {formatMoney(totalRecorded, currency)}
                     </div>
-                    <div style={{ fontSize: 12, color: '#1F5744', fontWeight: 600 }}>
+                    <div style={{ fontSize: 12, color: '#56655E', fontWeight: 500 }}>
                       {pct}% · {formatMoney(remaining, currency)} left
                     </div>
                   </div>
                 </div>
 
                 <div className={shared.progressTrack}>
-                  <div className={shared.progressFillOchre} style={{ width: `${pct}%` }} />
+                  <div className={shared.progressFillForest} style={{ width: `${pct}%` }} />
                 </div>
 
                 {goal.contributions.length > 0 && (
@@ -160,10 +177,11 @@ export function GoalsPage({
                         }}
                       >
                         <span>
-                          {c.memberName} · {formatLocalizedDate(c.dateIso, language, country)}
+                          {c.memberName} ·{' '}
+                          {formatLocalizedDate(c.dateIso, language, country, { includeYear: true })}
                           {c.note ? ` (${c.note})` : ''}
                         </span>
-                        <span className="tabular-nums" style={{ fontWeight: 600, color: '#1A2922' }}>
+                        <span className="tabular-nums" style={{ fontWeight: 600, color: '#1F5744' }}>
                           +{formatMoney(c.amount, currency)}
                         </span>
                       </div>
@@ -188,7 +206,7 @@ export function GoalsPage({
                     onChange={(e) =>
                       setContribAmounts((prev) => ({ ...prev, [goal.id]: e.target.value }))
                     }
-                    placeholder={`Record contribution (${getCurrencyPrefix(currency)})`}
+                    placeholder={`Amount (${getCurrencyPrefix(currency)})`}
                     style={{
                       flex: 1,
                       padding: '8px 10px',
@@ -199,7 +217,7 @@ export function GoalsPage({
                     }}
                   />
                   <button type="submit" className={shared.secondaryBtn}>
-                    Record
+                    Add contribution
                   </button>
                 </form>
               </section>

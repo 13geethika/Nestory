@@ -56,6 +56,7 @@ import {
   HouseholdActionModal,
   InviteMemberModal,
   NewGoalModal,
+  ShareConfirmModal,
   TransactionModal,
 } from './components/Modals';
 import styles from './App.module.css';
@@ -87,6 +88,9 @@ export function App() {
   );
 
   const [transactions, setTransactions] = useState<Transaction[]>(INITIAL_TRANSACTIONS);
+  const [recentlyDeletedTx, setRecentlyDeletedTx] = useState<Transaction | null>(null);
+  const [pendingShareTx, setPendingShareTx] = useState<Transaction | null>(null);
+
   const [budgetPlans, setBudgetPlans] = useState<BudgetPlan[]>(INITIAL_BUDGET_PLANS);
   const [goals, setGoals] = useState<SavingsGoal[]>(INITIAL_SAVINGS_GOALS);
   const [expenseGroups, setExpenseGroups] = useState<ExpenseGroup[]>(INITIAL_EXPENSE_GROUPS);
@@ -311,35 +315,55 @@ export function App() {
           return { ...draft, id: existingId };
         })
       );
+      setSelectedMonth(draft.monthKey);
       return;
     }
 
     const newTx: Transaction = { ...draft, id: `tx-${Date.now()}` };
     setTransactions((prev) => [newTx, ...prev]);
+    setSelectedMonth(newTx.monthKey);
     void persistTransactionToSupabase(newTx, activeCurrency);
   };
 
   const handleDeleteTransaction = (txId: string) => {
+    const target = transactions.find((t) => t.id === txId && t.payerId === currentUser.id);
+    if (!target) return;
+    setRecentlyDeletedTx(target);
+    setTransactions((prev) => prev.filter((tx) => tx.id !== txId));
+  };
+
+  const handleUndoDelete = () => {
+    if (!recentlyDeletedTx) return;
+    setTransactions((prev) => [recentlyDeletedTx, ...prev]);
+    setRecentlyDeletedTx(null);
+  };
+
+  // Explain before changing Personal -> Shared; allow Shared -> Personal directly
+  const handleRequestToggleVisibility = (tx: Transaction) => {
+    if (tx.payerId !== currentUser.id) return;
+    if (tx.visibility === 'personal') {
+      setPendingShareTx(tx);
+      return;
+    }
+
     setTransactions((prev) =>
-      prev.filter((tx) => !(tx.id === txId && tx.payerId === currentUser.id))
+      prev.map((item) => {
+        if (item.id !== tx.id) return item;
+        void updateTransactionVisibilityInSupabase(item.id, 'personal');
+        return { ...item, visibility: 'personal', householdId: undefined };
+      })
     );
   };
 
-  const handleToggleVisibility = (txId: string) => {
-    const fallbackHouseholdId = activeHousehold?.id ?? memberHouseholds[0]?.id;
+  const handleConfirmShare = (txId: string, householdId: string) => {
     setTransactions((prev) =>
-      prev.map((tx) => {
-        if (tx.id !== txId || tx.payerId !== currentUser.id) return tx;
-        if (tx.visibility === 'personal' && !fallbackHouseholdId) return tx;
-        const nextVisibility = tx.visibility === 'shared' ? 'personal' : 'shared';
-        void updateTransactionVisibilityInSupabase(tx.id, nextVisibility);
-        return {
-          ...tx,
-          visibility: nextVisibility,
-          householdId: nextVisibility === 'shared' ? fallbackHouseholdId : undefined,
-        };
+      prev.map((item) => {
+        if (item.id !== txId || item.payerId !== currentUser.id) return item;
+        void updateTransactionVisibilityInSupabase(item.id, 'shared');
+        return { ...item, visibility: 'shared', householdId };
       })
     );
+    setPendingShareTx(null);
   };
 
   const handleSendInvite = (email: string, role: 'member' | 'owner') => {
@@ -426,11 +450,9 @@ export function App() {
     ]);
   };
 
-  const handleAdjustBudgetLimit = (budgetId: string, delta: number) => {
+  const handleSetBudgetLimit = (budgetId: string, limitAmount: number) => {
     setBudgetPlans((prev) =>
-      prev.map((b) =>
-        b.id === budgetId ? { ...b, limitAmount: Math.max(100, b.limitAmount + delta) } : b
-      )
+      prev.map((b) => (b.id === budgetId ? { ...b, limitAmount: Math.max(1, limitAmount) } : b))
     );
   };
 
@@ -453,7 +475,7 @@ export function App() {
                   memberId: currentUser.id,
                   memberName: currentUser.firstName,
                   amount,
-                  dateIso: '2026-11-29',
+                  dateIso: '2026-12-06',
                   note,
                 },
               ],
@@ -513,7 +535,7 @@ export function App() {
                   groupId: params.groupId,
                   title: params.title,
                   paidById: params.paidById,
-                  dateIso: '2026-11-29',
+                  dateIso: '2026-12-06',
                   totalAmount: params.totalAmount,
                   splitMethod: params.splitMethod,
                   allocations: params.allocations,
@@ -540,7 +562,7 @@ export function App() {
       fromMemberId: params.fromMemberId,
       toMemberId: params.toMemberId,
       amount: params.amount,
-      dateIso: '2026-11-29',
+      dateIso: '2026-12-06',
       note: params.note,
     };
     setExpenseGroups((prev) =>
@@ -623,7 +645,10 @@ export function App() {
               onOpenCustomize={() => setCustomizeOpen(true)}
               onResetWidgets={handleResetWidgets}
               onNavigate={setActivePage}
-              onToggleVisibility={handleToggleVisibility}
+              onToggleVisibility={(txId) => {
+                const found = transactions.find((t) => t.id === txId);
+                if (found) handleRequestToggleVisibility(found);
+              }}
               onEditTransaction={(tx) => {
                 setEditingTx(tx);
                 setTxModalOpen(true);
@@ -640,16 +665,14 @@ export function App() {
               country={activeCountry}
               language={currentUser.language}
               currentUserId={currentUser.id}
-              onToggleVisibility={handleToggleVisibility}
+              recentlyDeletedTx={recentlyDeletedTx}
+              onUndoDelete={handleUndoDelete}
+              onRequestToggleVisibility={handleRequestToggleVisibility}
               onEditTransaction={(tx) => {
                 setEditingTx(tx);
                 setTxModalOpen(true);
               }}
               onDeleteTransaction={handleDeleteTransaction}
-              onOpenAddTransaction={() => {
-                setEditingTx(null);
-                setTxModalOpen(true);
-              }}
             />
           )}
 
@@ -660,7 +683,7 @@ export function App() {
               currency={activeCurrency}
               language={currentUser.language}
               metrics={metrics}
-              onAdjustBudgetLimit={handleAdjustBudgetLimit}
+              onSetBudgetLimit={handleSetBudgetLimit}
               onAddBudgetCategory={handleAddBudgetCategory}
             />
           )}
@@ -699,6 +722,8 @@ export function App() {
               householdName={activeHousehold?.name}
               period={period}
               onChangePeriod={setPeriod}
+              selectedMonth={selectedMonth}
+              onChangeMonth={setSelectedMonth}
               currency={activeCurrency}
               language={currentUser.language}
               metrics={metrics}
@@ -725,6 +750,17 @@ export function App() {
           selectedMonth={selectedMonth}
           editingTx={editingTx}
           onSave={handleSaveTransaction}
+        />
+      )}
+
+      {pendingShareTx && (
+        <ShareConfirmModal
+          key={pendingShareTx.id}
+          transaction={pendingShareTx}
+          households={memberHouseholds}
+          currency={activeCurrency}
+          onCancel={() => setPendingShareTx(null)}
+          onConfirmShare={handleConfirmShare}
         />
       )}
 

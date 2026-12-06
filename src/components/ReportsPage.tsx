@@ -8,6 +8,8 @@ import {
   XAxis,
   YAxis,
 } from 'recharts';
+import { ChevronLeft, ChevronRight } from 'lucide-react';
+import { MONTH_OPTIONS } from '../data/sampleData';
 import { buildCategoryPieSlices, buildTransactionPieSlices } from '../lib/categoryPie';
 import { formatMoney } from '../lib/currency';
 import type { DerivedMetrics } from '../lib/financeSelectors';
@@ -17,6 +19,7 @@ import type {
   CashFlowPoint,
   CurrencyCode,
   LanguageCode,
+  MonthKey,
   PeriodGranularity,
   SpaceKind,
   Transaction,
@@ -30,6 +33,8 @@ interface ReportsPageProps {
   householdName?: string;
   period: PeriodGranularity;
   onChangePeriod: (period: PeriodGranularity) => void;
+  selectedMonth: MonthKey;
+  onChangeMonth: (month: MonthKey) => void;
   currency: CurrencyCode;
   language: LanguageCode;
   metrics: DerivedMetrics;
@@ -86,6 +91,8 @@ export function ReportsPage({
   householdName,
   period,
   onChangePeriod,
+  selectedMonth,
+  onChangeMonth,
   currency,
   language,
   metrics,
@@ -99,6 +106,9 @@ export function ReportsPage({
   const latestPoint = cashFlow[cashFlow.length - 1];
   const periodIncome = latestPoint?.income ?? (metrics.income || 1);
   const scale = PERIOD_SCALE[period];
+
+  const currentMonthIdx = MONTH_OPTIONS.findIndex((m) => m.key === selectedMonth);
+  const activeMonthLabel = MONTH_OPTIONS[currentMonthIdx]?.label ?? 'November 2026';
 
   const { slices: expenseSlices, totalExpenses } = useMemo(
     () =>
@@ -157,6 +167,7 @@ export function ReportsPage({
           </p>
         </div>
 
+        {/* Unified period & section controls */}
         <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
           <div
             style={{
@@ -293,7 +304,12 @@ export function ReportsPage({
                   {periodNoun} {measure === 'income' ? 'income' : 'expense'} trend
                 </h2>
                 <p className={shared.cardSubtitle}>
-                  Hover any point to inspect that period’s total
+                  {period === 'weekly'
+                    ? 'Last 6 weeks'
+                    : period === 'monthly'
+                      ? 'Last 6 months'
+                      : 'Last 5 years'}{' '}
+                  · Hover any point to inspect that period’s total
                 </p>
               </div>
               <CashFlowChart data={cashFlow} currency={currency} measure={measure} height={280} />
@@ -302,21 +318,87 @@ export function ReportsPage({
 
           {reportTab === 'breakdown' && (
             <div>
-              <div style={{ marginBottom: 16 }}>
-                <h2 className={shared.cardTitle}>
-                  {measure === 'income' ? 'Income sources' : 'Expense breakdown'}
-                </h2>
-                <p className={shared.cardSubtitle}>
-                  {periodNoun} distribution across top categories (remaining grouped into Others)
-                </p>
+              <div
+                style={{
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'space-between',
+                  gap: 12,
+                  flexWrap: 'wrap',
+                  marginBottom: 16,
+                }}
+              >
+                <div>
+                  <h2 className={shared.cardTitle}>
+                    {measure === 'income' ? 'Income sources' : 'Expense breakdown'}
+                  </h2>
+                  <p className={shared.cardSubtitle}>
+                    {period === 'monthly'
+                      ? `Category shares for ${activeMonthLabel}`
+                      : `${periodNoun} estimate across top categories`}
+                  </p>
+                </div>
+
+                {period === 'monthly' && (
+                  <div
+                    style={{
+                      display: 'inline-flex',
+                      alignItems: 'center',
+                      gap: 4,
+                      background: '#FAFAF7',
+                      border: '1px solid #E7E5DE',
+                      borderRadius: 8,
+                      padding: '3px 6px',
+                    }}
+                  >
+                    <button
+                      type="button"
+                      disabled={currentMonthIdx >= MONTH_OPTIONS.length - 1}
+                      onClick={() =>
+                        onChangeMonth(MONTH_OPTIONS[currentMonthIdx + 1].key)
+                      }
+                      aria-label="Previous month"
+                      style={{
+                        width: 22,
+                        height: 22,
+                        display: 'grid',
+                        placeItems: 'center',
+                        color:
+                          currentMonthIdx >= MONTH_OPTIONS.length - 1 ? '#C7C4BA' : '#56655E',
+                      }}
+                    >
+                      <ChevronLeft size={14} />
+                    </button>
+                    <span style={{ fontSize: 12.5, fontWeight: 600, padding: '0 4px' }}>
+                      {activeMonthLabel}
+                    </span>
+                    <button
+                      type="button"
+                      disabled={currentMonthIdx <= 0}
+                      onClick={() =>
+                        onChangeMonth(MONTH_OPTIONS[currentMonthIdx - 1].key)
+                      }
+                      aria-label="Next month"
+                      style={{
+                        width: 22,
+                        height: 22,
+                        display: 'grid',
+                        placeItems: 'center',
+                        color: currentMonthIdx <= 0 ? '#C7C4BA' : '#56655E',
+                      }}
+                    >
+                      <ChevronRight size={14} />
+                    </button>
+                  </div>
+                )}
               </div>
+
               <CategorySpendingPie
                 slices={activeSlices}
                 totalExpenses={activePieTotal}
                 currency={currency}
                 centerLabel={measure === 'income' ? t.income : t.expenses}
                 measureLabel={measure === 'income' ? 'income' : 'expenses'}
-                periodLabel={periodNoun.toLowerCase()}
               />
             </div>
           )}
@@ -326,7 +408,8 @@ export function ReportsPage({
               <div>
                 <h2 className={shared.cardTitle}>{periodNoun} period comparison</h2>
                 <p className={shared.cardSubtitle}>
-                  Side-by-side comparison of income vs. expenses across recent periods
+                  Side-by-side comparison of income vs. expenses across recent{' '}
+                  {period === 'weekly' ? 'weeks' : period === 'monthly' ? 'months' : 'years'}
                 </p>
               </div>
 

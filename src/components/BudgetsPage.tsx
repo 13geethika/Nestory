@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { AlertTriangle, Plus } from 'lucide-react';
+import { AlertTriangle, Pencil, Plus } from 'lucide-react';
 import { formatMoney, getCurrencyPrefix } from '../lib/currency';
 import type { DerivedMetrics } from '../lib/financeSelectors';
 import { getTranslations } from '../lib/i18n';
@@ -12,7 +12,7 @@ interface BudgetsPageProps {
   currency: CurrencyCode;
   language: LanguageCode;
   metrics: DerivedMetrics;
-  onAdjustBudgetLimit: (budgetId: string, delta: number) => void;
+  onSetBudgetLimit: (budgetId: string, limitAmount: number) => void;
   onAddBudgetCategory: (category: string, limitAmount: number) => void;
 }
 
@@ -22,18 +22,19 @@ export function BudgetsPage({
   currency,
   language,
   metrics,
-  onAdjustBudgetLimit,
+  onSetBudgetLimit,
   onAddBudgetCategory,
 }: BudgetsPageProps) {
   const [adding, setAdding] = useState(false);
   const [newCategory, setNewCategory] = useState('');
   const [newLimit, setNewLimit] = useState('');
+  const [editingId, setEditingId] = useState<string | null>(null);
+  const [editingValue, setEditingValue] = useState('');
 
   const t = getTranslations(language);
   const isOver = metrics.budgetRemaining < 0;
   const isApproaching =
-    !isOver && metrics.totalBudgetLimit > 0 && metrics.spent / metrics.totalBudgetLimit >= 0.85;
-  const stepSize = currency === 'INR' ? 2000 : 100;
+    !isOver && metrics.totalBudgetLimit > 0 && metrics.spent / metrics.totalBudgetLimit >= 0.8;
 
   const handleAddSubmit = (e: React.FormEvent) => {
     e.preventDefault();
@@ -114,7 +115,7 @@ export function BudgetsPage({
               required
               value={newLimit}
               onChange={(e) => setNewLimit(e.target.value)}
-              placeholder="400"
+              placeholder="Enter limit"
               style={{
                 padding: '8px 10px',
                 borderRadius: 8,
@@ -170,9 +171,6 @@ export function BudgetsPage({
               {formatMoney(Math.abs(metrics.budgetRemaining), currency)}
             </p>
           </div>
-          <span style={{ fontSize: 12, color: '#7D8B84' }}>
-            Step: {formatMoney(stepSize, currency)}
-          </span>
         </div>
 
         <div style={{ display: 'flex', flexDirection: 'column', gap: 18 }}>
@@ -185,6 +183,7 @@ export function BudgetsPage({
                 : b.tone === 'terracotta'
                   ? shared.progressFillTerracotta
                   : shared.progressFillForest;
+            const isEditing = editingId === b.id;
 
             return (
               <div key={b.id} style={{ display: 'flex', flexDirection: 'column', gap: 7 }}>
@@ -203,7 +202,13 @@ export function BudgetsPage({
                       className="tabular-nums"
                       style={{
                         fontSize: 12,
-                        color: remaining < 0 ? '#A75848' : '#7D8B84',
+                        color:
+                          remaining < 0
+                            ? '#A75848'
+                            : b.tone === 'ochre'
+                              ? '#9C7222'
+                              : '#1F5744',
+                        fontWeight: 500,
                         marginLeft: 8,
                       }}
                     >
@@ -213,43 +218,86 @@ export function BudgetsPage({
                     </span>
                   </div>
 
-                  <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
                     <span className="tabular-nums" style={{ fontSize: 12.5, color: '#56655E' }}>
                       {formatMoney(b.spentCad, currency)} /{' '}
                       {formatMoney(b.limitCad, currency, { bareNumber: true })}
                     </span>
-                    {!b.id.startsWith('adhoc-') && (
-                      <>
+
+                    {!b.id.startsWith('adhoc-') &&
+                      (isEditing ? (
+                        <form
+                          onSubmit={(e) => {
+                            e.preventDefault();
+                            const nextVal = Number(editingValue);
+                            if (nextVal > 0) {
+                              onSetBudgetLimit(b.id, Math.round(nextVal));
+                            }
+                            setEditingId(null);
+                          }}
+                          style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}
+                        >
+                          <input
+                            type="number"
+                            min={1}
+                            required
+                            value={editingValue}
+                            onChange={(e) => setEditingValue(e.target.value)}
+                            aria-label={`New limit for ${b.category}`}
+                            style={{
+                              width: 88,
+                              padding: '4px 7px',
+                              borderRadius: 6,
+                              border: '1px solid #1F5744',
+                              background: '#FFFFFF',
+                              fontSize: 12.5,
+                            }}
+                          />
+                          <button
+                            type="submit"
+                            style={{
+                              padding: '4px 8px',
+                              borderRadius: 6,
+                              background: '#1F5744',
+                              color: '#FFFFFF',
+                              fontSize: 12,
+                              fontWeight: 600,
+                            }}
+                          >
+                            Save
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setEditingId(null)}
+                            style={{ fontSize: 12, color: '#56655E', padding: '4px 5px' }}
+                          >
+                            Cancel
+                          </button>
+                        </form>
+                      ) : (
                         <button
                           type="button"
-                          onClick={() => onAdjustBudgetLimit(b.id, -stepSize)}
+                          onClick={() => {
+                            setEditingId(b.id);
+                            setEditingValue(String(b.limitCad));
+                          }}
                           style={{
-                            width: 24,
-                            height: 24,
+                            display: 'inline-flex',
+                            alignItems: 'center',
+                            gap: 4,
+                            padding: '4px 8px',
                             borderRadius: 6,
                             border: '1px solid #E7E5DE',
-                            fontSize: 13,
+                            background: '#FAFAF7',
+                            color: '#1A2922',
+                            fontSize: 12,
+                            fontWeight: 600,
                           }}
-                          aria-label={`Decrease ${b.category} limit`}
                         >
-                          -
+                          <Pencil size={11} />
+                          <span>Edit limit</span>
                         </button>
-                        <button
-                          type="button"
-                          onClick={() => onAdjustBudgetLimit(b.id, stepSize)}
-                          style={{
-                            width: 24,
-                            height: 24,
-                            borderRadius: 6,
-                            border: '1px solid #E7E5DE',
-                            fontSize: 13,
-                          }}
-                          aria-label={`Increase ${b.category} limit`}
-                        >
-                          +
-                        </button>
-                      </>
-                    )}
+                      ))}
                   </div>
                 </div>
                 <div className={shared.progressTrack}>

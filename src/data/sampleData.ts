@@ -66,6 +66,7 @@ export const INITIAL_HOUSEHOLDS: Household[] = [
 ];
 
 export const MONTH_OPTIONS: { key: MonthKey; label: string }[] = [
+  { key: '2026-12', label: 'December 2026' },
   { key: '2026-11', label: 'November 2026' },
   { key: '2026-10', label: 'October 2026' },
   { key: '2026-09', label: 'September 2026' },

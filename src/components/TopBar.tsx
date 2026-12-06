@@ -71,10 +71,7 @@ export function TopBar({
   };
 
   const showMonthControl =
-    activePage === 'overview' ||
-    activePage === 'transactions' ||
-    activePage === 'budgets' ||
-    activePage === 'reports';
+    activePage === 'overview' || activePage === 'transactions' || activePage === 'budgets';
 
   return (
     <header className={styles.topbar}>

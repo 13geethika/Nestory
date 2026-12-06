@@ -261,26 +261,35 @@ export function Sidebar({
 
         <div className={styles.bottomGroup}>
           {space === 'personal' ? (
-            <section className={styles.inviteCard} aria-label="Optional household sharing">
-              <h2 className={styles.inviteTitle}>Sharing is optional</h2>
-              <p className={styles.inviteDesc}>
-                Keep your finances private, or open a shared household space when ready.
-              </p>
+            <div style={{ padding: '4px 4px 2px' }}>
               <button
                 type="button"
-                className={styles.inviteButton}
                 onClick={() => {
                   onOpenHouseholdAction();
                   onCloseMobile();
                 }}
+                style={{
+                  width: '100%',
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'space-between',
+                  gap: 8,
+                  padding: '8px 10px',
+                  borderRadius: 8,
+                  fontSize: 12.5,
+                  fontWeight: 500,
+                  color: '#56655E',
+                  textAlign: 'left',
+                }}
+                className={styles.navItem}
               >
-                <span style={{ display: 'inline-flex', alignItems: 'center', gap: 7 }}>
-                  <Users size={14} strokeWidth={2} />
+                <span style={{ display: 'inline-flex', alignItems: 'center', gap: 8 }}>
+                  <Users size={15} strokeWidth={1.75} />
                   <span>{t.createOrJoinHousehold}</span>
                 </span>
-                <ArrowUpRight size={14} strokeWidth={2} />
+                <ArrowUpRight size={13} />
               </button>
-            </section>
+            </div>
           ) : (
             <section className={styles.inviteCard} aria-label="Household invitation">
               <h2 className={styles.inviteTitle}>Household members</h2>

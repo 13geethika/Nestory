@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { ArrowDown, ArrowUp, Check, Copy, Info, Lock, RotateCcw, Trash2, Users, X } from 'lucide-react';
-import { getCurrencyPrefix } from '../lib/currency';
+import { formatMoney, getCurrencyPrefix, getTodayLocalIso } from '../lib/currency';
 import type {
   CountryCode,
   CurrencyCode,
@@ -44,6 +44,7 @@ const EXPENSE_CATEGORIES = [
 const INCOME_CATEGORIES = ['Salary', 'Consulting', 'Freelance', 'Gift', 'Other'];
 
 function inferMonthKey(isoDate: string, fallback: MonthKey): MonthKey {
+  if (isoDate.startsWith('2026-12')) return '2026-12';
   if (isoDate.startsWith('2026-10')) return '2026-10';
   if (isoDate.startsWith('2026-09')) return '2026-09';
   if (isoDate.startsWith('2026-11')) return '2026-11';
@@ -75,12 +76,7 @@ export function TransactionModal({
   editingTx,
   onSave,
 }: TransactionModalProps) {
-  const defaultDate =
-    selectedMonth === '2026-10'
-      ? '2026-10-28'
-      : selectedMonth === '2026-09'
-        ? '2026-09-25'
-        : '2026-11-29';
+  const defaultDate = getTodayLocalIso();
 
   const defaultVisibility: Visibility =
     editingTx?.visibility ?? (space === 'household' && activeHousehold ? 'shared' : 'personal');
@@ -240,7 +236,7 @@ export function TransactionModal({
                 required
                 value={amount}
                 onChange={(e) => setAmount(e.target.value)}
-                placeholder="125"
+                placeholder="0.00"
               />
             </div>
           </div>
@@ -250,7 +246,7 @@ export function TransactionModal({
             <div
               style={{
                 display: 'grid',
-                gridTemplateColumns: 'repeat(3, minmax(0, 1fr))',
+                gridTemplateColumns: 'repeat(2, minmax(0, 1fr))',
                 gap: 6,
               }}
             >
@@ -262,18 +258,17 @@ export function TransactionModal({
                     type="button"
                     onClick={() => setCategory(c)}
                     style={{
-                      padding: '7px 6px',
+                      padding: '8px 10px',
                       borderRadius: 8,
                       border: selected ? '1px solid #1F5744' : '1px solid #E7E5DE',
                       background: selected ? '#E8F1EC' : '#FAFAF7',
                       color: selected ? '#1F5744' : '#1A2922',
-                      fontSize: 11.5,
+                      fontSize: 12,
                       fontWeight: selected ? 600 : 500,
-                      whiteSpace: 'nowrap',
-                      overflow: 'hidden',
-                      textOverflow: 'ellipsis',
+                      textAlign: 'left',
+                      lineHeight: 1.25,
+                      whiteSpace: 'normal',
                     }}
-                    title={c}
                   >
                     {c}
                   </button>
@@ -285,7 +280,7 @@ export function TransactionModal({
           <div className={styles.twoCol}>
             <div className={styles.field}>
               <label className={styles.label} htmlFor="tx-method">
-                Account / Method
+                Payment method
               </label>
               <select
                 id="tx-method"
@@ -1136,6 +1131,126 @@ export function CustomizeOverviewModal({
           <button type="button" className={shared.primaryBtn} onClick={onClose}>
             Done
           </button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+interface ShareConfirmModalProps {
+  transaction: Transaction | null;
+  households: Household[];
+  currency: CurrencyCode;
+  onCancel: () => void;
+  onConfirmShare: (txId: string, householdId: string) => void;
+}
+
+export function ShareConfirmModal({
+  transaction,
+  households,
+  currency,
+  onCancel,
+  onConfirmShare,
+}: ShareConfirmModalProps) {
+  const [selectedHouseholdId, setSelectedHouseholdId] = useState(households[0]?.id ?? '');
+
+  if (!transaction) return null;
+
+  const targetHousehold = households.find((h) => h.id === selectedHouseholdId) ?? households[0];
+
+  return (
+    <div
+      className={styles.overlay}
+      role="dialog"
+      aria-modal="true"
+      aria-label="Confirm sharing transaction"
+    >
+      <div className={styles.dialog}>
+        <div className={styles.header}>
+          <div>
+            <h2 className={styles.title}>Share transaction with household?</h2>
+            <p className={styles.subtitle}>
+              This entry is currently Personal and visible only to you.
+            </p>
+          </div>
+          <button type="button" className={styles.closeBtn} onClick={onCancel} aria-label="Close">
+            <X size={17} />
+          </button>
+        </div>
+
+        <div
+          style={{
+            padding: '10px 12px',
+            borderRadius: 10,
+            background: '#F4F3EE',
+            border: '1px solid #E7E5DE',
+            fontSize: 13,
+          }}
+        >
+          <strong>{transaction.title}</strong> ·{' '}
+          <span className="tabular-nums">{formatMoney(transaction.amount, currency)}</span>
+        </div>
+
+        {households.length > 1 && (
+          <div className={styles.field}>
+            <label className={styles.label} htmlFor="share-hh">
+              Household
+            </label>
+            <select
+              id="share-hh"
+              className={styles.select}
+              value={targetHousehold?.id ?? ''}
+              onChange={(e) => setSelectedHouseholdId(e.target.value)}
+            >
+              {households.map((h) => (
+                <option key={h.id} value={h.id}>
+                  {h.name} ({h.currency})
+                </option>
+              ))}
+            </select>
+          </div>
+        )}
+
+        {targetHousehold ? (
+          <div
+            style={{
+              padding: '10px 12px',
+              borderRadius: 9,
+              background: '#E8F1EC',
+              border: '1px solid #CDE0D5',
+              display: 'flex',
+              gap: 8,
+              fontSize: 12.5,
+              color: '#1A2922',
+              lineHeight: 1.4,
+            }}
+          >
+            <Info size={16} color="#1F5744" style={{ flexShrink: 0, marginTop: 1 }} />
+            <span>
+              All members of <strong>{targetHousehold.name}</strong> (
+              {targetHousehold.members.map((m) => m.firstName).join(', ')}) will be able to see this
+              transaction, and it will be included in household totals.
+            </span>
+          </div>
+        ) : (
+          <p style={{ fontSize: 12.5, color: '#A75848' }}>
+            Set up or join a household first before sharing a transaction.
+          </p>
+        )}
+
+        <div className={styles.footer}>
+          <button type="button" className={shared.secondaryBtn} onClick={onCancel}>
+            Keep Personal
+          </button>
+          {targetHousehold && (
+            <button
+              type="button"
+              className={shared.primaryBtn}
+              onClick={() => onConfirmShare(transaction.id, targetHousehold.id)}
+            >
+              Share with household
+            </button>
+          )}
         </div>
       </div>
     </div>

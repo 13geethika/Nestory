@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react';
-import { Eye, EyeOff, Lock, Pencil, Search, Trash2, Users } from 'lucide-react';
+import { Eye, EyeOff, Lock, Pencil, RotateCcw, Search, Trash2, Users } from 'lucide-react';
 import { formatLocalizedDate, formatMoney } from '../lib/currency';
 import { getTranslations } from '../lib/i18n';
 import type {
@@ -21,10 +21,11 @@ interface TransactionsPageProps {
   country: CountryCode;
   language: LanguageCode;
   currentUserId: string;
-  onToggleVisibility: (txId: string) => void;
+  recentlyDeletedTx: Transaction | null;
+  onUndoDelete: () => void;
+  onRequestToggleVisibility: (tx: Transaction) => void;
   onEditTransaction: (tx: Transaction) => void;
   onDeleteTransaction: (txId: string) => void;
-  onOpenAddTransaction: () => void;
 }
 
 export function TransactionsPage({
@@ -35,15 +36,17 @@ export function TransactionsPage({
   country,
   language,
   currentUserId,
-  onToggleVisibility,
+  recentlyDeletedTx,
+  onUndoDelete,
+  onRequestToggleVisibility,
   onEditTransaction,
   onDeleteTransaction,
-  onOpenAddTransaction,
 }: TransactionsPageProps) {
   const [search, setSearch] = useState('');
   const [kindFilter, setKindFilter] = useState<'all' | TransactionKind>('all');
   const [visibilityFilter, setVisibilityFilter] = useState<'all' | Visibility>('all');
   const [categoryFilter, setCategoryFilter] = useState<string>('all');
+  const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
 
   const t = getTranslations(language);
 
@@ -74,30 +77,46 @@ export function TransactionsPage({
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 18 }}>
-      <div
-        style={{
-          display: 'flex',
-          alignItems: 'flex-end',
-          justifyContent: 'space-between',
-          gap: 16,
-          flexWrap: 'wrap',
-        }}
-      >
-        <div>
-          <h1 style={{ fontSize: 24, fontWeight: 700, letterSpacing: '-0.025em' }}>
-            {t.navTransactions}
-          </h1>
-          <p style={{ fontSize: 13.5, color: '#56655E', marginTop: 4 }}>
-            {space === 'personal'
-              ? 'Your Personal transactions and any entries you chose to share.'
-              : `Shared entries in ${householdName ?? 'this household'}. Private items never appear here.`}
-          </p>
-        </div>
-
-        <button type="button" className={shared.primaryBtn} onClick={onOpenAddTransaction}>
-          + {t.addTransaction}
-        </button>
+      <div>
+        <h1 style={{ fontSize: 24, fontWeight: 700, letterSpacing: '-0.025em' }}>
+          {t.navTransactions}
+        </h1>
+        <p style={{ fontSize: 13.5, color: '#56655E', marginTop: 4 }}>
+          {space === 'personal'
+            ? 'Your Personal transactions and any entries you chose to share.'
+            : `Shared entries in ${householdName ?? 'this household'}. Private items never appear here.`}
+        </p>
       </div>
+
+      {recentlyDeletedTx && (
+        <div
+          style={{
+            padding: '10px 14px',
+            borderRadius: 10,
+            background: '#F4F3EE',
+            border: '1px solid #D5D2C8',
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'space-between',
+            gap: 12,
+            fontSize: 13,
+          }}
+        >
+          <span>
+            Removed <strong>{recentlyDeletedTx.title}</strong> (
+            {formatMoney(recentlyDeletedTx.amount, currency)}).
+          </span>
+          <button
+            type="button"
+            className={shared.secondaryBtn}
+            onClick={onUndoDelete}
+            style={{ padding: '5px 10px' }}
+          >
+            <RotateCcw size={13} />
+            <span>Undo</span>
+          </button>
+        </div>
+      )}
 
       <section className={shared.card}>
         <div
@@ -120,7 +139,7 @@ export function TransactionsPage({
               type="text"
               value={search}
               onChange={(e) => setSearch(e.target.value)}
-              placeholder="Search title, category, or method..."
+              placeholder="Search title, category, or payment method..."
               style={{
                 width: '100%',
                 padding: '7.5px 10px 7.5px 32px',
@@ -206,17 +225,18 @@ export function TransactionsPage({
                 <th style={{ padding: '10px 8px', fontWeight: 600 }}>Date</th>
                 <th style={{ padding: '10px 8px', fontWeight: 600 }}>Title</th>
                 <th style={{ padding: '10px 8px', fontWeight: 600 }}>Category</th>
-                <th style={{ padding: '10px 8px', fontWeight: 600 }}>Method</th>
+                <th style={{ padding: '10px 8px', fontWeight: 600 }}>Payment method</th>
                 <th style={{ padding: '10px 8px', fontWeight: 600 }}>Visibility</th>
                 <th style={{ padding: '10px 8px', fontWeight: 600, textAlign: 'right' }}>Amount</th>
-                <th style={{ padding: '10px 8px', fontWeight: 600, textAlign: 'right' }}>Actions</th>
+                <th style={{ padding: '10px 8px', fontWeight: 600, textAlign: 'right' }}>Edit</th>
+                <th style={{ padding: '10px 8px', fontWeight: 600, textAlign: 'right' }}>Remove</th>
               </tr>
             </thead>
             <tbody>
               {filtered.length === 0 ? (
                 <tr>
                   <td
-                    colSpan={7}
+                    colSpan={8}
                     style={{ padding: '28px 8px', textAlign: 'center', color: '#7D8B84' }}
                   >
                     No matching transactions for the selected filters.
@@ -226,6 +246,7 @@ export function TransactionsPage({
                 filtered.map((tx) => {
                   const isOwn = tx.payerId === currentUserId;
                   const isIncome = tx.kind === 'income';
+                  const confirming = confirmDeleteId === tx.id;
                   return (
                     <tr key={tx.id} style={{ borderBottom: '1px solid #EFEDE7' }}>
                       <td
@@ -258,12 +279,12 @@ export function TransactionsPage({
                         <button
                           type="button"
                           disabled={!isOwn}
-                          onClick={() => isOwn && onToggleVisibility(tx.id)}
+                          onClick={() => isOwn && onRequestToggleVisibility(tx)}
                           className={
                             tx.visibility === 'shared' ? shared.badgeShared : shared.badgePersonal
                           }
                           title={
-                            isOwn ? 'Click to toggle Personal / Shared' : 'Shared by household member'
+                            isOwn ? 'Click to change Personal / Shared' : 'Shared by household member'
                           }
                           style={{ cursor: isOwn ? 'pointer' : 'default' }}
                         >
@@ -300,26 +321,77 @@ export function TransactionsPage({
                       </td>
                       <td style={{ padding: '12px 8px', textAlign: 'right', whiteSpace: 'nowrap' }}>
                         {isOwn ? (
-                          <div style={{ display: 'inline-flex', gap: 6 }}>
+                          <button
+                            type="button"
+                            onClick={() => onEditTransaction(tx)}
+                            title="Edit entry"
+                            style={{
+                              padding: '4px 8px',
+                              borderRadius: 6,
+                              color: '#56655E',
+                              fontSize: 12,
+                              fontWeight: 600,
+                              display: 'inline-flex',
+                              alignItems: 'center',
+                              gap: 4,
+                            }}
+                          >
+                            <Pencil size={13} />
+                            <span>Edit</span>
+                          </button>
+                        ) : (
+                          <span style={{ fontSize: 11.5, color: '#7D8B84' }}>View only</span>
+                        )}
+                      </td>
+                      <td style={{ padding: '12px 8px', textAlign: 'right', whiteSpace: 'nowrap' }}>
+                        {isOwn ? (
+                          confirming ? (
+                            <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  onDeleteTransaction(tx.id);
+                                  setConfirmDeleteId(null);
+                                }}
+                                style={{
+                                  padding: '4px 8px',
+                                  borderRadius: 6,
+                                  background: '#F8ECE8',
+                                  color: '#A75848',
+                                  fontSize: 11.5,
+                                  fontWeight: 700,
+                                }}
+                              >
+                                Confirm
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => setConfirmDeleteId(null)}
+                                style={{
+                                  padding: '4px 6px',
+                                  fontSize: 11.5,
+                                  color: '#56655E',
+                                }}
+                              >
+                                Cancel
+                              </button>
+                            </span>
+                          ) : (
                             <button
                               type="button"
-                              onClick={() => onEditTransaction(tx)}
-                              title="Edit entry"
-                              style={{ padding: 5, borderRadius: 6, color: '#56655E' }}
-                            >
-                              <Pencil size={14} />
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() => onDeleteTransaction(tx.id)}
-                              title="Delete entry"
-                              style={{ padding: 5, borderRadius: 6, color: '#A75848' }}
+                              onClick={() => setConfirmDeleteId(tx.id)}
+                              title="Remove entry"
+                              style={{
+                                padding: 5,
+                                borderRadius: 6,
+                                color: '#A75848',
+                              }}
                             >
                               <Trash2 size={14} />
                             </button>
-                          </div>
+                          )
                         ) : (
-                          <span style={{ fontSize: 11.5, color: '#7D8B84' }}>View only</span>
+                          <span style={{ fontSize: 11.5, color: '#7D8B84' }}>—</span>
                         )}
                       </td>
                     </tr>

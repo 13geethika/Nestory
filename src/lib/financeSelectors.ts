@@ -29,8 +29,8 @@ export interface DerivedMetrics {
 function getToneForUsage(spent: number, limit: number): BudgetTone {
   if (limit <= 0) return 'forest';
   const ratio = spent / limit;
-  if (ratio >= 0.88) return 'terracotta';
-  if (ratio >= 0.75) return 'ochre';
+  if (ratio >= 1) return 'terracotta';
+  if (ratio >= 0.8) return 'ochre';
   return 'forest';
 }
 

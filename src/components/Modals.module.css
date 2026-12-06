@@ -92,6 +92,11 @@
   background: #ffffff;
 }
 
+.input::placeholder {
+  color: #a4aeaa;
+  opacity: 1;
+}
+
 .twoCol {
   display: grid;
   grid-template-columns: 1fr 1fr;

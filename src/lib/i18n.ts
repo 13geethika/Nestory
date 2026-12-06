@@ -52,7 +52,7 @@ const EN: TranslationBundle = {
   householdSpace: 'Shared household',
   addTransaction: 'Add transaction',
   inviteMember: 'Invite a member',
-  createOrJoinHousehold: 'Create or join a household',
+  createOrJoinHousehold: 'Set up a household (optional)',
   personalIncome: 'Personal income',
   householdIncome: 'Household income',
   spending: 'Spending',
@@ -70,7 +70,7 @@ const EN: TranslationBundle = {
   sharedBadge: 'Shared',
   privacyNoteStrong: 'Private by default.',
   privacyNoteBody:
-    'New entries start as Personal and never appear in a household unless you explicitly share them.',
+    'Sharing changes who can see a transaction — Personal items never appear in a household unless you share them.',
   budgetApproaching: 'Approaching budget',
   budgetExceeded: 'Over budget',
   languageLabel: 'Language',
