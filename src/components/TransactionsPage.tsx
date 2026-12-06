@@ -1,16 +1,37 @@
-import { useState } from 'react';
-import { ArrowLeft, Eye, EyeOff, Lock, Search, Users } from 'lucide-react';
-import { formatAmount } from '../lib/currency';
-import type { CurrencyCode, Transaction, ViewMode, Visibility } from '../types/finance';
+import { useMemo, useState } from 'react';
+import {
+  ArrowLeft,
+  Eye,
+  EyeOff,
+  Lock,
+  Pencil,
+  Search,
+  Trash2,
+  Users,
+} from 'lucide-react';
+import { formatLocalizedDate, formatMoney } from '../lib/currency';
+import { getTranslations } from '../lib/i18n';
+import type {
+  CountryCode,
+  CurrencyCode,
+  LanguageCode,
+  Transaction,
+  ViewMode,
+  Visibility,
+} from '../types/finance';
 import shared from './SharedStyles.module.css';
 
 interface TransactionsPageProps {
   transactions: Transaction[];
   currency: CurrencyCode;
+  country: CountryCode;
+  language: LanguageCode;
   viewMode: ViewMode;
   onChangeViewMode: (mode: ViewMode) => void;
   currentUserId: string;
   onToggleVisibility: (txId: string) => void;
+  onEditTransaction: (tx: Transaction) => void;
+  onDeleteTransaction: (txId: string) => void;
   onOpenAddTransaction: () => void;
   onBackToOverview?: () => void;
 }
@@ -18,25 +39,41 @@ interface TransactionsPageProps {
 export function TransactionsPage({
   transactions,
   currency,
+  country,
+  language,
   viewMode,
   onChangeViewMode,
   currentUserId,
   onToggleVisibility,
+  onEditTransaction,
+  onDeleteTransaction,
   onOpenAddTransaction,
   onBackToOverview,
 }: TransactionsPageProps) {
   const [search, setSearch] = useState('');
   const [visibilityFilter, setVisibilityFilter] = useState<'all' | Visibility>('all');
+  const [categoryFilter, setCategoryFilter] = useState<string>('all');
+  const [dateFrom, setDateFrom] = useState('');
+  const [dateTo, setDateTo] = useState('');
 
-  const visibleTransactions = transactions.filter((tx) => {
-    // Enforce strict privacy: never show another member's personal transaction
-    if (tx.visibility === 'personal' && tx.payerId !== currentUserId) {
-      return false;
-    }
-    if (viewMode === 'personal' && tx.payerId !== currentUserId) {
-      return false;
-    }
+  const t = getTranslations(language);
+
+  const categories = useMemo(
+    () => Array.from(new Set(transactions.map((tx) => tx.category))).sort(),
+    [transactions]
+  );
+
+  const filtered = transactions.filter((tx) => {
     if (visibilityFilter !== 'all' && tx.visibility !== visibilityFilter) {
+      return false;
+    }
+    if (categoryFilter !== 'all' && tx.category !== categoryFilter) {
+      return false;
+    }
+    if (dateFrom && tx.occurredOn < dateFrom) {
+      return false;
+    }
+    if (dateTo && tx.occurredOn > dateTo) {
       return false;
     }
     if (search.trim()) {
@@ -44,7 +81,8 @@ export function TransactionsPage({
       return (
         tx.title.toLowerCase().includes(q) ||
         tx.category.toLowerCase().includes(q) ||
-        tx.payerName.toLowerCase().includes(q)
+        tx.payerName.toLowerCase().includes(q) ||
+        (tx.paymentMethod?.toLowerCase().includes(q) ?? false)
       );
     }
     return true;
@@ -70,14 +108,16 @@ export function TransactionsPage({
               style={{ paddingLeft: 0, marginBottom: 4 }}
             >
               <ArrowLeft size={14} />
-              <span>Back to Overview</span>
+              <span>{t.backToOverview}</span>
             </button>
           )}
           <h1 style={{ fontSize: 24, fontWeight: 700, letterSpacing: '-0.025em' }}>
-            Transactions
+            {t.navTransactions}
           </h1>
           <p style={{ fontSize: 13.5, color: '#56655E', marginTop: 4 }}>
-            Review shared household entries and toggle visibility on your own transactions.
+            {viewMode === 'household'
+              ? 'Showing shared household entries only. Switch to Personal to view your private entries.'
+              : 'Showing your private entries and your shared household contributions.'}
           </p>
         </div>
 
@@ -105,12 +145,12 @@ export function TransactionsPage({
                   color: viewMode === mode ? '#1A2922' : '#56655E',
                 }}
               >
-                {mode === 'household' ? 'Household' : 'Personal'}
+                {mode === 'household' ? t.householdView : t.personalView}
               </button>
             ))}
           </div>
           <button type="button" className={shared.primaryBtn} onClick={onOpenAddTransaction}>
-            + Add transaction
+            + {t.addTransaction}
           </button>
         </div>
       </div>
@@ -121,18 +161,12 @@ export function TransactionsPage({
             display: 'flex',
             alignItems: 'center',
             justifyContent: 'space-between',
-            gap: 12,
+            gap: 10,
             flexWrap: 'wrap',
             marginBottom: 16,
           }}
         >
-          <div
-            style={{
-              position: 'relative',
-              flex: '1 1 240px',
-              maxWidth: 340,
-            }}
-          >
+          <div style={{ position: 'relative', flex: '1 1 220px', maxWidth: 280 }}>
             <Search
               size={15}
               color="#7D8B84"
@@ -142,10 +176,10 @@ export function TransactionsPage({
               type="text"
               value={search}
               onChange={(e) => setSearch(e.target.value)}
-              placeholder="Search merchant, category, or payer"
+              placeholder="Search title, category, method..."
               style={{
                 width: '100%',
-                padding: '8px 12px 8px 34px',
+                padding: '7.5px 12px 7.5px 34px',
                 borderRadius: 9,
                 border: '1px solid #E7E5DE',
                 background: '#FAFAF7',
@@ -154,25 +188,76 @@ export function TransactionsPage({
             />
           </div>
 
-          <div style={{ display: 'flex', gap: 6 }}>
-            {(['all', 'shared', 'personal'] as const).map((f) => (
-              <button
-                key={f}
-                type="button"
-                onClick={() => setVisibilityFilter(f)}
-                style={{
-                  padding: '6px 12px',
-                  borderRadius: 8,
-                  border: '1px solid #E7E5DE',
-                  background: visibilityFilter === f ? '#E8F1EC' : '#FFFFFF',
-                  color: visibilityFilter === f ? '#1F5744' : '#56655E',
-                  fontSize: 12.5,
-                  fontWeight: 600,
-                }}
-              >
-                {f === 'all' ? 'All visible' : f === 'shared' ? 'Shared only' : 'Personal only'}
-              </button>
-            ))}
+          <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
+            <select
+              aria-label="Filter by category"
+              value={categoryFilter}
+              onChange={(e) => setCategoryFilter(e.target.value)}
+              style={{
+                padding: '7px 10px',
+                borderRadius: 8,
+                border: '1px solid #E7E5DE',
+                background: '#FAFAF7',
+                fontSize: 12.5,
+              }}
+            >
+              <option value="all">All categories</option>
+              {categories.map((c) => (
+                <option key={c} value={c}>
+                  {c}
+                </option>
+              ))}
+            </select>
+
+            <input
+              type="date"
+              aria-label="Filter from date"
+              value={dateFrom}
+              onChange={(e) => setDateFrom(e.target.value)}
+              style={{
+                padding: '6px 9px',
+                borderRadius: 8,
+                border: '1px solid #E7E5DE',
+                background: '#FAFAF7',
+                fontSize: 12.5,
+              }}
+            />
+            <input
+              type="date"
+              aria-label="Filter to date"
+              value={dateTo}
+              onChange={(e) => setDateTo(e.target.value)}
+              style={{
+                padding: '6px 9px',
+                borderRadius: 8,
+                border: '1px solid #E7E5DE',
+                background: '#FAFAF7',
+                fontSize: 12.5,
+              }}
+            />
+
+            {viewMode === 'personal' && (
+              <div style={{ display: 'flex', gap: 4 }}>
+                {(['all', 'private', 'shared'] as const).map((f) => (
+                  <button
+                    key={f}
+                    type="button"
+                    onClick={() => setVisibilityFilter(f)}
+                    style={{
+                      padding: '6px 10px',
+                      borderRadius: 8,
+                      border: '1px solid #E7E5DE',
+                      background: visibilityFilter === f ? '#E8F1EC' : '#FFFFFF',
+                      color: visibilityFilter === f ? '#1F5744' : '#56655E',
+                      fontSize: 12,
+                      fontWeight: 600,
+                    }}
+                  >
+                    {f === 'all' ? 'All' : f === 'private' ? t.privateBadge : t.sharedBadge}
+                  </button>
+                ))}
+              </div>
+            )}
           </div>
         </div>
 
@@ -191,29 +276,31 @@ export function TransactionsPage({
                 <th style={{ padding: '10px 8px', fontWeight: 600 }}>Date</th>
                 <th style={{ padding: '10px 8px', fontWeight: 600 }}>Description</th>
                 <th style={{ padding: '10px 8px', fontWeight: 600 }}>Category</th>
-                <th style={{ padding: '10px 8px', fontWeight: 600 }}>Paid by</th>
+                <th style={{ padding: '10px 8px', fontWeight: 600 }}>Method</th>
+                <th style={{ padding: '10px 8px', fontWeight: 600 }}>Owner</th>
                 <th style={{ padding: '10px 8px', fontWeight: 600 }}>Visibility</th>
                 <th style={{ padding: '10px 8px', fontWeight: 600, textAlign: 'right' }}>Amount</th>
+                <th style={{ padding: '10px 8px', fontWeight: 600, textAlign: 'right' }}>Actions</th>
               </tr>
             </thead>
             <tbody>
-              {visibleTransactions.length === 0 ? (
+              {filtered.length === 0 ? (
                 <tr>
                   <td
-                    colSpan={6}
+                    colSpan={8}
                     style={{ padding: '28px 8px', textAlign: 'center', color: '#7D8B84' }}
                   >
                     No matching transactions for this view.
                   </td>
                 </tr>
               ) : (
-                visibleTransactions.map((tx) => {
+                filtered.map((tx) => {
                   const isOwn = tx.payerId === currentUserId;
                   const isIncome = tx.kind === 'income';
                   return (
                     <tr key={tx.id} style={{ borderBottom: '1px solid #EFEDE7' }}>
-                      <td style={{ padding: '12px 8px', fontSize: 13, color: '#56655E' }}>
-                        {tx.dateLabel}
+                      <td style={{ padding: '12px 8px', fontSize: 13, color: '#56655E', whiteSpace: 'nowrap' }}>
+                        {formatLocalizedDate(tx.occurredOn, language, country)}
                       </td>
                       <td style={{ padding: '12px 8px' }}>
                         <div style={{ fontSize: 13.5, fontWeight: 600, color: '#1A2922' }}>
@@ -228,6 +315,9 @@ export function TransactionsPage({
                       <td style={{ padding: '12px 8px', fontSize: 13, color: '#56655E' }}>
                         {tx.category}
                       </td>
+                      <td style={{ padding: '12px 8px', fontSize: 12.5, color: '#7D8B84' }}>
+                        {tx.paymentMethod ?? '—'}
+                      </td>
                       <td style={{ padding: '12px 8px', fontSize: 13, color: '#1A2922' }}>
                         {tx.payerName}
                       </td>
@@ -241,13 +331,13 @@ export function TransactionsPage({
                           }
                           title={
                             isOwn
-                              ? 'Click to toggle Shared / Personal'
+                              ? 'Click to toggle Private / Shared'
                               : 'Shared by household member'
                           }
                           style={{ cursor: isOwn ? 'pointer' : 'default' }}
                         >
                           {tx.visibility === 'shared' ? <Users size={11} /> : <Lock size={11} />}
-                          <span>{tx.visibility === 'shared' ? 'Shared' : 'Personal'}</span>
+                          <span>{tx.visibility === 'shared' ? t.sharedBadge : t.privateBadge}</span>
                           {isOwn && (
                             <span style={{ opacity: 0.7, marginLeft: 2 }}>
                               {tx.visibility === 'shared' ? <Eye size={10} /> : <EyeOff size={10} />}
@@ -266,10 +356,34 @@ export function TransactionsPage({
                           whiteSpace: 'nowrap',
                         }}
                       >
-                        {formatAmount(tx.amountCad, currency, {
+                        {formatMoney(tx.amount, currency, {
                           signed: true,
                           positive: isIncome,
                         })}
+                      </td>
+                      <td style={{ padding: '12px 8px', textAlign: 'right', whiteSpace: 'nowrap' }}>
+                        {isOwn ? (
+                          <div style={{ display: 'inline-flex', gap: 6 }}>
+                            <button
+                              type="button"
+                              onClick={() => onEditTransaction(tx)}
+                              title="Edit entry"
+                              style={{ padding: 5, borderRadius: 6, color: '#56655E' }}
+                            >
+                              <Pencil size={14} />
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => onDeleteTransaction(tx.id)}
+                              title="Delete entry"
+                              style={{ padding: 5, borderRadius: 6, color: '#A75848' }}
+                            >
+                              <Trash2 size={14} />
+                            </button>
+                          </div>
+                        ) : (
+                          <span style={{ fontSize: 11.5, color: '#7D8B84' }}>View only</span>
+                        )}
                       </td>
                     </tr>
                   );

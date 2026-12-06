@@ -1,15 +1,17 @@
 import { useMemo, useState } from 'react';
-import { formatAmount } from '../lib/currency';
+import { buildCategoryPieSlices } from '../lib/categoryPie';
+import { formatMoney } from '../lib/currency';
+import type { DerivedMetrics } from '../lib/financeSelectors';
+import { getTranslations } from '../lib/i18n';
 import type {
-  BudgetCategory,
   CashFlowMeasure,
   CashFlowPoint,
   CurrencyCode,
+  LanguageCode,
   PeriodGranularity,
   ViewMode,
 } from '../types/finance';
 import { CashFlowChart } from './CashFlowChart';
-import { buildCategoryPieSlices } from '../lib/categoryPie';
 import { CategorySpendingPie } from './CategorySpendingPie';
 import shared from './SharedStyles.module.css';
 
@@ -19,8 +21,9 @@ interface ReportsPageProps {
   period: PeriodGranularity;
   onChangePeriod: (period: PeriodGranularity) => void;
   currency: CurrencyCode;
+  language: LanguageCode;
+  metrics: DerivedMetrics;
   cashFlow: CashFlowPoint[];
-  budgets: BudgetCategory[];
 }
 
 const PERIOD_SCALE: Record<PeriodGranularity, number> = {
@@ -35,27 +38,29 @@ export function ReportsPage({
   period,
   onChangePeriod,
   currency,
+  language,
+  metrics,
   cashFlow,
-  budgets,
 }: ReportsPageProps) {
   const [reportTab, setReportTab] = useState<'spending' | 'trend'>('spending');
   const [trendMeasure, setTrendMeasure] = useState<CashFlowMeasure>('expenses');
 
+  const t = getTranslations(language);
   const latestPoint = cashFlow[cashFlow.length - 1];
-  const periodIncomeCad = latestPoint?.incomeCad ?? 1;
+  const periodIncome = latestPoint?.income ?? (metrics.income || 1);
 
-  const { slices, totalExpensesCad } = useMemo(
+  const { slices, totalExpenses } = useMemo(
     () =>
-      buildCategoryPieSlices(budgets, viewMode, periodIncomeCad, {
+      buildCategoryPieSlices(metrics.categoryBudgets, viewMode, periodIncome, {
         scale: PERIOD_SCALE[period],
         maxPrimary: 4,
       }),
-    [budgets, viewMode, periodIncomeCad, period]
+    [metrics.categoryBudgets, viewMode, periodIncome, period]
   );
 
-  const retainedCad = Math.max(0, periodIncomeCad - totalExpensesCad);
-  const retainedPct = Math.max(0, Math.round((retainedCad / periodIncomeCad) * 100));
-  const periodNoun = period === 'weekly' ? 'Weekly' : period === 'monthly' ? 'Monthly' : 'Yearly';
+  const retained = Math.max(0, periodIncome - totalExpenses);
+  const retainedPct = periodIncome > 0 ? Math.max(0, Math.round((retained / periodIncome) * 100)) : 0;
+  const periodNoun = period === 'weekly' ? t.weekly : period === 'monthly' ? t.monthly : t.yearly;
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 18 }}>
@@ -69,10 +74,12 @@ export function ReportsPage({
         }}
       >
         <div>
-          <h1 style={{ fontSize: 24, fontWeight: 700, letterSpacing: '-0.025em' }}>Reports</h1>
+          <h1 style={{ fontSize: 24, fontWeight: 700, letterSpacing: '-0.025em' }}>
+            {t.navReports}
+          </h1>
           <p style={{ fontSize: 13.5, color: '#56655E', marginTop: 4 }}>
             Where {viewMode === 'household' ? 'household' : 'your personal'} income is being spent
-            across categories.
+            across categories ({currency}).
           </p>
         </div>
 
@@ -100,7 +107,7 @@ export function ReportsPage({
                   color: period === p ? '#1A2922' : '#56655E',
                 }}
               >
-                {p === 'weekly' ? 'Weekly' : p === 'monthly' ? 'Monthly' : 'Yearly'}
+                {p === 'weekly' ? t.weekly : p === 'monthly' ? t.monthly : t.yearly}
               </button>
             ))}
           </div>
@@ -128,7 +135,7 @@ export function ReportsPage({
                   color: viewMode === mode ? '#1A2922' : '#56655E',
                 }}
               >
-                {mode === 'household' ? 'Household' : 'Personal'}
+                {mode === 'household' ? t.householdView : t.personalView}
               </button>
             ))}
           </div>
@@ -149,10 +156,10 @@ export function ReportsPage({
       >
         <div style={{ padding: '16px 20px', borderRight: '1px solid #EFEDE7' }}>
           <div style={{ fontSize: 12.5, color: '#56655E', fontWeight: 500 }}>
-            {periodNoun} income
+            {periodNoun} {t.income.toLowerCase()}
           </div>
           <div className="tabular-nums" style={{ fontSize: 22, fontWeight: 700, marginTop: 4 }}>
-            {formatAmount(periodIncomeCad, currency)}
+            {formatMoney(periodIncome, currency)}
           </div>
           <div style={{ fontSize: 12, color: '#7D8B84', marginTop: 2 }}>
             {latestPoint?.periodTitle ?? 'Current period'}
@@ -167,10 +174,11 @@ export function ReportsPage({
             className="tabular-nums"
             style={{ fontSize: 22, fontWeight: 700, color: '#A75848', marginTop: 4 }}
           >
-            {formatAmount(totalExpensesCad, currency)}
+            {formatMoney(totalExpenses, currency)}
           </div>
           <div className="tabular-nums" style={{ fontSize: 12, color: '#7D8B84', marginTop: 2 }}>
-            {Math.round((totalExpensesCad / periodIncomeCad) * 100)}% of {periodNoun.toLowerCase()} income
+            {periodIncome > 0 ? Math.round((totalExpenses / periodIncome) * 100) : 0}% of{' '}
+            {periodNoun.toLowerCase()} income
           </div>
         </div>
 
@@ -182,7 +190,7 @@ export function ReportsPage({
             className="tabular-nums"
             style={{ fontSize: 22, fontWeight: 700, color: '#1F5744', marginTop: 4 }}
           >
-            {formatAmount(retainedCad, currency)}
+            {formatMoney(retained, currency)}
           </div>
           <div className="tabular-nums" style={{ fontSize: 12, color: '#1F5744', marginTop: 2 }}>
             {retainedPct}% retained
@@ -208,7 +216,7 @@ export function ReportsPage({
             <p className={shared.cardSubtitle}>
               {reportTab === 'spending'
                 ? 'Top spending categories with remaining smaller categories grouped into Others'
-                : `${periodNoun} ${trendMeasure === 'income' ? 'income' : 'expenses'} over time`}
+                : `${periodNoun} ${trendMeasure === 'income' ? t.income : t.expenses} over time`}
             </p>
           </div>
 
@@ -237,7 +245,7 @@ export function ReportsPage({
                       color: trendMeasure === m ? '#1A2922' : '#56655E',
                     }}
                   >
-                    {m === 'income' ? 'Income' : 'Expenses'}
+                    {m === 'income' ? t.income : t.expenses}
                   </button>
                 ))}
               </div>
@@ -287,7 +295,7 @@ export function ReportsPage({
         {reportTab === 'spending' ? (
           <CategorySpendingPie
             slices={slices}
-            totalExpensesCad={totalExpensesCad}
+            totalExpenses={totalExpenses}
             currency={currency}
             periodLabel={periodNoun.toLowerCase()}
           />

@@ -1,36 +1,25 @@
-import type { CurrencyCode } from '../types/finance';
+import type { CountryCode, CurrencyCode, LanguageCode } from '../types/finance';
 
-// Sample display conversion so switching between CAD and INR previews realistic amounts.
-const CAD_TO_INR_RATE = 62;
-
-export function convertFromCad(amountCad: number, currency: CurrencyCode): number {
-  if (currency === 'INR') {
-    return Math.round(amountCad * CAD_TO_INR_RATE);
-  }
-  return Math.round(amountCad);
-}
-
-export function convertToCad(amountInDisplayCurrency: number, currency: CurrencyCode): number {
-  if (currency === 'INR') {
-    return Math.round(amountInDisplayCurrency / CAD_TO_INR_RATE);
-  }
-  return Math.round(amountInDisplayCurrency);
-}
+const CAD_TO_INR_PREVIEW_RATE = 62;
 
 export function getCurrencyPrefix(currency: CurrencyCode): string {
   return currency === 'INR' ? '₹' : 'CA$';
 }
 
-export function formatAmount(
-  amountCad: number,
+export function formatMoney(
+  amount: number,
   currency: CurrencyCode,
-  options?: { signed?: boolean; positive?: boolean; bareNumber?: boolean }
+  options?: { signed?: boolean; positive?: boolean; bareNumber?: boolean; scaleFromCad?: boolean }
 ): string {
-  const converted = convertFromCad(Math.abs(amountCad), currency);
+  const raw =
+    options?.scaleFromCad && currency === 'INR'
+      ? Math.round(Math.abs(amount) * CAD_TO_INR_PREVIEW_RATE)
+      : Math.round(Math.abs(amount));
+
   const locale = currency === 'INR' ? 'en-IN' : 'en-CA';
   const formattedNumber = new Intl.NumberFormat(locale, {
     maximumFractionDigits: 0,
-  }).format(converted);
+  }).format(raw);
 
   if (options?.bareNumber) {
     return formattedNumber;
@@ -45,12 +34,23 @@ export function formatAmount(
   return `${prefix}${formattedNumber}`;
 }
 
-export function formatBudgetRatio(
-  spentCad: number,
-  limitCad: number,
-  currency: CurrencyCode
+export function formatLocalizedDate(
+  isoDate: string,
+  language: LanguageCode,
+  country: CountryCode
 ): string {
-  const spent = formatAmount(spentCad, currency);
-  const limit = formatAmount(limitCad, currency, { bareNumber: true });
-  return `${spent} / ${limit}`;
+  const parsed = new Date(`${isoDate}T00:00:00`);
+  if (Number.isNaN(parsed.getTime())) return isoDate;
+
+  const localeMap: Record<LanguageCode, string> = {
+    en: country === 'IN' ? 'en-IN' : 'en-CA',
+    hi: 'hi-IN',
+    te: 'te-IN',
+    fr: 'fr-CA',
+  };
+
+  return new Intl.DateTimeFormat(localeMap[language], {
+    month: 'short',
+    day: 'numeric',
+  }).format(parsed);
 }

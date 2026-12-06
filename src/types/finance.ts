@@ -1,5 +1,9 @@
 export type CurrencyCode = 'CAD' | 'INR';
 
+export type CountryCode = 'CA' | 'IN';
+
+export type LanguageCode = 'en' | 'hi' | 'te' | 'fr';
+
 export type ViewMode = 'household' | 'personal';
 
 export type NavPage = 'overview' | 'transactions' | 'budgets' | 'splits' | 'reports';
@@ -8,13 +12,23 @@ export type PeriodGranularity = 'weekly' | 'monthly' | 'yearly';
 
 export type CashFlowMeasure = 'income' | 'expenses';
 
-export type Visibility = 'shared' | 'personal';
+export type Visibility = 'private' | 'shared';
 
 export type TransactionKind = 'income' | 'expense';
+
+export type PaymentMethod =
+  | 'Debit or credit card'
+  | 'Interac e-Transfer'
+  | 'UPI'
+  | 'Bank transfer'
+  | 'Cash'
+  | 'Other';
 
 export type BudgetTone = 'forest' | 'ochre' | 'terracotta';
 
 export type MonthKey = '2026-11' | '2026-10' | '2026-09';
+
+export type SplitMethod = 'equal' | 'percentage' | 'custom';
 
 export interface Member {
   id: string;
@@ -24,13 +38,15 @@ export interface Member {
   role: 'owner' | 'member';
   email: string;
   accountLabel: string;
+  language: LanguageCode;
 }
 
 export interface Household {
   id: string;
   name: string;
+  country: CountryCode;
   spaceLabel: string;
-  defaultCurrency: CurrencyCode;
+  currency: CurrencyCode;
   members: Member[];
 }
 
@@ -38,7 +54,6 @@ export interface Transaction {
   id: string;
   householdId: string;
   monthKey: MonthKey;
-  dateLabel: string;
   occurredOn: string;
   title: string;
   category: string;
@@ -46,8 +61,18 @@ export interface Transaction {
   visibility: Visibility;
   payerId: string;
   payerName: string;
-  amountCad: number;
+  amount: number;
+  paymentMethod?: PaymentMethod;
   note?: string;
+}
+
+export interface BudgetPlan {
+  id: string;
+  householdId: string;
+  ownerId?: string;
+  scope: ViewMode;
+  category: string;
+  limitAmount: number;
 }
 
 export interface BudgetCategory {
@@ -60,61 +85,81 @@ export interface BudgetCategory {
   featuredOnOverview?: boolean;
 }
 
-export interface SavingsGoal {
+export interface GoalContribution {
   id: string;
-  title: string;
-  targetCad: number;
-  currentCad: number;
-  dueLabel: string;
-  scope: ViewMode;
-  monthlyContributionCad: number;
+  memberId: string;
+  memberName: string;
+  amount: number;
+  dateIso: string;
+  note?: string;
 }
 
-export interface SplitBalance {
+export interface SavingsGoal {
   id: string;
-  counterpartyName: string;
-  counterpartyInitials: string;
+  householdId: string;
+  ownerId: string;
+  scope: ViewMode;
   title: string;
-  groupLabel: string;
-  dateLabel: string;
-  direction: 'you_owe' | 'you_are_owed';
-  amountCad: number;
-  settled: boolean;
+  targetAmount: number;
+  targetDate: string;
+  contributions: GoalContribution[];
+}
+
+export interface GroupMember {
+  id: string;
+  name: string;
+  initials: string;
+}
+
+export interface SplitAllocation {
+  memberId: string;
+  shareAmount: number;
+  percentage?: number;
+}
+
+export interface GroupExpense {
+  id: string;
+  groupId: string;
+  title: string;
+  paidById: string;
+  dateIso: string;
+  totalAmount: number;
+  splitMethod: SplitMethod;
+  allocations: SplitAllocation[];
+  paymentMethod?: PaymentMethod;
+  note?: string;
+}
+
+export interface GroupSettlement {
+  id: string;
+  groupId: string;
+  fromMemberId: string;
+  toMemberId: string;
+  amount: number;
+  dateIso: string;
+  note?: string;
+}
+
+export interface ExpenseGroup {
+  id: string;
+  name: string;
+  description: string;
+  currency: CurrencyCode;
+  members: GroupMember[];
+  expenses: GroupExpense[];
+  settlements: GroupSettlement[];
 }
 
 export interface CashFlowPoint {
   label: string;
   periodTitle: string;
-  incomeCad: number;
-  expensesCad: number;
-}
-
-export interface MonthSummary {
-  label: string;
-  household: {
-    incomeCad: number;
-    incomeMeta: string;
-    spentCad: number;
-    spentDeltaLabel: string;
-    spentDeltaPositive: boolean;
-    savingsProgressCad: number;
-    savingsMeta: string;
-    totalBudgetPlannedCad: number;
-  };
-  personal: {
-    incomeCad: number;
-    incomeMeta: string;
-    spentCad: number;
-    spentDeltaLabel: string;
-    spentDeltaPositive: boolean;
-    savingsProgressCad: number;
-    savingsMeta: string;
-    totalBudgetPlannedCad: number;
-  };
+  income: number;
+  expenses: number;
 }
 
 export interface NotificationItem {
   id: string;
+  householdId: string;
   title: string;
   detail: string;
   timeLabel: string;
@@ -123,6 +168,7 @@ export interface NotificationItem {
 
 export interface Invitation {
   id: string;
+  householdId: string;
   email: string;
   role: 'member' | 'owner';
   status: 'pending' | 'accepted';

@@ -1,9 +1,9 @@
 import { supabase, isSupabaseConfigured } from './supabase';
 import type {
   CurrencyCode,
+  GroupSettlement,
   Invitation,
   SavingsGoal,
-  SplitBalance,
   Transaction,
   Visibility,
 } from '../types/finance';
@@ -62,8 +62,8 @@ export async function persistTransactionToSupabase(
     title: tx.title,
     category: tx.category,
     kind: tx.kind,
-    visibility: tx.visibility,
-    amount_cents: Math.round(tx.amountCad * 100),
+    visibility: tx.visibility === 'private' ? 'personal' : 'shared',
+    amount_cents: Math.round(tx.amount * 100),
     currency,
     occurred_on: tx.occurredOn,
     note: tx.note ?? null,
@@ -78,7 +78,10 @@ export async function updateTransactionVisibilityInSupabase(
   const { data: sessionData } = await supabase.auth.getSession();
   if (!sessionData.session) return;
 
-  await supabase.from('transactions').update({ visibility }).eq('id', txId);
+  await supabase
+    .from('transactions')
+    .update({ visibility: visibility === 'private' ? 'personal' : 'shared' })
+    .eq('id', txId);
 }
 
 export async function createInvitationInSupabase(
@@ -95,7 +98,7 @@ export async function createInvitationInSupabase(
     invited_email: invitation.email,
     invited_by: userId,
     role: invitation.role,
-    status: 'pending',
+    status: invitation.status,
   });
 }
 
@@ -109,22 +112,37 @@ export async function createGoalInSupabase(
   const userId = sessionData.session?.user.id;
   if (!userId) return;
 
+  const currentTotal = goal.contributions.reduce((s, c) => s + c.amount, 0);
+
   await supabase.from('savings_goals').insert({
     household_id: householdId,
     owner_id: userId,
     scope: goal.scope,
     title: goal.title,
-    target_cents: Math.round(goal.targetCad * 100),
-    current_cents: Math.round(goal.currentCad * 100),
+    target_cents: Math.round(goal.targetAmount * 100),
+    current_cents: Math.round(currentTotal * 100),
     currency,
-    due_label: goal.dueLabel,
+    due_label: goal.targetDate,
   });
 }
 
-export async function settleSplitInSupabase(split: SplitBalance): Promise<void> {
+export async function persistGroupSettlementInSupabase(
+  settlement: GroupSettlement
+): Promise<void> {
   if (!supabase) return;
   const { data: sessionData } = await supabase.auth.getSession();
   if (!sessionData.session) return;
 
-  await supabase.from('split_expenses').update({ settled: true }).eq('id', split.id);
+  await supabase.from('split_expenses').insert({
+    household_id: settlement.groupId,
+    paid_by: settlement.fromMemberId,
+    counterparty_name: settlement.toMemberId,
+    counterparty_initials: settlement.toMemberId.slice(0, 2).toUpperCase(),
+    title: settlement.note ?? 'Group settlement',
+    group_label: settlement.groupId,
+    direction: 'you_are_owed',
+    amount_cents: Math.round(settlement.amount * 100),
+    occurred_on: settlement.dateIso,
+    settled: true,
+  });
 }

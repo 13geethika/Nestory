@@ -1,212 +1,474 @@
-import { useState } from 'react';
-import { CheckCircle2, Plus } from 'lucide-react';
-import { convertToCad, formatAmount, getCurrencyPrefix } from '../lib/currency';
-import type { CurrencyCode, SplitBalance } from '../types/finance';
+import { useMemo, useState } from 'react';
+import { CheckCircle2, Plus, Users } from 'lucide-react';
+import { formatLocalizedDate, formatMoney, getCurrencyPrefix } from '../lib/currency';
+import { calculateSplitAllocations, computeGroupBalances } from '../lib/financeSelectors';
+import type {
+  CountryCode,
+  CurrencyCode,
+  ExpenseGroup,
+  LanguageCode,
+  PaymentMethod,
+  SplitMethod,
+} from '../types/finance';
 import shared from './SharedStyles.module.css';
 
 interface SplitExpensesPageProps {
-  splits: SplitBalance[];
-  currency: CurrencyCode;
-  onSettleSplit: (splitId: string) => void;
-  onAddSplit: (split: Omit<SplitBalance, 'id' | 'settled'>) => void;
+  groups: ExpenseGroup[];
+  activeGroupId: string;
+  onSelectGroup: (groupId: string) => void;
+  currentUserId: string;
+  country: CountryCode;
+  language: LanguageCode;
+  onCreateGroup: (name: string, currency: CurrencyCode, memberNames: string[]) => void;
+  onAddGroupExpense: (params: {
+    groupId: string;
+    title: string;
+    paidById: string;
+    totalAmount: number;
+    splitMethod: SplitMethod;
+    allocations: { memberId: string; shareAmount: number; percentage?: number }[];
+    paymentMethod: PaymentMethod;
+  }) => void;
+  onRecordSettlement: (params: {
+    groupId: string;
+    fromMemberId: string;
+    toMemberId: string;
+    amount: number;
+    note?: string;
+  }) => void;
 }
 
 export function SplitExpensesPage({
-  splits,
-  currency,
-  onSettleSplit,
-  onAddSplit,
+  groups,
+  activeGroupId,
+  onSelectGroup,
+  currentUserId,
+  country,
+  language,
+  onCreateGroup,
+  onAddGroupExpense,
+  onRecordSettlement,
 }: SplitExpensesPageProps) {
+  const activeGroup = groups.find((g) => g.id === activeGroupId) ?? groups[0];
+
+  const [creatingGroup, setCreatingGroup] = useState(false);
+  const [newGroupName, setNewGroupName] = useState('');
+  const [newGroupCurrency, setNewGroupCurrency] = useState<CurrencyCode>('CAD');
+  const [newGroupParticipants, setNewGroupParticipants] = useState('Maya Patel, Sam Nair');
+
   const [title, setTitle] = useState('');
-  const [groupLabel, setGroupLabel] = useState('Household');
-  const [counterpartyName, setCounterpartyName] = useState('Maya');
-  const [direction, setDirection] = useState<'you_owe' | 'you_are_owed'>('you_are_owed');
   const [amountInput, setAmountInput] = useState('');
+  const [paidById, setPaidById] = useState(activeGroup?.members[0]?.id ?? currentUserId);
+  const [splitMethod, setSplitMethod] = useState<SplitMethod>('equal');
+  const [selectedIds, setSelectedIds] = useState<string[]>(
+    activeGroup?.members.map((m) => m.id) ?? []
+  );
+  const [percentages, setPercentages] = useState<Record<string, number>>({});
+  const [customAmounts, setCustomAmounts] = useState<Record<string, number>>({});
+  const [splitError, setSplitError] = useState<string | null>(null);
 
-  const totalOwedToYou = splits
-    .filter((s) => !s.settled && s.direction === 'you_are_owed')
-    .reduce((sum, s) => sum + s.amountCad, 0);
+  const handleGroupSwitch = (id: string) => {
+    onSelectGroup(id);
+    const next = groups.find((g) => g.id === id);
+    if (next) {
+      setPaidById(next.members[0]?.id ?? currentUserId);
+      setSelectedIds(next.members.map((m) => m.id));
+      setPercentages({});
+      setCustomAmounts({});
+      setSplitError(null);
+    }
+  };
 
-  const totalYouOwe = splits
-    .filter((s) => !s.settled && s.direction === 'you_owe')
-    .reduce((sum, s) => sum + s.amountCad, 0);
+  const { memberBalances, debts, totalSpent } = useMemo(
+    () => computeGroupBalances(activeGroup),
+    [activeGroup]
+  );
 
-  const handleSubmit = (e: React.FormEvent) => {
+  const myBalance = memberBalances.find((m) => m.memberId === currentUserId)?.netBalance ?? 0;
+
+  const totalNum = Number(amountInput) || 0;
+  const previewAlloc = calculateSplitAllocations({
+    totalAmount: totalNum,
+    participantIds: selectedIds,
+    method: splitMethod,
+    percentages,
+    customAmounts,
+  });
+
+  const handleCreateGroupSubmit = (e: React.FormEvent) => {
     e.preventDefault();
-    const numeric = Number(amountInput);
-    if (!title.trim() || !numeric || numeric <= 0) return;
+    if (!newGroupName.trim()) return;
+    const names = newGroupParticipants
+      .split(',')
+      .map((s) => s.trim())
+      .filter(Boolean);
+    onCreateGroup(newGroupName.trim(), newGroupCurrency, names);
+    setNewGroupName('');
+    setCreatingGroup(false);
+  };
 
-    const initials = counterpartyName
-      .split(' ')
-      .map((p) => p[0])
-      .join('')
-      .slice(0, 2)
-      .toUpperCase();
+  const handleAddExpenseSubmit = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!title.trim()) {
+      setSplitError('Enter an expense description.');
+      return;
+    }
+    if (previewAlloc.error) {
+      setSplitError(previewAlloc.error);
+      return;
+    }
 
-    onAddSplit({
+    onAddGroupExpense({
+      groupId: activeGroup.id,
       title: title.trim(),
-      groupLabel,
-      counterpartyName: counterpartyName.trim() || 'Maya',
-      counterpartyInitials: initials || 'MP',
-      dateLabel: 'Nov 29',
-      direction,
-      amountCad: convertToCad(numeric, currency),
+      paidById,
+      totalAmount: Math.round(totalNum),
+      splitMethod,
+      allocations: previewAlloc.allocations,
+      paymentMethod: activeGroup.currency === 'INR' ? 'UPI' : 'Interac e-Transfer',
     });
 
     setTitle('');
     setAmountInput('');
+    setPercentages({});
+    setCustomAmounts({});
+    setSplitError(null);
+  };
+
+  const toggleParticipant = (memberId: string) => {
+    setSelectedIds((prev) =>
+      prev.includes(memberId) ? prev.filter((id) => id !== memberId) : [...prev, memberId]
+    );
   };
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 18 }}>
-      <div>
-        <h1 style={{ fontSize: 24, fontWeight: 700, letterSpacing: '-0.025em' }}>
-          Split Expenses
-        </h1>
-        <p style={{ fontSize: 13.5, color: '#56655E', marginTop: 4 }}>
-          Keep shared household costs and friend-group tabs clear without awkward spreadsheets.
-        </p>
-      </div>
-
       <div
         style={{
-          display: 'grid',
-          gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))',
-          gap: 14,
+          display: 'flex',
+          alignItems: 'flex-end',
+          justifyContent: 'space-between',
+          gap: 16,
+          flexWrap: 'wrap',
         }}
       >
-        <div className={shared.card} style={{ padding: '16px 18px' }}>
-          <div style={{ fontSize: 12.5, color: '#56655E' }}>You are owed</div>
-          <div
-            className="tabular-nums"
-            style={{ fontSize: 22, fontWeight: 700, color: '#1F5744', marginTop: 4 }}
-          >
-            {formatAmount(totalOwedToYou, currency)}
-          </div>
+        <div>
+          <h1 style={{ fontSize: 24, fontWeight: 700, letterSpacing: '-0.025em' }}>
+            Split Expenses
+          </h1>
+          <p style={{ fontSize: 13.5, color: '#56655E', marginTop: 4 }}>
+            Separate expense groups with independent currencies ({activeGroup.currency} selected) —
+            kept separate from household totals.
+          </p>
         </div>
-        <div className={shared.card} style={{ padding: '16px 18px' }}>
-          <div style={{ fontSize: 12.5, color: '#56655E' }}>You owe</div>
-          <div
-            className="tabular-nums"
-            style={{ fontSize: 22, fontWeight: 700, color: '#A75848', marginTop: 4 }}
-          >
-            {formatAmount(totalYouOwe, currency)}
-          </div>
-        </div>
-        <div className={shared.card} style={{ padding: '16px 18px' }}>
-          <div style={{ fontSize: 12.5, color: '#56655E' }}>Net position</div>
-          <div
-            className="tabular-nums"
-            style={{ fontSize: 22, fontWeight: 700, color: '#1A2922', marginTop: 4 }}
-          >
-            {totalOwedToYou >= totalYouOwe ? '+' : '-'}
-            {formatAmount(Math.abs(totalOwedToYou - totalYouOwe), currency)}
-          </div>
-        </div>
+
+        <button
+          type="button"
+          className={shared.primaryBtn}
+          onClick={() => setCreatingGroup((prev) => !prev)}
+        >
+          <Plus size={15} />
+          <span>New group</span>
+        </button>
       </div>
+
+      {/* Group selector tabs */}
+      <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+        {groups.map((grp) => {
+          const active = grp.id === activeGroup.id;
+          return (
+            <button
+              key={grp.id}
+              type="button"
+              onClick={() => handleGroupSwitch(grp.id)}
+              style={{
+                display: 'inline-flex',
+                alignItems: 'center',
+                gap: 8,
+                padding: '8px 13px',
+                borderRadius: 10,
+                border: active ? '1px solid #1F5744' : '1px solid #E7E5DE',
+                background: active ? '#E8F1EC' : '#FFFFFF',
+                color: active ? '#1F5744' : '#1A2922',
+                fontSize: 13,
+                fontWeight: 600,
+              }}
+            >
+              <Users size={14} />
+              <span>{grp.name}</span>
+              <span
+                style={{
+                  fontSize: 11,
+                  padding: '1px 6px',
+                  borderRadius: 999,
+                  background: active ? '#FFFFFF' : '#F4F3EE',
+                  color: '#56655E',
+                }}
+              >
+                {grp.currency}
+              </span>
+            </button>
+          );
+        })}
+      </div>
+
+      {creatingGroup && (
+        <form
+          onSubmit={handleCreateGroupSubmit}
+          className={shared.card}
+          style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(180px, 1fr))', gap: 12, alignItems: 'end' }}
+        >
+          <label style={{ display: 'flex', flexDirection: 'column', gap: 5, fontSize: 12.5 }}>
+            <span style={{ fontWeight: 600, color: '#56655E' }}>Group name</span>
+            <input
+              type="text"
+              required
+              value={newGroupName}
+              onChange={(e) => setNewGroupName(e.target.value)}
+              placeholder="e.g. Montreal Trip"
+              style={{ padding: '8px 10px', borderRadius: 8, border: '1px solid #E7E5DE', background: '#FAFAF7' }}
+            />
+          </label>
+          <label style={{ display: 'flex', flexDirection: 'column', gap: 5, fontSize: 12.5 }}>
+            <span style={{ fontWeight: 600, color: '#56655E' }}>Currency</span>
+            <select
+              value={newGroupCurrency}
+              onChange={(e) => setNewGroupCurrency(e.target.value as CurrencyCode)}
+              style={{ padding: '8px 10px', borderRadius: 8, border: '1px solid #E7E5DE', background: '#FAFAF7' }}
+            >
+              <option value="CAD">CAD (CA$)</option>
+              <option value="INR">INR (₹)</option>
+            </select>
+          </label>
+          <label style={{ display: 'flex', flexDirection: 'column', gap: 5, fontSize: 12.5 }}>
+            <span style={{ fontWeight: 600, color: '#56655E' }}>Other members (comma separated)</span>
+            <input
+              type="text"
+              value={newGroupParticipants}
+              onChange={(e) => setNewGroupParticipants(e.target.value)}
+              style={{ padding: '8px 10px', borderRadius: 8, border: '1px solid #E7E5DE', background: '#FAFAF7' }}
+            />
+          </label>
+          <div style={{ display: 'flex', gap: 8 }}>
+            <button type="submit" className={shared.primaryBtn}>
+              Create group
+            </button>
+            <button type="button" className={shared.secondaryBtn} onClick={() => setCreatingGroup(false)}>
+              Cancel
+            </button>
+          </div>
+        </form>
+      )}
+
+      {/* Group summary strip */}
+      <section
+        style={{
+          display: 'grid',
+          gridTemplateColumns: 'repeat(auto-fit, minmax(190px, 1fr))',
+          background: '#FFFFFF',
+          border: '1px solid #E7E5DE',
+          borderRadius: 14,
+          overflow: 'hidden',
+        }}
+      >
+        <div style={{ padding: '14px 18px', borderRight: '1px solid #EFEDE7' }}>
+          <div style={{ fontSize: 12, color: '#56655E' }}>Group currency</div>
+          <div style={{ fontSize: 20, fontWeight: 700, marginTop: 3 }}>{activeGroup.currency}</div>
+          <div style={{ fontSize: 11.5, color: '#7D8B84' }}>
+            {activeGroup.members.length} participants
+          </div>
+        </div>
+        <div style={{ padding: '14px 18px', borderRight: '1px solid #EFEDE7' }}>
+          <div style={{ fontSize: 12, color: '#56655E' }}>Total group spend</div>
+          <div className="tabular-nums" style={{ fontSize: 20, fontWeight: 700, marginTop: 3 }}>
+            {formatMoney(totalSpent, activeGroup.currency)}
+          </div>
+          <div style={{ fontSize: 11.5, color: '#7D8B84' }}>
+            {activeGroup.expenses.length} recorded expenses
+          </div>
+        </div>
+        <div style={{ padding: '14px 18px' }}>
+          <div style={{ fontSize: 12, color: '#56655E' }}>Your net group balance</div>
+          <div
+            className="tabular-nums"
+            style={{
+              fontSize: 20,
+              fontWeight: 700,
+              marginTop: 3,
+              color: myBalance < 0 ? '#A75848' : myBalance > 0 ? '#1F5744' : '#1A2922',
+            }}
+          >
+            {myBalance === 0
+              ? 'Settled'
+              : myBalance < 0
+                ? `You owe ${formatMoney(Math.abs(myBalance), activeGroup.currency)}`
+                : `You are owed ${formatMoney(myBalance, activeGroup.currency)}`}
+          </div>
+          <div style={{ fontSize: 11.5, color: '#7D8B84' }}>Manual settlement tracking</div>
+        </div>
+      </section>
 
       <div
         style={{
           display: 'grid',
-          gridTemplateColumns: 'minmax(0, 1.45fr) minmax(0, 1fr)',
+          gridTemplateColumns: 'minmax(0, 1.35fr) minmax(0, 1fr)',
           gap: 16,
           alignItems: 'start',
         }}
       >
-        <section className={shared.card}>
-          <div className={shared.cardHeader}>
-            <div>
-              <h2 className={shared.cardTitle}>Active &amp; settled splits</h2>
-              <p className={shared.cardSubtitle}>Mark items settled when reimbursed</p>
+        {/* Left: Group balances + Expense & Settlement history */}
+        <div style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
+          <section className={shared.card}>
+            <div className={shared.cardHeader}>
+              <div>
+                <h2 className={shared.cardTitle}>Balances to settle ({activeGroup.currency})</h2>
+                <p className={shared.cardSubtitle}>
+                  Recording a settlement updates balances manually — no payment is processed
+                </p>
+              </div>
             </div>
-          </div>
 
-          <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
-            {splits.map((split) => (
+            {debts.length === 0 ? (
               <div
-                key={split.id}
                 style={{
                   display: 'flex',
                   alignItems: 'center',
-                  justifyContent: 'space-between',
-                  gap: 12,
-                  padding: '12px 14px',
-                  borderRadius: 11,
-                  background: split.settled ? '#F4F3EE' : '#FCFCFA',
-                  border: '1px solid #EFEDE7',
-                  opacity: split.settled ? 0.72 : 1,
+                  gap: 8,
+                  fontSize: 13,
+                  color: '#1F5744',
+                  padding: '8px 0',
                 }}
               >
-                <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
+                <CheckCircle2 size={16} />
+                <span>Everyone in {activeGroup.name} is settled up.</span>
+              </div>
+            ) : (
+              <div style={{ display: 'flex', flexDirection: 'column' }}>
+                {debts.map((debt, i) => (
                   <div
+                    key={`${debt.fromMemberId}-${debt.toMemberId}`}
                     style={{
-                      width: 34,
-                      height: 34,
-                      borderRadius: '50%',
-                      background: '#ECE8DC',
-                      display: 'grid',
-                      placeItems: 'center',
-                      fontSize: 12,
-                      fontWeight: 600,
+                      display: 'flex',
+                      alignItems: 'center',
+                      justifyContent: 'space-between',
+                      gap: 12,
+                      padding: '11px 0',
+                      borderBottom: i < debts.length - 1 ? '1px solid #EFEDE7' : 'none',
                     }}
                   >
-                    {split.counterpartyInitials}
-                  </div>
-                  <div>
-                    <div style={{ fontSize: 13.5, fontWeight: 600 }}>{split.title}</div>
-                    <div style={{ fontSize: 12, color: '#7D8B84' }}>
-                      {split.groupLabel} · {split.dateLabel}
+                    <div style={{ fontSize: 13.5 }}>
+                      <strong>{debt.fromName}</strong> owes <strong>{debt.toName}</strong>{' '}
+                      <span
+                        className="tabular-nums"
+                        style={{ fontWeight: 700, color: '#A75848', marginLeft: 4 }}
+                      >
+                        {formatMoney(debt.amount, activeGroup.currency)}
+                      </span>
                     </div>
-                  </div>
-                </div>
-
-                <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
-                  <span
-                    className="tabular-nums"
-                    style={{
-                      fontSize: 13,
-                      fontWeight: 600,
-                      color: split.settled
-                        ? '#7D8B84'
-                        : split.direction === 'you_owe'
-                          ? '#A75848'
-                          : '#1F5744',
-                    }}
-                  >
-                    {split.settled
-                      ? `Settled (${formatAmount(split.amountCad, currency)})`
-                      : `${split.direction === 'you_owe' ? 'You owe' : 'You are owed'} ${formatAmount(
-                          split.amountCad,
-                          currency
-                        )}`}
-                  </span>
-
-                  {!split.settled ? (
                     <button
                       type="button"
                       className={shared.secondaryBtn}
-                      onClick={() => onSettleSplit(split.id)}
+                      onClick={() =>
+                        onRecordSettlement({
+                          groupId: activeGroup.id,
+                          fromMemberId: debt.fromMemberId,
+                          toMemberId: debt.toMemberId,
+                          amount: debt.amount,
+                          note: `Manual settlement (${activeGroup.currency})`,
+                        })
+                      }
                     >
-                      Settle up
+                      Record settlement
                     </button>
-                  ) : (
-                    <CheckCircle2 size={17} color="#1F5744" />
-                  )}
-                </div>
+                  </div>
+                ))}
               </div>
-            ))}
-          </div>
-        </section>
+            )}
+          </section>
 
+          <section className={shared.card}>
+            <div className={shared.cardHeader}>
+              <div>
+                <h2 className={shared.cardTitle}>Group history</h2>
+                <p className={shared.cardSubtitle}>Expenses and manual settlements</p>
+              </div>
+            </div>
+
+            <div style={{ display: 'flex', flexDirection: 'column' }}>
+              {activeGroup.expenses.map((exp) => {
+                const payer = activeGroup.members.find((m) => m.id === exp.paidById);
+                return (
+                  <div
+                    key={exp.id}
+                    style={{
+                      padding: '11px 0',
+                      borderBottom: '1px solid #EFEDE7',
+                      display: 'flex',
+                      justifyContent: 'space-between',
+                      gap: 12,
+                    }}
+                  >
+                    <div>
+                      <div style={{ fontSize: 13.5, fontWeight: 600 }}>{exp.title}</div>
+                      <div style={{ fontSize: 12, color: '#7D8B84', marginTop: 2 }}>
+                        {formatLocalizedDate(exp.dateIso, language, country)} · Paid by{' '}
+                        {payer?.name ?? 'Member'} · {exp.splitMethod} split (
+                        {exp.allocations.length} people)
+                      </div>
+                    </div>
+                    <div className="tabular-nums" style={{ fontSize: 13.5, fontWeight: 600 }}>
+                      {formatMoney(exp.totalAmount, activeGroup.currency)}
+                    </div>
+                  </div>
+                );
+              })}
+
+              {activeGroup.settlements.map((stl) => {
+                const from = activeGroup.members.find((m) => m.id === stl.fromMemberId);
+                const to = activeGroup.members.find((m) => m.id === stl.toMemberId);
+                return (
+                  <div
+                    key={stl.id}
+                    style={{
+                      padding: '11px 0',
+                      borderBottom: '1px solid #EFEDE7',
+                      display: 'flex',
+                      justifyContent: 'space-between',
+                      gap: 12,
+                      color: '#1F5744',
+                    }}
+                  >
+                    <div>
+                      <div style={{ fontSize: 13, fontWeight: 600 }}>
+                        Settlement: {from?.name} → {to?.name}
+                      </div>
+                      <div style={{ fontSize: 12, color: '#7D8B84', marginTop: 2 }}>
+                        {formatLocalizedDate(stl.dateIso, language, country)}
+                        {stl.note ? ` · ${stl.note}` : ''}
+                      </div>
+                    </div>
+                    <div className="tabular-nums" style={{ fontSize: 13, fontWeight: 600 }}>
+                      {formatMoney(stl.amount, activeGroup.currency)}
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          </section>
+        </div>
+
+        {/* Right: Add group expense with Equal / Percentage / Custom splits */}
         <section className={shared.card}>
           <div className={shared.cardHeader}>
             <div>
-              <h2 className={shared.cardTitle}>Record a split</h2>
-              <p className={shared.cardSubtitle}>Log an expense shared with household or friends</p>
+              <h2 className={shared.cardTitle}>Add group expense</h2>
+              <p className={shared.cardSubtitle}>
+                Split equally, by percentage, or by custom amounts ({activeGroup.currency})
+              </p>
             </div>
           </div>
 
-          <form onSubmit={handleSubmit} style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
+          <form onSubmit={handleAddExpenseSubmit} style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
             <label style={{ display: 'flex', flexDirection: 'column', gap: 5, fontSize: 12.5 }}>
               <span style={{ fontWeight: 600, color: '#56655E' }}>Description</span>
               <input
@@ -214,55 +476,15 @@ export function SplitExpensesPage({
                 required
                 value={title}
                 onChange={(e) => setTitle(e.target.value)}
-                placeholder="e.g. Weekend grocery run"
-                style={{
-                  padding: '9px 11px',
-                  borderRadius: 9,
-                  border: '1px solid #E7E5DE',
-                  background: '#FAFAF7',
-                }}
+                placeholder="e.g. Ferry tickets or dinner"
+                style={{ padding: '8.5px 10px', borderRadius: 8, border: '1px solid #E7E5DE', background: '#FAFAF7' }}
               />
             </label>
 
             <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10 }}>
               <label style={{ display: 'flex', flexDirection: 'column', gap: 5, fontSize: 12.5 }}>
-                <span style={{ fontWeight: 600, color: '#56655E' }}>Person / group</span>
-                <input
-                  type="text"
-                  value={counterpartyName}
-                  onChange={(e) => setCounterpartyName(e.target.value)}
-                  style={{
-                    padding: '9px 11px',
-                    borderRadius: 9,
-                    border: '1px solid #E7E5DE',
-                    background: '#FAFAF7',
-                  }}
-                />
-              </label>
-
-              <label style={{ display: 'flex', flexDirection: 'column', gap: 5, fontSize: 12.5 }}>
-                <span style={{ fontWeight: 600, color: '#56655E' }}>Space</span>
-                <select
-                  value={groupLabel}
-                  onChange={(e) => setGroupLabel(e.target.value)}
-                  style={{
-                    padding: '9px 11px',
-                    borderRadius: 9,
-                    border: '1px solid #E7E5DE',
-                    background: '#FAFAF7',
-                  }}
-                >
-                  <option value="Household">Household</option>
-                  <option value="Friends group">Friends group</option>
-                  <option value="Family trip">Family trip</option>
-                </select>
-              </label>
-            </div>
-
-            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10 }}>
-              <label style={{ display: 'flex', flexDirection: 'column', gap: 5, fontSize: 12.5 }}>
                 <span style={{ fontWeight: 600, color: '#56655E' }}>
-                  Share ({getCurrencyPrefix(currency)})
+                  Total ({getCurrencyPrefix(activeGroup.currency)})
                 </span>
                 <input
                   type="number"
@@ -270,37 +492,155 @@ export function SplitExpensesPage({
                   required
                   value={amountInput}
                   onChange={(e) => setAmountInput(e.target.value)}
-                  placeholder="45"
-                  style={{
-                    padding: '9px 11px',
-                    borderRadius: 9,
-                    border: '1px solid #E7E5DE',
-                    background: '#FAFAF7',
-                  }}
+                  placeholder="120"
+                  style={{ padding: '8.5px 10px', borderRadius: 8, border: '1px solid #E7E5DE', background: '#FAFAF7' }}
                 />
               </label>
 
               <label style={{ display: 'flex', flexDirection: 'column', gap: 5, fontSize: 12.5 }}>
-                <span style={{ fontWeight: 600, color: '#56655E' }}>Direction</span>
+                <span style={{ fontWeight: 600, color: '#56655E' }}>Paid by</span>
                 <select
-                  value={direction}
-                  onChange={(e) => setDirection(e.target.value as 'you_owe' | 'you_are_owed')}
-                  style={{
-                    padding: '9px 11px',
-                    borderRadius: 9,
-                    border: '1px solid #E7E5DE',
-                    background: '#FAFAF7',
-                  }}
+                  value={paidById}
+                  onChange={(e) => setPaidById(e.target.value)}
+                  style={{ padding: '8.5px 10px', borderRadius: 8, border: '1px solid #E7E5DE', background: '#FAFAF7' }}
                 >
-                  <option value="you_are_owed">You are owed</option>
-                  <option value="you_owe">You owe</option>
+                  {activeGroup.members.map((m) => (
+                    <option key={m.id} value={m.id}>
+                      {m.name}
+                    </option>
+                  ))}
                 </select>
               </label>
             </div>
 
-            <button type="submit" className={shared.primaryBtn} style={{ marginTop: 4 }}>
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 5 }}>
+              <span style={{ fontSize: 12.5, fontWeight: 600, color: '#56655E' }}>Split method</span>
+              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: 6 }}>
+                {(['equal', 'percentage', 'custom'] as SplitMethod[]).map((method) => (
+                  <button
+                    key={method}
+                    type="button"
+                    onClick={() => {
+                      setSplitMethod(method);
+                      setSplitError(null);
+                    }}
+                    style={{
+                      padding: '7px 8px',
+                      borderRadius: 8,
+                      border: splitMethod === method ? '1px solid #1F5744' : '1px solid #E7E5DE',
+                      background: splitMethod === method ? '#E8F1EC' : '#FAFAF7',
+                      color: splitMethod === method ? '#1F5744' : '#56655E',
+                      fontSize: 12,
+                      fontWeight: 600,
+                      textTransform: 'capitalize',
+                    }}
+                  >
+                    {method}
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
+              <span style={{ fontSize: 12.5, fontWeight: 600, color: '#56655E' }}>
+                Who shares this expense
+              </span>
+              {activeGroup.members.map((m) => {
+                const checked = selectedIds.includes(m.id);
+                const computedShare = previewAlloc.allocations.find((a) => a.memberId === m.id)?.shareAmount;
+                return (
+                  <div
+                    key={m.id}
+                    style={{
+                      display: 'flex',
+                      alignItems: 'center',
+                      justifyContent: 'space-between',
+                      gap: 10,
+                      padding: '7px 10px',
+                      borderRadius: 8,
+                      background: '#F4F3EE',
+                      fontSize: 12.5,
+                    }}
+                  >
+                    <label style={{ display: 'flex', alignItems: 'center', gap: 8, cursor: 'pointer' }}>
+                      <input
+                        type="checkbox"
+                        checked={checked}
+                        onChange={() => toggleParticipant(m.id)}
+                      />
+                      <span>{m.name}</span>
+                    </label>
+
+                    {checked && splitMethod === 'equal' && (
+                      <span className="tabular-nums" style={{ fontWeight: 600, color: '#1F5744' }}>
+                        {totalNum > 0 && computedShare !== undefined
+                          ? formatMoney(computedShare, activeGroup.currency)
+                          : 'Equal share'}
+                      </span>
+                    )}
+
+                    {checked && splitMethod === 'percentage' && (
+                      <div style={{ display: 'flex', alignItems: 'center', gap: 4 }}>
+                        <input
+                          type="number"
+                          min={0}
+                          max={100}
+                          value={percentages[m.id] ?? ''}
+                          onChange={(e) =>
+                            setPercentages((prev) => ({
+                              ...prev,
+                              [m.id]: Number(e.target.value),
+                            }))
+                          }
+                          placeholder="0"
+                          style={{
+                            width: 60,
+                            padding: '4px 6px',
+                            borderRadius: 6,
+                            border: '1px solid #E7E5DE',
+                            background: '#FFFFFF',
+                            textAlign: 'right',
+                          }}
+                        />
+                        <span>%</span>
+                      </div>
+                    )}
+
+                    {checked && splitMethod === 'custom' && (
+                      <div style={{ display: 'flex', alignItems: 'center', gap: 4 }}>
+                        <span>{getCurrencyPrefix(activeGroup.currency)}</span>
+                        <input
+                          type="number"
+                          min={0}
+                          value={customAmounts[m.id] ?? ''}
+                          onChange={(e) =>
+                            setCustomAmounts((prev) => ({
+                              ...prev,
+                              [m.id]: Number(e.target.value),
+                            }))
+                          }
+                          placeholder="0"
+                          style={{
+                            width: 72,
+                            padding: '4px 6px',
+                            borderRadius: 6,
+                            border: '1px solid #E7E5DE',
+                            background: '#FFFFFF',
+                            textAlign: 'right',
+                          }}
+                        />
+                      </div>
+                    )}
+                  </div>
+                );
+              })}
+            </div>
+
+            {splitError && <div style={{ fontSize: 12.5, color: '#A75848' }}>{splitError}</div>}
+
+            <button type="submit" className={shared.primaryBtn}>
               <Plus size={15} />
-              <span>Add split balance</span>
+              <span>Save group expense</span>
             </button>
           </form>
         </section>

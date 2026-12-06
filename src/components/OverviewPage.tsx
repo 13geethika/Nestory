@@ -1,5 +1,6 @@
 import { useMemo, useState } from 'react';
 import {
+  AlertTriangle,
   ArrowRight,
   ArrowUpRight,
   EyeOff,
@@ -11,22 +12,24 @@ import {
   Utensils,
   Wallet,
 } from 'lucide-react';
-import { formatAmount } from '../lib/currency';
+import { buildCategoryPieSlices } from '../lib/categoryPie';
+import { formatLocalizedDate, formatMoney } from '../lib/currency';
+import { computeGroupBalances, type DerivedMetrics } from '../lib/financeSelectors';
+import { getTranslations } from '../lib/i18n';
 import type {
-  BudgetCategory,
   CashFlowMeasure,
   CashFlowPoint,
+  CountryCode,
   CurrencyCode,
-  MonthSummary,
+  ExpenseGroup,
+  LanguageCode,
   NavPage,
   PeriodGranularity,
   SavingsGoal,
-  SplitBalance,
   Transaction,
   ViewMode,
 } from '../types/finance';
 import { CashFlowChart } from './CashFlowChart';
-import { buildCategoryPieSlices } from '../lib/categoryPie';
 import { CategorySpendingPie } from './CategorySpendingPie';
 import shared from './SharedStyles.module.css';
 import styles from './OverviewPage.module.css';
@@ -37,16 +40,18 @@ interface OverviewPageProps {
   period: PeriodGranularity;
   onChangePeriod: (period: PeriodGranularity) => void;
   currency: CurrencyCode;
-  monthSummary: MonthSummary;
+  country: CountryCode;
+  language: LanguageCode;
+  metrics: DerivedMetrics;
   cashFlow: CashFlowPoint[];
-  budgets: BudgetCategory[];
-  transactions: Transaction[];
+  visibleTransactions: Transaction[];
   savingsGoals: SavingsGoal[];
-  splits: SplitBalance[];
+  expenseGroups: ExpenseGroup[];
   currentUserId: string;
   onNavigate: (page: NavPage) => void;
   onOpenNewGoal: () => void;
   onToggleVisibility: (txId: string) => void;
+  onEditTransaction: (tx: Transaction) => void;
 }
 
 type BreakdownTab = 'expenses' | 'splits';
@@ -60,65 +65,64 @@ function getCategoryIcon(category: string) {
   return Wallet;
 }
 
-const PERIOD_SUBTITLES: Record<PeriodGranularity, string> = {
-  weekly: 'Last 6 weeks',
-  monthly: 'Last 6 months',
-  yearly: 'Last 5 years',
-};
-
 export function OverviewPage({
   viewMode,
   onChangeViewMode,
   period,
   onChangePeriod,
   currency,
-  monthSummary,
+  country,
+  language,
+  metrics,
   cashFlow,
-  budgets,
-  transactions,
+  visibleTransactions,
   savingsGoals,
-  splits,
+  expenseGroups,
   currentUserId,
   onNavigate,
   onOpenNewGoal,
   onToggleVisibility,
+  onEditTransaction,
 }: OverviewPageProps) {
   const [measure, setMeasure] = useState<CashFlowMeasure>('income');
   const [breakdownTab, setBreakdownTab] = useState<BreakdownTab>('expenses');
 
-  const summary = viewMode === 'household' ? monthSummary.household : monthSummary.personal;
-  const availableToPlanCad = Math.max(0, summary.incomeCad - summary.spentCad);
-  const remainingBudgetCad = Math.max(0, summary.totalBudgetPlannedCad - summary.spentCad);
+  const t = getTranslations(language);
 
-  const { slices: expensePieSlices, totalExpensesCad: expensePieTotalCad } = useMemo(
+  const { slices: expensePieSlices, totalExpenses: expensePieTotal } = useMemo(
     () =>
-      buildCategoryPieSlices(budgets, viewMode, summary.incomeCad, {
+      buildCategoryPieSlices(metrics.categoryBudgets, viewMode, metrics.income, {
         maxPrimary: 3,
       }),
-    [budgets, viewMode, summary.incomeCad]
+    [metrics.categoryBudgets, viewMode, metrics.income]
   );
 
-  const recentActivity = transactions
-    .filter((tx) => {
-      if (tx.visibility === 'personal' && tx.payerId !== currentUserId) {
-        return false;
-      }
-      if (viewMode === 'personal') {
-        return tx.payerId === currentUserId;
-      }
-      return true;
-    })
-    .slice(0, 4);
+  // Derive cross-group balances for the signed-in user (no auto-conversion across group currencies)
+  const groupSplitSummary = useMemo(() => {
+    return expenseGroups
+      .filter((g) => g.members.some((m) => m.id === currentUserId))
+      .map((g) => {
+        const { memberBalances } = computeGroupBalances(g);
+        const me = memberBalances.find((b) => b.memberId === currentUserId);
+        return {
+          groupId: g.id,
+          groupName: g.name,
+          currency: g.currency,
+          netBalance: me?.netBalance ?? 0,
+          expenseCount: g.expenses.length,
+        };
+      });
+  }, [expenseGroups, currentUserId]);
 
-  const activeGoal = savingsGoals.find((g) => g.scope === viewMode) ?? savingsGoals[0];
+  const activeGoal = savingsGoals[0];
+  const activeGoalRecorded = activeGoal
+    ? activeGoal.contributions.reduce((sum, c) => sum + c.amount, 0)
+    : 0;
 
-  const openSplits = splits.filter((s) => !s.settled);
-  const totalYouOweCad = openSplits
-    .filter((s) => s.direction === 'you_owe')
-    .reduce((sum, s) => sum + s.amountCad, 0);
-  const totalOwedToYouCad = openSplits
-    .filter((s) => s.direction === 'you_are_owed')
-    .reduce((sum, s) => sum + s.amountCad, 0);
+  const recentActivity = visibleTransactions.slice(0, 4);
+  const isApproachingBudget =
+    metrics.totalBudgetLimit > 0 && metrics.spent / metrics.totalBudgetLimit >= 0.85;
+  const isOverBudget = metrics.budgetRemaining < 0;
 
   return (
     <div className={styles.container}>
@@ -126,14 +130,10 @@ export function OverviewPage({
       <div className={styles.heroRow}>
         <div>
           <h1 className={styles.heading}>
-            {viewMode === 'household'
-              ? 'Your money, in one shared view.'
-              : 'Your personal finances, private by default.'}
+            {viewMode === 'household' ? t.heroHouseholdTitle : t.heroPersonalTitle}
           </h1>
           <p className={styles.subheading}>
-            {viewMode === 'household'
-              ? 'A calm snapshot of household spending, shared expenses, and savings.'
-              : 'Only transactions you mark as Shared are visible to your household.'}
+            {viewMode === 'household' ? t.heroHouseholdSubtitle : t.heroPersonalSubtitle}
           </p>
         </div>
 
@@ -147,7 +147,7 @@ export function OverviewPage({
             }`}
             onClick={() => onChangeViewMode('household')}
           >
-            Household
+            {t.householdView}
           </button>
           <button
             type="button"
@@ -158,7 +158,7 @@ export function OverviewPage({
             }`}
             onClick={() => onChangeViewMode('personal')}
           >
-            Personal
+            {t.personalView}
           </button>
         </div>
       </div>
@@ -167,57 +167,67 @@ export function OverviewPage({
       <section className={styles.summaryStrip} aria-label="Monthly summary figures">
         <div className={styles.summaryCell}>
           <span className={styles.summaryLabel}>
-            {viewMode === 'household' ? 'Household income' : 'Personal income'}
+            {viewMode === 'household' ? t.householdIncome : t.personalIncome}
           </span>
           <span className={`${styles.summaryValue} tabular-nums`}>
-            {formatAmount(summary.incomeCad, currency)}
+            {formatMoney(metrics.income, currency)}
           </span>
-          <span className={styles.summaryMeta}>{summary.incomeMeta}</span>
+          <span className={styles.summaryMeta}>
+            {viewMode === 'household'
+              ? `${metrics.incomeContributorCount} contributors shared`
+              : 'Private + shared income'}
+          </span>
         </div>
 
         <div className={styles.summaryCell}>
-          <span className={styles.summaryLabel}>Total spending</span>
+          <span className={styles.summaryLabel}>{t.totalSpending}</span>
           <span className={`${styles.summaryValue} ${styles.summaryValueSpent} tabular-nums`}>
-            {formatAmount(summary.spentCad, currency)}
+            {formatMoney(metrics.spent, currency)}
           </span>
           <span
-            className={`${styles.summaryMeta} ${
-              summary.spentDeltaPositive ? styles.summaryMetaForest : ''
-            }`}
+            className={styles.summaryMeta}
+            style={{ color: isOverBudget ? '#A75848' : undefined }}
           >
-            {summary.spentDeltaLabel}
+            {isOverBudget
+              ? `${t.budgetExceeded} by ${formatMoney(Math.abs(metrics.budgetRemaining), currency)}`
+              : isApproachingBudget
+                ? t.budgetApproaching
+                : `${Math.round((metrics.spent / (metrics.totalBudgetLimit || 1)) * 100)}% of budget`}
           </span>
         </div>
 
         <div className={styles.summaryCell}>
-          <span className={styles.summaryLabel}>Available to plan</span>
+          <span className={styles.summaryLabel}>{t.availableToPlan}</span>
           <span className={`${styles.summaryValue} tabular-nums`}>
-            {formatAmount(availableToPlanCad, currency)}
+            {formatMoney(metrics.availableToPlan, currency)}
           </span>
           <span className={`${styles.summaryMeta} tabular-nums`}>
-            {formatAmount(remainingBudgetCad, currency)} budget left
+            {formatMoney(Math.max(0, metrics.budgetRemaining), currency)} {t.budgetRemaining}
           </span>
         </div>
 
         <div className={styles.summaryCell}>
-          <span className={styles.summaryLabel}>Savings progress</span>
+          <span className={styles.summaryLabel}>{t.savingsProgress}</span>
           <span className={`${styles.summaryValue} ${styles.summaryValueSavings} tabular-nums`}>
-            {formatAmount(summary.savingsProgressCad, currency)}
+            {formatMoney(metrics.savingsRecordedThisScope, currency)}
           </span>
-          <span className={styles.summaryMeta}>{summary.savingsMeta}</span>
+          <span className={`${styles.summaryMeta} tabular-nums`}>
+            {metrics.savingsProgressPct}% of {formatMoney(metrics.savingsTargetTotal, currency)}
+          </span>
         </div>
       </section>
 
-      {/* Reporting row: single-measure Cash flow + switchable Breakdown */}
+      {/* Reporting row: single-measure Cash flow + switchable Breakdown (Pie / Shared splits) */}
       <section className={styles.mainGrid}>
         <article className={shared.card}>
           <div className={styles.chartHeader}>
             <div>
               <h2 className={shared.cardTitle}>
-                {viewMode === 'household' ? 'Household cash flow' : 'Personal cash flow'}
+                {viewMode === 'household' ? t.cashFlowHousehold : t.cashFlowPersonal}
               </h2>
               <p className={shared.cardSubtitle}>
-                {PERIOD_SUBTITLES[period]} · {measure === 'income' ? 'Income trend' : 'Expense trend'}
+                {measure === 'income' ? t.income : t.expenses} ·{' '}
+                {period === 'weekly' ? t.weekly : period === 'monthly' ? t.monthly : t.yearly}
               </p>
             </div>
 
@@ -236,7 +246,7 @@ export function OverviewPage({
                     }`}
                     onClick={() => onChangePeriod(p)}
                   >
-                    {p === 'weekly' ? 'Weekly' : p === 'monthly' ? 'Monthly' : 'Yearly'}
+                    {p === 'weekly' ? t.weekly : p === 'monthly' ? t.monthly : t.yearly}
                   </button>
                 ))}
               </div>
@@ -253,7 +263,7 @@ export function OverviewPage({
                   }`}
                   onClick={() => setMeasure('income')}
                 >
-                  Income
+                  {t.income}
                 </button>
                 <button
                   type="button"
@@ -262,7 +272,7 @@ export function OverviewPage({
                   }`}
                   onClick={() => setMeasure('expenses')}
                 >
-                  Expenses
+                  {t.expenses}
                 </button>
               </div>
             </div>
@@ -277,26 +287,29 @@ export function OverviewPage({
               className={shared.linkAction}
               onClick={() => onNavigate('reports')}
             >
-              <span>Full reports</span>
+              <span>{t.fullReports}</span>
               <ArrowUpRight size={14} />
             </button>
           </div>
         </article>
 
-        <article className={shared.card} style={{ display: 'flex', flexDirection: 'column', justifyContent: 'space-between' }}>
+        <article
+          className={shared.card}
+          style={{ display: 'flex', flexDirection: 'column', justifyContent: 'space-between' }}
+        >
           <div>
             <div className={shared.cardHeader}>
               <div>
                 <h2 className={shared.cardTitle}>
-                  {breakdownTab === 'expenses' ? 'Expense breakdown' : 'Shared split breakdown'}
+                  {breakdownTab === 'expenses' ? t.expenseBreakdown : t.sharedSplitBreakdown}
                 </h2>
                 <p className={`${shared.cardSubtitle} tabular-nums`}>
                   {breakdownTab === 'expenses'
-                    ? `${formatAmount(summary.spentCad, currency)} of ${formatAmount(
-                        summary.totalBudgetPlannedCad,
+                    ? `${formatMoney(metrics.spent, currency)} of ${formatMoney(
+                        metrics.totalBudgetLimit,
                         currency
                       )} budgeted`
-                    : `${openSplits.length} open shared items`}
+                    : `${groupSplitSummary.length} active expense groups`}
                 </p>
               </div>
 
@@ -314,7 +327,7 @@ export function OverviewPage({
                   }`}
                   onClick={() => setBreakdownTab('expenses')}
                 >
-                  Expenses
+                  {t.expenses}
                 </button>
                 <button
                   type="button"
@@ -325,7 +338,7 @@ export function OverviewPage({
                   }`}
                   onClick={() => setBreakdownTab('splits')}
                 >
-                  Shared splits
+                  {t.sharedBalances}
                 </button>
               </div>
             </div>
@@ -333,35 +346,40 @@ export function OverviewPage({
             {breakdownTab === 'expenses' ? (
               <CategorySpendingPie
                 slices={expensePieSlices}
-                totalExpensesCad={expensePieTotalCad}
+                totalExpenses={expensePieTotal}
                 currency={currency}
                 compact
               />
             ) : (
               <div className={styles.plainList}>
-                {openSplits.length === 0 ? (
+                {groupSplitSummary.length === 0 ? (
                   <p style={{ fontSize: 13, color: '#56655E', padding: '12px 0' }}>
-                    All shared expenses are settled.
+                    You are not in any expense groups yet.
                   </p>
                 ) : (
-                  openSplits.map((split) => (
-                    <div key={split.id} className={styles.plainRow}>
-                      <div style={{ display: 'flex', alignItems: 'center', gap: 10, minWidth: 0 }}>
-                        <div className={styles.splitAvatar}>{split.counterpartyInitials}</div>
-                        <div style={{ minWidth: 0 }}>
-                          <div className={styles.activityTitle}>{split.title}</div>
-                          <div style={{ fontSize: 12, color: '#7D8B84' }}>
-                            {split.groupLabel} · {split.dateLabel}
-                          </div>
+                  groupSplitSummary.map((g) => (
+                    <div key={g.groupId} className={styles.plainRow}>
+                      <div style={{ minWidth: 0 }}>
+                        <div className={styles.activityTitle}>{g.groupName}</div>
+                        <div style={{ fontSize: 12, color: '#7D8B84' }}>
+                          {g.currency} · {g.expenseCount} expenses
                         </div>
                       </div>
                       <span
                         className={`${
-                          split.direction === 'you_owe' ? styles.splitOwe : styles.splitOwed
+                          g.netBalance < 0
+                            ? styles.splitOwe
+                            : g.netBalance > 0
+                              ? styles.splitOwed
+                              : ''
                         } tabular-nums`}
+                        style={g.netBalance === 0 ? { fontSize: 12.5, color: '#7D8B84' } : undefined}
                       >
-                        {split.direction === 'you_owe' ? 'Owe ' : 'Owed '}
-                        {formatAmount(split.amountCad, currency)}
+                        {g.netBalance === 0
+                          ? 'Settled'
+                          : g.netBalance < 0
+                            ? `You owe ${formatMoney(Math.abs(g.netBalance), g.currency)}`
+                            : `Owed ${formatMoney(g.netBalance, g.currency)}`}
                       </span>
                     </div>
                   ))
@@ -371,20 +389,22 @@ export function OverviewPage({
           </div>
 
           <div className={styles.cardFooterLink}>
-            <span className="tabular-nums">
+            <span className="tabular-nums" style={{ display: 'inline-flex', alignItems: 'center', gap: 5 }}>
+              {breakdownTab === 'expenses' && (isApproachingBudget || isOverBudget) && (
+                <AlertTriangle size={13} color={isOverBudget ? '#A75848' : '#9C7222'} />
+              )}
               {breakdownTab === 'expenses'
-                ? `${formatAmount(remainingBudgetCad, currency)} remaining`
-                : `Net: ${totalOwedToYouCad >= totalYouOweCad ? '+' : '-'}${formatAmount(
-                    Math.abs(totalOwedToYouCad - totalYouOweCad),
-                    currency
-                  )}`}
+                ? isOverBudget
+                  ? `${formatMoney(Math.abs(metrics.budgetRemaining), currency)} over budget`
+                  : `${formatMoney(metrics.budgetRemaining, currency)} ${t.budgetRemaining}`
+                : 'Each group tracks its own currency'}
             </span>
             <button
               type="button"
               className={shared.linkAction}
               onClick={() => onNavigate(breakdownTab === 'expenses' ? 'budgets' : 'splits')}
             >
-              <span>{breakdownTab === 'expenses' ? 'Adjust budgets' : 'Manage splits'}</span>
+              <span>{breakdownTab === 'expenses' ? t.adjustBudgets : t.manageSplits}</span>
               <ArrowRight size={14} />
             </button>
           </div>
@@ -396,9 +416,11 @@ export function OverviewPage({
         <article className={shared.card}>
           <div className={shared.cardHeader}>
             <div>
-              <h2 className={shared.cardTitle}>Recent activity</h2>
+              <h2 className={shared.cardTitle}>{t.recentActivity}</h2>
               <p className={shared.cardSubtitle}>
-                Shared household items and your private entries at a glance
+                {viewMode === 'household'
+                  ? 'Shared household transactions only'
+                  : 'Your private entries and shared contributions'}
               </p>
             </div>
             <button
@@ -406,73 +428,91 @@ export function OverviewPage({
               className={shared.linkAction}
               onClick={() => onNavigate('transactions')}
             >
-              <span>All activity</span>
+              <span>{t.allActivity}</span>
               <ArrowRight size={14} />
             </button>
           </div>
 
           <div className={styles.plainList}>
-            {recentActivity.map((tx) => {
-              const Icon = getCategoryIcon(tx.category);
-              const isOwn = tx.payerId === currentUserId;
-              const isIncome = tx.kind === 'income';
-              return (
-                <div key={tx.id} className={styles.plainRow}>
-                  <div className={styles.activityLeft}>
-                    <div className={styles.activityIcon}>
-                      <Icon size={15} strokeWidth={1.75} />
-                    </div>
-                    <div style={{ minWidth: 0 }}>
-                      <div className={styles.activityTitle}>{tx.title}</div>
-                      <div className={styles.activityMetaRow}>
-                        <span>
-                          {tx.dateLabel} ·{' '}
-                          {isIncome && isOwn ? tx.payerName : `Paid by ${tx.payerName}`}
-                        </span>
+            {recentActivity.length === 0 ? (
+              <div style={{ padding: '18px 0', fontSize: 13, color: '#7D8B84' }}>
+                No transactions in this view for the selected month.
+              </div>
+            ) : (
+              recentActivity.map((tx) => {
+                const Icon = getCategoryIcon(tx.category);
+                const isOwn = tx.payerId === currentUserId;
+                const isIncome = tx.kind === 'income';
+                return (
+                  <div key={tx.id} className={styles.plainRow}>
+                    <div className={styles.activityLeft}>
+                      <div className={styles.activityIcon}>
+                        <Icon size={15} strokeWidth={1.75} />
+                      </div>
+                      <div style={{ minWidth: 0 }}>
                         <button
                           type="button"
-                          onClick={() => isOwn && onToggleVisibility(tx.id)}
-                          disabled={!isOwn}
-                          title={
-                            isOwn
-                              ? 'Click to switch between Shared and Personal'
-                              : 'Shared by household member'
-                          }
-                          className={
-                            tx.visibility === 'shared' ? shared.badgeShared : shared.badgePersonal
-                          }
-                          style={{ cursor: isOwn ? 'pointer' : 'default' }}
+                          onClick={() => isOwn && onEditTransaction(tx)}
+                          style={{
+                            textAlign: 'left',
+                            cursor: isOwn ? 'pointer' : 'default',
+                            maxWidth: '100%',
+                          }}
+                          title={isOwn ? 'Click to edit entry' : undefined}
                         >
-                          {tx.visibility === 'personal' && <Lock size={10} />}
-                          <span>{tx.visibility === 'shared' ? 'Shared' : 'Personal'}</span>
+                          <span className={styles.activityTitle} style={{ display: 'block' }}>
+                            {tx.title}
+                          </span>
                         </button>
+                        <div className={styles.activityMetaRow}>
+                          <span>
+                            {formatLocalizedDate(tx.occurredOn, language, country)} ·{' '}
+                            {isIncome && isOwn ? tx.payerName : `Paid by ${tx.payerName}`}
+                          </span>
+                          <button
+                            type="button"
+                            onClick={() => isOwn && onToggleVisibility(tx.id)}
+                            disabled={!isOwn}
+                            title={
+                              isOwn
+                                ? 'Click to switch between Private and Shared'
+                                : 'Shared by household member'
+                            }
+                            className={
+                              tx.visibility === 'shared' ? shared.badgeShared : shared.badgePersonal
+                            }
+                            style={{ cursor: isOwn ? 'pointer' : 'default' }}
+                          >
+                            {tx.visibility === 'private' && <Lock size={10} />}
+                            <span>
+                              {tx.visibility === 'shared' ? t.sharedBadge : t.privateBadge}
+                            </span>
+                          </button>
+                        </div>
                       </div>
                     </div>
-                  </div>
 
-                  <div
-                    className={`${styles.activityAmount} ${
-                      isIncome ? styles.activityAmountIncome : ''
-                    } tabular-nums`}
-                  >
-                    {formatAmount(tx.amountCad, currency, {
-                      signed: true,
-                      positive: isIncome,
-                    })}
+                    <div
+                      className={`${styles.activityAmount} ${
+                        isIncome ? styles.activityAmountIncome : ''
+                      } tabular-nums`}
+                    >
+                      {formatMoney(tx.amount, currency, {
+                        signed: true,
+                        positive: isIncome,
+                      })}
+                    </div>
                   </div>
-                </div>
-              );
-            })}
+                );
+              })
+            )}
           </div>
 
           <div className={styles.privacyNote}>
             <EyeOff size={15} color="#56655E" style={{ flexShrink: 0, marginTop: 1 }} />
             <span>
-              <strong style={{ color: '#1A2922', fontWeight: 600 }}>
-                You control visibility.
-              </strong>{' '}
-              Members decide which transactions are shared with the household; personal entries stay
-              private to you.
+              <strong style={{ color: '#1A2922', fontWeight: 600 }}>{t.privacyNoteStrong}</strong>{' '}
+              {t.privacyNoteBody}
             </span>
           </div>
         </article>
@@ -482,11 +522,13 @@ export function OverviewPage({
             <div className={styles.snapshotSection}>
               <div className={shared.cardHeader} style={{ marginBottom: 4 }}>
                 <div>
-                  <h2 className={shared.cardTitle}>Savings goal</h2>
-                  <p className={shared.cardSubtitle}>Next household milestone</p>
+                  <h2 className={shared.cardTitle}>{t.savingsGoal}</h2>
+                  <p className={shared.cardSubtitle}>
+                    {activeGoal.scope === 'household' ? 'Shared household target' : 'Private goal'}
+                  </p>
                 </div>
                 <button type="button" className={shared.linkAction} onClick={onOpenNewGoal}>
-                  + New goal
+                  {t.newGoal}
                 </button>
               </div>
 
@@ -503,7 +545,8 @@ export function OverviewPage({
                       className="tabular-nums"
                       style={{ fontSize: '12px', color: '#7D8B84', marginTop: 1 }}
                     >
-                      Target {formatAmount(activeGoal.targetCad, currency)} · {activeGoal.dueLabel}
+                      Target {formatMoney(activeGoal.targetAmount, currency)} · due{' '}
+                      {formatLocalizedDate(activeGoal.targetDate, language, country)}
                     </div>
                     <div className={shared.progressTrack} style={{ marginTop: 8, height: 6 }}>
                       <div
@@ -511,7 +554,7 @@ export function OverviewPage({
                         style={{
                           width: `${Math.min(
                             100,
-                            Math.round((activeGoal.currentCad / activeGoal.targetCad) * 100)
+                            Math.round((activeGoalRecorded / activeGoal.targetAmount) * 100)
                           )}%`,
                         }}
                       />
@@ -523,7 +566,7 @@ export function OverviewPage({
                   className="tabular-nums"
                   style={{ fontSize: '14px', fontWeight: 700, color: '#1A2922', flexShrink: 0 }}
                 >
-                  {formatAmount(activeGoal.currentCad, currency)}
+                  {formatMoney(activeGoalRecorded, currency)}
                 </div>
               </div>
             </div>
@@ -534,57 +577,51 @@ export function OverviewPage({
           <div className={styles.snapshotSection}>
             <div className={shared.cardHeader} style={{ marginBottom: 2 }}>
               <div>
-                <h2 className={shared.cardTitle}>Shared balances</h2>
-                <div className={`${styles.balanceChips} tabular-nums`} style={{ marginTop: 4 }}>
-                  <span>
-                    Owe:{' '}
-                    <strong style={{ color: '#A75848' }}>
-                      {formatAmount(totalYouOweCad, currency)}
-                    </strong>
-                  </span>
-                  <span>·</span>
-                  <span>
-                    Owed:{' '}
-                    <strong style={{ color: '#1F5744' }}>
-                      {formatAmount(totalOwedToYouCad, currency)}
-                    </strong>
-                  </span>
-                </div>
+                <h2 className={shared.cardTitle}>{t.sharedBalances}</h2>
+                <p className={shared.cardSubtitle}>Your net balance per expense group</p>
               </div>
               <button
                 type="button"
                 className={shared.linkAction}
                 onClick={() => onNavigate('splits')}
               >
-                Open splits
+                {t.openSplits}
               </button>
             </div>
 
             <div className={styles.plainList}>
-              {openSplits.length === 0 ? (
+              {groupSplitSummary.length === 0 ? (
                 <div style={{ fontSize: '13px', color: '#56655E', padding: '6px 0' }}>
-                  All shared balances are settled.
+                  No active expense groups.
                 </div>
               ) : (
-                openSplits.slice(0, 2).map((split) => (
-                  <div key={split.id} className={styles.plainRow}>
+                groupSplitSummary.slice(0, 2).map((grp) => (
+                  <div key={grp.groupId} className={styles.plainRow}>
                     <div style={{ display: 'flex', alignItems: 'center', gap: 10, minWidth: 0 }}>
-                      <div className={styles.splitAvatar}>{split.counterpartyInitials}</div>
+                      <div className={styles.splitAvatar}>{grp.currency}</div>
                       <div style={{ minWidth: 0 }}>
-                        <div className={styles.activityTitle}>{split.title}</div>
+                        <div className={styles.activityTitle}>{grp.groupName}</div>
                         <div style={{ fontSize: '11.5px', color: '#7D8B84', marginTop: 1 }}>
-                          {split.groupLabel} · {split.dateLabel}
+                          {grp.expenseCount} group expenses · {grp.currency}
                         </div>
                       </div>
                     </div>
 
                     <div
                       className={`${
-                        split.direction === 'you_owe' ? styles.splitOwe : styles.splitOwed
+                        grp.netBalance < 0
+                          ? styles.splitOwe
+                          : grp.netBalance > 0
+                            ? styles.splitOwed
+                            : ''
                       } tabular-nums`}
+                      style={grp.netBalance === 0 ? { fontSize: 12.5, color: '#7D8B84' } : undefined}
                     >
-                      {split.direction === 'you_owe' ? 'You owe ' : 'You are owed '}
-                      {formatAmount(split.amountCad, currency)}
+                      {grp.netBalance === 0
+                        ? 'Settled'
+                        : grp.netBalance < 0
+                          ? `You owe ${formatMoney(Math.abs(grp.netBalance), grp.currency)}`
+                          : `You are owed ${formatMoney(grp.netBalance, grp.currency)}`}
                     </div>
                   </div>
                 ))

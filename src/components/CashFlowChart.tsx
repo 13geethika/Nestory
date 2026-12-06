@@ -7,7 +7,7 @@ import {
   XAxis,
   YAxis,
 } from 'recharts';
-import { formatAmount } from '../lib/currency';
+import { formatMoney } from '../lib/currency';
 import type { CashFlowMeasure, CashFlowPoint, CurrencyCode } from '../types/finance';
 
 interface CashFlowChartProps {
@@ -69,7 +69,7 @@ function CashFlowTooltip({ active, payload, currency, measure }: CustomTooltipPr
           {measureLabel}
         </span>
         <span className="tabular-nums" style={{ fontWeight: 600, color: '#1A2922' }}>
-          {formatAmount(value, currency)}
+          {formatMoney(value, currency)}
         </span>
       </div>
     </div>
@@ -83,7 +83,7 @@ export function CashFlowChart({
   height = 220,
 }: CashFlowChartProps) {
   const strokeColor = measure === 'income' ? '#1F5744' : '#C7983E';
-  const dataKey = measure === 'income' ? 'incomeCad' : 'expensesCad';
+  const dataKey = measure === 'income' ? 'income' : 'expenses';
   const seriesLabel = measure === 'income' ? 'Income' : 'Expenses';
 
   return (

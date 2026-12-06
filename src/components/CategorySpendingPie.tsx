@@ -1,6 +1,6 @@
 import { Cell, Pie, PieChart, ResponsiveContainer, Tooltip } from 'recharts';
 import type { PieSlice } from '../lib/categoryPie';
-import { formatAmount } from '../lib/currency';
+import { formatMoney } from '../lib/currency';
 import type { CurrencyCode } from '../types/finance';
 
 interface PieTooltipProps {
@@ -39,7 +39,7 @@ function CategoryPieTooltip({ active, payload, currency }: PieTooltipProps) {
         <span>{slice.name}</span>
       </div>
       <div className="tabular-nums" style={{ fontWeight: 700, fontSize: '13.5px', marginTop: 4 }}>
-        {formatAmount(slice.valueCad, currency)}
+        {formatMoney(slice.value, currency)}
       </div>
       <div className="tabular-nums" style={{ color: '#56655E', fontSize: '11.5px', marginTop: 2 }}>
         {slice.pctOfExpenses}% of spending · {slice.pctOfIncome}% of income
@@ -55,7 +55,7 @@ function CategoryPieTooltip({ active, payload, currency }: PieTooltipProps) {
 
 interface CategorySpendingPieProps {
   slices: PieSlice[];
-  totalExpensesCad: number;
+  totalExpenses: number;
   currency: CurrencyCode;
   periodLabel?: string;
   compact?: boolean;
@@ -63,7 +63,7 @@ interface CategorySpendingPieProps {
 
 export function CategorySpendingPie({
   slices,
-  totalExpensesCad,
+  totalExpenses,
   currency,
   periodLabel = 'monthly',
   compact = false,
@@ -71,6 +71,14 @@ export function CategorySpendingPie({
   const chartSize = compact ? 168 : 270;
   const innerRadius = compact ? 46 : 72;
   const outerRadius = compact ? 72 : 112;
+
+  if (slices.length === 0) {
+    return (
+      <div style={{ padding: '24px 0', fontSize: 13, color: '#7D8B84', textAlign: 'center' }}>
+        No expenses recorded in this view for the selected month.
+      </div>
+    );
+  }
 
   return (
     <div
@@ -88,7 +96,7 @@ export function CategorySpendingPie({
           <PieChart>
             <Pie
               data={slices}
-              dataKey="valueCad"
+              dataKey="value"
               nameKey="name"
               cx="50%"
               cy="50%"
@@ -129,7 +137,7 @@ export function CategorySpendingPie({
               marginTop: 1,
             }}
           >
-            {formatAmount(totalExpensesCad, currency)}
+            {formatMoney(totalExpenses, currency)}
           </span>
         </div>
       </div>
@@ -189,7 +197,7 @@ export function CategorySpendingPie({
                   color: '#1A2922',
                 }}
               >
-                {formatAmount(slice.valueCad, currency)}
+                {formatMoney(slice.value, currency)}
               </div>
               <div style={{ fontSize: 11, color: '#7D8B84' }}>{slice.pctOfExpenses}%</div>
             </div>

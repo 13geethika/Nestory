@@ -1,6 +1,13 @@
 import { useState } from 'react';
 import { Bell, ChevronDown, Menu, Plus } from 'lucide-react';
-import type { CurrencyCode, MonthKey, NavPage, NotificationItem } from '../types/finance';
+import { getTranslations } from '../lib/i18n';
+import type {
+  CurrencyCode,
+  LanguageCode,
+  MonthKey,
+  NavPage,
+  NotificationItem,
+} from '../types/finance';
 import { MONTH_OPTIONS } from '../data/sampleData';
 import styles from './TopBar.module.css';
 
@@ -10,19 +17,13 @@ interface TopBarProps {
   onChangeMonth: (month: MonthKey) => void;
   currency: CurrencyCode;
   onChangeCurrency: (currency: CurrencyCode) => void;
+  canChangeCurrency: boolean;
+  language: LanguageCode;
   notifications: NotificationItem[];
   onMarkAllRead: () => void;
   onOpenAddTransaction: () => void;
   onOpenMobileSidebar: () => void;
 }
-
-const PAGE_LABELS: Record<NavPage, string> = {
-  overview: 'Overview',
-  transactions: 'Transactions',
-  budgets: 'Budgets & Goals',
-  splits: 'Split Expenses',
-  reports: 'Reports',
-};
 
 export function TopBar({
   activePage,
@@ -30,6 +31,8 @@ export function TopBar({
   onChangeMonth,
   currency,
   onChangeCurrency,
+  canChangeCurrency,
+  language,
   notifications,
   onMarkAllRead,
   onOpenAddTransaction,
@@ -37,6 +40,15 @@ export function TopBar({
 }: TopBarProps) {
   const [notifOpen, setNotifOpen] = useState(false);
   const unreadCount = notifications.filter((n) => n.unread).length;
+  const t = getTranslations(language);
+
+  const pageLabels: Record<NavPage, string> = {
+    overview: t.navOverview,
+    transactions: t.navTransactions,
+    budgets: t.navBudgets,
+    splits: t.navSplits,
+    reports: t.navReports,
+  };
 
   return (
     <header className={styles.topbar}>
@@ -51,16 +63,22 @@ export function TopBar({
         </button>
 
         <div className={styles.breadcrumb}>
-          <span className={styles.breadcrumbRoot}>Workspace</span>
+          <span className={styles.breadcrumbRoot}>{t.workspace}</span>
           <span className={styles.breadcrumbSep}>/</span>
-          <span className={styles.breadcrumbCurrent}>{PAGE_LABELS[activePage]}</span>
+          <span className={styles.breadcrumbCurrent}>{pageLabels[activePage]}</span>
         </div>
       </div>
 
       <div className={styles.right}>
-        <div className={styles.currencySwitch} role="group" aria-label="Currency selector">
+        <div
+          className={styles.currencySwitch}
+          role="group"
+          aria-label="Currency selector"
+          title={canChangeCurrency ? 'Change household currency' : 'Managed by household owner'}
+        >
           <button
             type="button"
+            disabled={!canChangeCurrency}
             className={`${styles.currencyBtn} ${currency === 'CAD' ? styles.currencyBtnActive : ''}`}
             onClick={() => onChangeCurrency('CAD')}
           >
@@ -68,6 +86,7 @@ export function TopBar({
           </button>
           <button
             type="button"
+            disabled={!canChangeCurrency}
             className={`${styles.currencyBtn} ${currency === 'INR' ? styles.currencyBtnActive : ''}`}
             onClick={() => onChangeCurrency('INR')}
           >
@@ -116,29 +135,35 @@ export function TopBar({
                 </button>
               </div>
               <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
-                {notifications.map((n) => (
-                  <div
-                    key={n.id}
-                    className={`${styles.notifItem} ${n.unread ? styles.notifItemUnread : ''}`}
-                  >
+                {notifications.length === 0 ? (
+                  <p style={{ fontSize: 12, color: '#7D8B84', padding: '8px 4px' }}>
+                    No notifications for this household.
+                  </p>
+                ) : (
+                  notifications.map((n) => (
                     <div
-                      style={{
-                        display: 'flex',
-                        justifyContent: 'space-between',
-                        gap: 8,
-                        fontSize: '12.5px',
-                        fontWeight: 600,
-                        color: '#1A2922',
-                      }}
+                      key={n.id}
+                      className={`${styles.notifItem} ${n.unread ? styles.notifItemUnread : ''}`}
                     >
-                      <span>{n.title}</span>
-                      <span style={{ fontSize: '11px', color: '#7D8B84', fontWeight: 500 }}>
-                        {n.timeLabel}
-                      </span>
+                      <div
+                        style={{
+                          display: 'flex',
+                          justifyContent: 'space-between',
+                          gap: 8,
+                          fontSize: '12.5px',
+                          fontWeight: 600,
+                          color: '#1A2922',
+                        }}
+                      >
+                        <span>{n.title}</span>
+                        <span style={{ fontSize: '11px', color: '#7D8B84', fontWeight: 500 }}>
+                          {n.timeLabel}
+                        </span>
+                      </div>
+                      <p style={{ fontSize: '12px', color: '#56655E', marginTop: 2 }}>{n.detail}</p>
                     </div>
-                    <p style={{ fontSize: '12px', color: '#56655E', marginTop: 2 }}>{n.detail}</p>
-                  </div>
-                ))}
+                  ))
+                )}
               </div>
             </div>
           )}
@@ -146,7 +171,7 @@ export function TopBar({
 
         <button type="button" className={styles.addBtn} onClick={onOpenAddTransaction}>
           <Plus size={15} strokeWidth={2.2} />
-          <span className={styles.addBtnText}>Add transaction</span>
+          <span className={styles.addBtnText}>{t.addTransaction}</span>
         </button>
       </div>
     </header>
