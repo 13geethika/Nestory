@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useMemo, useState } from 'react';
 import {
   ArrowRight,
   ArrowUpRight,
@@ -11,7 +11,7 @@ import {
   Utensils,
   Wallet,
 } from 'lucide-react';
-import { formatAmount, formatBudgetRatio } from '../lib/currency';
+import { formatAmount } from '../lib/currency';
 import type {
   BudgetCategory,
   CashFlowMeasure,
@@ -26,6 +26,8 @@ import type {
   ViewMode,
 } from '../types/finance';
 import { CashFlowChart } from './CashFlowChart';
+import { buildCategoryPieSlices } from '../lib/categoryPie';
+import { CategorySpendingPie } from './CategorySpendingPie';
 import shared from './SharedStyles.module.css';
 import styles from './OverviewPage.module.css';
 
@@ -58,12 +60,6 @@ function getCategoryIcon(category: string) {
   return Wallet;
 }
 
-function getProgressClass(tone: BudgetCategory['tone']): string {
-  if (tone === 'ochre') return shared.progressFillOchre;
-  if (tone === 'terracotta') return shared.progressFillTerracotta;
-  return shared.progressFillForest;
-}
-
 const PERIOD_SUBTITLES: Record<PeriodGranularity, string> = {
   weekly: 'Last 6 weeks',
   monthly: 'Last 6 months',
@@ -94,9 +90,13 @@ export function OverviewPage({
   const availableToPlanCad = Math.max(0, summary.incomeCad - summary.spentCad);
   const remainingBudgetCad = Math.max(0, summary.totalBudgetPlannedCad - summary.spentCad);
 
-  const visibleBudgets = budgets
-    .filter((b) => b.scope === viewMode && b.featuredOnOverview)
-    .slice(0, 4);
+  const { slices: expensePieSlices, totalExpensesCad: expensePieTotalCad } = useMemo(
+    () =>
+      buildCategoryPieSlices(budgets, viewMode, summary.incomeCad, {
+        maxPrimary: 3,
+      }),
+    [budgets, viewMode, summary.incomeCad]
+  );
 
   const recentActivity = transactions
     .filter((tx) => {
@@ -331,24 +331,12 @@ export function OverviewPage({
             </div>
 
             {breakdownTab === 'expenses' ? (
-              <div className={styles.budgetList}>
-                {visibleBudgets.map((b) => {
-                  const pct = Math.min(100, Math.round((b.spentCad / b.limitCad) * 100));
-                  return (
-                    <div key={b.id} className={styles.budgetItem}>
-                      <div className={styles.budgetHeader}>
-                        <span className={styles.budgetName}>{b.category}</span>
-                        <span className={`${styles.budgetRatio} tabular-nums`}>
-                          {formatBudgetRatio(b.spentCad, b.limitCad, currency)}
-                        </span>
-                      </div>
-                      <div className={shared.progressTrack} aria-label={`${b.category} ${pct}% used`}>
-                        <div className={getProgressClass(b.tone)} style={{ width: `${pct}%` }} />
-                      </div>
-                    </div>
-                  );
-                })}
-              </div>
+              <CategorySpendingPie
+                slices={expensePieSlices}
+                totalExpensesCad={expensePieTotalCad}
+                currency={currency}
+                compact
+              />
             ) : (
               <div className={styles.plainList}>
                 {openSplits.length === 0 ? (
