@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Eye, EyeOff, Lock, Search, Users } from 'lucide-react';
+import { ArrowLeft, Eye, EyeOff, Lock, Search, Users } from 'lucide-react';
 import { formatAmount } from '../lib/currency';
 import type { CurrencyCode, Transaction, ViewMode, Visibility } from '../types/finance';
 import shared from './SharedStyles.module.css';
@@ -12,6 +12,7 @@ interface TransactionsPageProps {
   currentUserId: string;
   onToggleVisibility: (txId: string) => void;
   onOpenAddTransaction: () => void;
+  onBackToOverview?: () => void;
 }
 
 export function TransactionsPage({
@@ -22,6 +23,7 @@ export function TransactionsPage({
   currentUserId,
   onToggleVisibility,
   onOpenAddTransaction,
+  onBackToOverview,
 }: TransactionsPageProps) {
   const [search, setSearch] = useState('');
   const [visibilityFilter, setVisibilityFilter] = useState<'all' | Visibility>('all');
@@ -60,6 +62,17 @@ export function TransactionsPage({
         }}
       >
         <div>
+          {onBackToOverview && (
+            <button
+              type="button"
+              onClick={onBackToOverview}
+              className={shared.linkAction}
+              style={{ paddingLeft: 0, marginBottom: 4 }}
+            >
+              <ArrowLeft size={14} />
+              <span>Back to Overview</span>
+            </button>
+          )}
           <h1 style={{ fontSize: 24, fontWeight: 700, letterSpacing: '-0.025em' }}>
             Transactions
           </h1>

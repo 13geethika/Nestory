@@ -6,9 +6,11 @@ import type {
   MonthKey,
   MonthSummary,
   NotificationItem,
+  PeriodGranularity,
   SavingsGoal,
   SplitBalance,
   Transaction,
+  ViewMode,
 } from '../types/finance';
 
 export const HOUSEHOLDS: Household[] = [
@@ -153,23 +155,57 @@ export const MONTH_SUMMARIES: Record<MonthKey, MonthSummary> = {
   },
 };
 
-export const CASH_FLOW_SERIES: Record<'household' | 'personal', CashFlowPoint[]> = {
-  household: [
-    { month: 'Jun', incomeCad: 6900, spendingCad: 4720 },
-    { month: 'Jul', incomeCad: 7340, spendingCad: 5180 },
-    { month: 'Aug', incomeCad: 7260, spendingCad: 4920 },
-    { month: 'Sep', incomeCad: 7780, spendingCad: 5120 },
-    { month: 'Oct', incomeCad: 7960, spendingCad: 5090 },
-    { month: 'Nov', incomeCad: 8240, spendingCad: 4685 },
-  ],
-  personal: [
-    { month: 'Jun', incomeCad: 4320, spendingCad: 2490 },
-    { month: 'Jul', incomeCad: 4410, spendingCad: 2560 },
-    { month: 'Aug', incomeCad: 4450, spendingCad: 2410 },
-    { month: 'Sep', incomeCad: 4520, spendingCad: 2480 },
-    { month: 'Oct', incomeCad: 4600, spendingCad: 2430 },
-    { month: 'Nov', incomeCad: 4600, spendingCad: 2310 },
-  ],
+export const CASH_FLOW_SERIES: Record<ViewMode, Record<PeriodGranularity, CashFlowPoint[]>> = {
+  household: {
+    weekly: [
+      { label: 'Oct 19', periodTitle: 'Week of Oct 19', incomeCad: 1840, expensesCad: 1120 },
+      { label: 'Oct 26', periodTitle: 'Week of Oct 26', incomeCad: 2150, expensesCad: 1290 },
+      { label: 'Nov 02', periodTitle: 'Week of Nov 02', incomeCad: 1960, expensesCad: 1410 },
+      { label: 'Nov 09', periodTitle: 'Week of Nov 09', incomeCad: 2080, expensesCad: 1085 },
+      { label: 'Nov 16', periodTitle: 'Week of Nov 16', incomeCad: 2040, expensesCad: 1140 },
+      { label: 'Nov 23', periodTitle: 'Week of Nov 23', incomeCad: 2160, expensesCad: 1050 },
+    ],
+    monthly: [
+      { label: 'Jun', periodTitle: 'June 2026', incomeCad: 6900, expensesCad: 4720 },
+      { label: 'Jul', periodTitle: 'July 2026', incomeCad: 7340, expensesCad: 5180 },
+      { label: 'Aug', periodTitle: 'August 2026', incomeCad: 7260, expensesCad: 4920 },
+      { label: 'Sep', periodTitle: 'September 2026', incomeCad: 7780, expensesCad: 5120 },
+      { label: 'Oct', periodTitle: 'October 2026', incomeCad: 7960, expensesCad: 5090 },
+      { label: 'Nov', periodTitle: 'November 2026', incomeCad: 8240, expensesCad: 4685 },
+    ],
+    yearly: [
+      { label: '2022', periodTitle: '2022 full year', incomeCad: 78400, expensesCad: 56200 },
+      { label: '2023', periodTitle: '2023 full year', incomeCad: 84200, expensesCad: 58900 },
+      { label: '2024', periodTitle: '2024 full year', incomeCad: 89600, expensesCad: 60400 },
+      { label: '2025', periodTitle: '2025 full year', incomeCad: 93800, expensesCad: 61100 },
+      { label: '2026', periodTitle: '2026 YTD (11 mo)', incomeCad: 91450, expensesCad: 54920 },
+    ],
+  },
+  personal: {
+    weekly: [
+      { label: 'Oct 19', periodTitle: 'Week of Oct 19', incomeCad: 1150, expensesCad: 540 },
+      { label: 'Oct 26', periodTitle: 'Week of Oct 26', incomeCad: 1150, expensesCad: 610 },
+      { label: 'Nov 02', periodTitle: 'Week of Nov 02', incomeCad: 1150, expensesCad: 645 },
+      { label: 'Nov 09', periodTitle: 'Week of Nov 09', incomeCad: 1150, expensesCad: 520 },
+      { label: 'Nov 16', periodTitle: 'Week of Nov 16', incomeCad: 1150, expensesCad: 590 },
+      { label: 'Nov 23', periodTitle: 'Week of Nov 23', incomeCad: 1150, expensesCad: 555 },
+    ],
+    monthly: [
+      { label: 'Jun', periodTitle: 'June 2026', incomeCad: 4320, expensesCad: 2490 },
+      { label: 'Jul', periodTitle: 'July 2026', incomeCad: 4410, expensesCad: 2560 },
+      { label: 'Aug', periodTitle: 'August 2026', incomeCad: 4450, expensesCad: 2410 },
+      { label: 'Sep', periodTitle: 'September 2026', incomeCad: 4520, expensesCad: 2480 },
+      { label: 'Oct', periodTitle: 'October 2026', incomeCad: 4600, expensesCad: 2430 },
+      { label: 'Nov', periodTitle: 'November 2026', incomeCad: 4600, expensesCad: 2310 },
+    ],
+    yearly: [
+      { label: '2022', periodTitle: '2022 full year', incomeCad: 46800, expensesCad: 29400 },
+      { label: '2023', periodTitle: '2023 full year', incomeCad: 49200, expensesCad: 30100 },
+      { label: '2024', periodTitle: '2024 full year', incomeCad: 51800, expensesCad: 29800 },
+      { label: '2025', periodTitle: '2025 full year', incomeCad: 54000, expensesCad: 29600 },
+      { label: '2026', periodTitle: '2026 YTD (11 mo)', incomeCad: 50400, expensesCad: 26780 },
+    ],
+  },
 };
 
 export const INITIAL_BUDGETS: BudgetCategory[] = [

@@ -27,6 +27,7 @@ import type {
   MonthKey,
   NavPage,
   NotificationItem,
+  PeriodGranularity,
   SavingsGoal,
   SplitBalance,
   Transaction,
@@ -51,6 +52,7 @@ export function App() {
   const [activeHouseholdId, setActiveHouseholdId] = useState(HOUSEHOLDS[0].id);
   const [activePage, setActivePage] = useState<NavPage>('overview');
   const [viewMode, setViewMode] = useState<ViewMode>('household');
+  const [period, setPeriod] = useState<PeriodGranularity>('monthly');
   const [selectedMonth, setSelectedMonth] = useState<MonthKey>('2026-11');
   const [currency, setCurrency] = useState<CurrencyCode>('CAD');
 
@@ -243,9 +245,11 @@ export function App() {
             <OverviewPage
               viewMode={viewMode}
               onChangeViewMode={setViewMode}
+              period={period}
+              onChangePeriod={setPeriod}
               currency={currency}
               monthSummary={computedMonthSummary}
-              cashFlow={CASH_FLOW_SERIES[viewMode]}
+              cashFlow={CASH_FLOW_SERIES[viewMode][period]}
               budgets={budgets}
               transactions={monthTransactions}
               savingsGoals={goals}
@@ -266,6 +270,7 @@ export function App() {
               currentUserId={currentUser.id}
               onToggleVisibility={handleToggleVisibility}
               onOpenAddTransaction={() => setAddTxOpen(true)}
+              onBackToOverview={() => setActivePage('overview')}
             />
           )}
 
@@ -295,8 +300,10 @@ export function App() {
             <ReportsPage
               viewMode={viewMode}
               onChangeViewMode={setViewMode}
+              period={period}
+              onChangePeriod={setPeriod}
               currency={currency}
-              cashFlow={CASH_FLOW_SERIES[viewMode]}
+              cashFlow={CASH_FLOW_SERIES[viewMode][period]}
               budgets={budgets}
             />
           )}

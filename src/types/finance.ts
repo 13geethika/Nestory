@@ -4,6 +4,10 @@ export type ViewMode = 'household' | 'personal';
 
 export type NavPage = 'overview' | 'transactions' | 'budgets' | 'splits' | 'reports';
 
+export type PeriodGranularity = 'weekly' | 'monthly' | 'yearly';
+
+export type CashFlowMeasure = 'income' | 'expenses';
+
 export type Visibility = 'shared' | 'personal';
 
 export type TransactionKind = 'income' | 'expense';
@@ -79,9 +83,10 @@ export interface SplitBalance {
 }
 
 export interface CashFlowPoint {
-  month: string;
+  label: string;
+  periodTitle: string;
   incomeCad: number;
-  spendingCad: number;
+  expensesCad: number;
 }
 
 export interface MonthSummary {

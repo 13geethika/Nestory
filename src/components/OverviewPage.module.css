@@ -1,7 +1,7 @@
 .container {
   display: flex;
   flex-direction: column;
-  gap: 18px;
+  gap: 20px;
 }
 
 .heroRow {
@@ -13,20 +13,20 @@
 }
 
 .heading {
-  font-size: 25px;
+  font-size: 24px;
   font-weight: 700;
   letter-spacing: -0.025em;
   color: var(--text-primary);
-  line-height: 1.2;
+  line-height: 1.22;
 }
 
 .subheading {
   font-size: 13.5px;
   color: var(--text-secondary);
-  margin-top: 5px;
+  margin-top: 4px;
 }
 
-.viewSwitch {
+.segmented {
   display: inline-flex;
   align-items: center;
   background: #efede6;
@@ -34,109 +34,140 @@
   border-radius: 10px;
   padding: 3px;
   gap: 2px;
+  flex-shrink: 0;
 }
 
-.viewSwitchBtn {
-  padding: 7px 14px;
-  border-radius: 8px;
-  font-size: 13px;
+.segmentedBtn {
+  padding: 6px 13px;
+  border-radius: 7.5px;
+  font-size: 12.5px;
   font-weight: 500;
   color: var(--text-secondary);
+  white-space: nowrap;
   transition: background-color 140ms ease, color 140ms ease, box-shadow 140ms ease;
 }
 
-.viewSwitchBtnActive {
+.segmentedBtn:hover {
+  color: var(--text-primary);
+}
+
+.segmentedBtnActive {
   background: var(--bg-surface);
   color: var(--text-primary);
   font-weight: 600;
   box-shadow: 0 1px 2px rgba(26, 41, 34, 0.06);
 }
 
-.kpiGrid {
-  display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
-  gap: 14px;
+.segmentedCompact {
+  padding: 2.5px;
+  border-radius: 8.5px;
 }
 
-.kpiCard {
+.segmentedCompact .segmentedBtn {
+  padding: 5px 10px;
+  border-radius: 6px;
+  font-size: 12px;
+}
+
+/* Unified 4-figure summary strip */
+.summaryStrip {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
   background: var(--bg-surface);
   border: 1px solid var(--border-subtle);
   border-radius: var(--radius-lg);
   box-shadow: var(--shadow-card);
-  padding: 16px 18px;
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
+  overflow: hidden;
 }
 
-.kpiTop {
+.summaryCell {
+  padding: 16px 20px;
   display: flex;
-  align-items: center;
-  justify-content: space-between;
+  flex-direction: column;
+  gap: 5px;
+  min-width: 0;
+  border-right: 1px solid var(--border-divider);
+}
+
+.summaryCell:last-child {
+  border-right: none;
+}
+
+.summaryLabel {
   font-size: 12.5px;
   color: var(--text-secondary);
   font-weight: 500;
 }
 
-.kpiValue {
-  font-size: 23px;
+.summaryValue {
+  font-size: 22px;
   font-weight: 700;
   letter-spacing: -0.02em;
   color: var(--text-primary);
   line-height: 1.2;
 }
 
-.kpiValueSpent {
+.summaryValueSpent {
   color: var(--accent-terracotta);
 }
 
-.kpiValueSavings {
+.summaryValueSavings {
   color: var(--accent-forest);
 }
 
-.kpiMeta {
+.summaryMeta {
   font-size: 12px;
   color: var(--text-muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
-.kpiMetaForest {
+.summaryMetaForest {
   color: var(--accent-forest);
   font-weight: 500;
 }
 
+/* Main two-column asymmetric grids */
 .mainGrid {
   display: grid;
-  grid-template-columns: minmax(0, 1.45fr) minmax(0, 1fr);
-  gap: 16px;
+  grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr);
+  gap: 18px;
   align-items: stretch;
 }
 
-.chartLegend {
+.chartHeader {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+  margin-bottom: 12px;
+}
+
+.chartControls {
   display: flex;
   align-items: center;
-  gap: 18px;
-  margin-top: 8px;
-  padding-top: 6px;
-  font-size: 12px;
-  color: var(--text-secondary);
+  gap: 8px;
+  flex-wrap: wrap;
 }
 
-.legendItem {
-  display: inline-flex;
+.cardFooterLink {
+  margin-top: 12px;
+  padding-top: 12px;
+  border-top: 1px solid var(--border-divider);
+  display: flex;
   align-items: center;
-  gap: 6px;
-}
-
-.legendDot {
-  width: 8px;
-  height: 8px;
-  border-radius: 50%;
+  justify-content: space-between;
+  gap: 10px;
+  font-size: 12.5px;
+  color: var(--text-muted);
 }
 
 .budgetList {
   display: flex;
   flex-direction: column;
-  gap: 16px;
+  gap: 15px;
   margin-top: 4px;
 }
 
@@ -163,39 +194,45 @@
   font-size: 12.5px;
   color: var(--text-secondary);
   font-weight: 500;
+  white-space: nowrap;
 }
 
-.activityList {
+/* Plain hairline rows inside cards (no nested cards) */
+.plainList {
   display: flex;
   flex-direction: column;
 }
 
-.activityRow {
+.plainRow {
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 12px;
-  padding: 12px 0;
+  padding: 11px 0;
   border-bottom: 1px solid var(--border-divider);
 }
 
-.activityRow:last-child {
+.plainRow:last-child {
   border-bottom: none;
+  padding-bottom: 0;
+}
+
+.plainRow:first-child {
+  padding-top: 2px;
 }
 
 .activityLeft {
   display: flex;
   align-items: center;
-  gap: 12px;
+  gap: 11px;
   min-width: 0;
 }
 
 .activityIcon {
-  width: 34px;
-  height: 34px;
-  border-radius: 9px;
+  width: 32px;
+  height: 32px;
+  border-radius: 8px;
   background: var(--bg-inset);
-  border: 1px solid var(--border-divider);
   color: var(--text-secondary);
   display: grid;
   place-items: center;
@@ -234,10 +271,9 @@
 
 .privacyNote {
   margin-top: 14px;
-  padding: 11px 13px;
-  border-radius: 10px;
+  padding: 10px 12px;
+  border-radius: 9px;
   background: var(--bg-inset);
-  border: 1px solid var(--border-divider);
   display: flex;
   align-items: flex-start;
   gap: 9px;
@@ -246,27 +282,35 @@
   line-height: 1.45;
 }
 
-.rightStack {
+/* Unified right-side Snapshot card (Savings + Shared balances) */
+.snapshotCard {
   display: flex;
   flex-direction: column;
-  gap: 16px;
+  gap: 18px;
 }
 
-.goalTile {
+.snapshotSection {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.snapshotDivider {
+  height: 1px;
+  background: var(--border-divider);
+}
+
+.goalRow {
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 14px;
-  padding: 12px 14px;
-  border-radius: 11px;
-  background: var(--bg-inset);
-  border: 1px solid var(--border-divider);
 }
 
 .goalIcon {
-  width: 36px;
-  height: 36px;
-  border-radius: 10px;
+  width: 34px;
+  height: 34px;
+  border-radius: 9px;
   background: var(--accent-ochre-soft);
   color: var(--accent-ochre-deep);
   display: grid;
@@ -274,30 +318,13 @@
   flex-shrink: 0;
 }
 
-.splitList {
-  display: flex;
-  flex-direction: column;
-  gap: 10px;
-}
-
-.splitRow {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-  padding: 10px 12px;
-  border-radius: 10px;
-  background: var(--bg-elevated);
-  border: 1px solid var(--border-divider);
-}
-
 .splitAvatar {
-  width: 32px;
-  height: 32px;
+  width: 30px;
+  height: 30px;
   border-radius: 50%;
   background: #ece8dc;
   color: var(--text-primary);
-  font-size: 11.5px;
+  font-size: 11px;
   font-weight: 600;
   display: grid;
   place-items: center;
@@ -318,19 +345,48 @@
   white-space: nowrap;
 }
 
-@media (max-width: 1120px) {
-  .kpiGrid {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
+.balanceChips {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
+  font-size: 12px;
+  color: var(--text-secondary);
+}
 
+@media (max-width: 1180px) {
   .mainGrid {
     grid-template-columns: 1fr;
   }
 }
 
-@media (max-width: 600px) {
-  .kpiGrid {
+@media (max-width: 960px) {
+  .summaryStrip {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .summaryCell:nth-child(2n) {
+    border-right: none;
+  }
+
+  .summaryCell:nth-child(1),
+  .summaryCell:nth-child(2) {
+    border-bottom: 1px solid var(--border-divider);
+  }
+}
+
+@media (max-width: 580px) {
+  .summaryStrip {
     grid-template-columns: 1fr;
+  }
+
+  .summaryCell {
+    border-right: none;
+    border-bottom: 1px solid var(--border-divider);
+  }
+
+  .summaryCell:last-child {
+    border-bottom: none;
   }
 
   .heading {

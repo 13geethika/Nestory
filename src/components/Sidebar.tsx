@@ -9,7 +9,6 @@ import {
   Home,
   LayoutGrid,
   MoreHorizontal,
-  TrendingUp,
   UserPlus,
   X,
 } from 'lucide-react';
@@ -34,7 +33,6 @@ interface SidebarProps {
 
 const NAV_ITEMS: { id: NavPage; label: string; icon: typeof LayoutGrid }[] = [
   { id: 'overview', label: 'Overview', icon: LayoutGrid },
-  { id: 'transactions', label: 'Transactions', icon: TrendingUp },
   { id: 'budgets', label: 'Budgets & Goals', icon: FileSpreadsheet },
   { id: 'splits', label: 'Split Expenses', icon: ArrowLeftRight },
   { id: 'reports', label: 'Reports', icon: Clock },
@@ -172,7 +170,7 @@ export function Sidebar({
             >
               <span style={{ display: 'inline-flex', alignItems: 'center', gap: 7 }}>
                 <UserPlus size={14} strokeWidth={2} />
-                <span>Invite member</span>
+                <span>Invite a member</span>
               </span>
               <ArrowUpRight size={14} strokeWidth={2} />
             </button>

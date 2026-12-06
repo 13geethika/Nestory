@@ -8,28 +8,32 @@ import {
   YAxis,
 } from 'recharts';
 import { formatAmount } from '../lib/currency';
-import type { CashFlowPoint, CurrencyCode } from '../types/finance';
+import type { CashFlowMeasure, CashFlowPoint, CurrencyCode } from '../types/finance';
 
 interface CashFlowChartProps {
   data: CashFlowPoint[];
   currency: CurrencyCode;
+  measure: CashFlowMeasure;
   height?: number;
 }
 
 interface CustomTooltipProps {
   active?: boolean;
   payload?: Array<{
-    name?: string;
     value?: number;
-    color?: string;
-    dataKey?: string;
+    payload?: CashFlowPoint;
   }>;
-  label?: string;
   currency: CurrencyCode;
+  measure: CashFlowMeasure;
 }
 
-function CashFlowTooltip({ active, payload, label, currency }: CustomTooltipProps) {
+function CashFlowTooltip({ active, payload, currency, measure }: CustomTooltipProps) {
   if (!active || !payload || payload.length === 0) return null;
+
+  const point = payload[0]?.payload;
+  const value = payload[0]?.value ?? 0;
+  const accentColor = measure === 'income' ? '#1F5744' : '#C7983E';
+  const measureLabel = measure === 'income' ? 'Income' : 'Expenses';
 
   return (
     <div
@@ -37,66 +41,73 @@ function CashFlowTooltip({ active, payload, label, currency }: CustomTooltipProp
         backgroundColor: '#FFFFFF',
         border: '1px solid #E7E5DE',
         borderRadius: '10px',
-        padding: '10px 12px',
+        padding: '9px 12px',
         boxShadow: '0 8px 20px rgba(26, 41, 34, 0.08)',
         fontSize: '12.5px',
       }}
     >
-      <div style={{ fontWeight: 600, color: '#1A2922', marginBottom: 6 }}>{label} 2026</div>
-      {payload.map((entry) => (
-        <div
-          key={entry.dataKey}
-          style={{
-            display: 'flex',
-            alignItems: 'center',
-            justifyContent: 'space-between',
-            gap: 16,
-            marginTop: 3,
-          }}
-        >
-          <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6, color: '#56655E' }}>
-            <span
-              style={{
-                width: 8,
-                height: 8,
-                borderRadius: '50%',
-                backgroundColor: entry.color,
-              }}
-            />
-            {entry.name}
-          </span>
-          <span className="tabular-nums" style={{ fontWeight: 600, color: '#1A2922' }}>
-            {formatAmount(entry.value ?? 0, currency)}
-          </span>
-        </div>
-      ))}
+      <div style={{ fontWeight: 600, color: '#1A2922', marginBottom: 4 }}>
+        {point?.periodTitle ?? point?.label}
+      </div>
+      <div
+        style={{
+          display: 'flex',
+          alignItems: 'center',
+          justifyContent: 'space-between',
+          gap: 14,
+        }}
+      >
+        <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6, color: '#56655E' }}>
+          <span
+            style={{
+              width: 8,
+              height: 8,
+              borderRadius: '50%',
+              backgroundColor: accentColor,
+            }}
+          />
+          {measureLabel}
+        </span>
+        <span className="tabular-nums" style={{ fontWeight: 600, color: '#1A2922' }}>
+          {formatAmount(value, currency)}
+        </span>
+      </div>
     </div>
   );
 }
 
-export function CashFlowChart({ data, currency, height = 210 }: CashFlowChartProps) {
+export function CashFlowChart({
+  data,
+  currency,
+  measure,
+  height = 220,
+}: CashFlowChartProps) {
+  const strokeColor = measure === 'income' ? '#1F5744' : '#C7983E';
+  const dataKey = measure === 'income' ? 'incomeCad' : 'expensesCad';
+  const seriesLabel = measure === 'income' ? 'Income' : 'Expenses';
+
   return (
     <div style={{ width: '100%', height }}>
       <ResponsiveContainer width="100%" height="100%">
-        <LineChart data={data} margin={{ top: 10, right: 10, left: 4, bottom: 4 }}>
+        <LineChart data={data} margin={{ top: 12, right: 12, left: 6, bottom: 4 }}>
           <CartesianGrid vertical={false} stroke="#EEECE6" strokeDasharray="3 3" />
           <XAxis
-            dataKey="month"
+            dataKey="label"
             axisLine={{ stroke: '#EAE7E0' }}
             tickLine={false}
             tick={{ fill: '#7D8B84', fontSize: 11.5 }}
             dy={8}
           />
-          <YAxis hide domain={['dataMin - 900', 'dataMax + 700']} />
+          <YAxis hide domain={['dataMin - 400', 'dataMax + 400']} />
           <Tooltip
-            content={<CashFlowTooltip currency={currency} />}
+            content={<CashFlowTooltip currency={currency} measure={measure} />}
             cursor={{ stroke: '#D5D2C8', strokeDasharray: '3 3' }}
           />
           <Line
             type="monotone"
-            dataKey="incomeCad"
-            name="Income"
-            stroke="#1F5744"
+            dataKey={dataKey}
+            name={seriesLabel}
+            stroke={strokeColor}
             strokeWidth={2.4}
             dot={(props) => {
               const isLast = props.index === data.length - 1;
@@ -106,37 +117,14 @@ export function CashFlowChart({ data, currency, height = 210 }: CashFlowChartPro
                   key={props.key}
                   cx={props.cx}
                   cy={props.cy}
-                  r={4}
-                  fill="#1F5744"
+                  r={4.2}
+                  fill={strokeColor}
                   stroke="#FFFFFF"
-                  strokeWidth={1.5}
+                  strokeWidth={1.6}
                 />
               );
             }}
-            activeDot={{ r: 5, fill: '#1F5744', stroke: '#FFFFFF', strokeWidth: 2 }}
-          />
-          <Line
-            type="monotone"
-            dataKey="spendingCad"
-            name="Spending"
-            stroke="#C7983E"
-            strokeWidth={2.2}
-            dot={(props) => {
-              const isLast = props.index === data.length - 1;
-              if (!isLast) return <g key={props.key} />;
-              return (
-                <circle
-                  key={props.key}
-                  cx={props.cx}
-                  cy={props.cy}
-                  r={4}
-                  fill="#C7983E"
-                  stroke="#FFFFFF"
-                  strokeWidth={1.5}
-                />
-              );
-            }}
-            activeDot={{ r: 5, fill: '#C7983E', stroke: '#FFFFFF', strokeWidth: 2 }}
+            activeDot={{ r: 5, fill: strokeColor, stroke: '#FFFFFF', strokeWidth: 2 }}
           />
         </LineChart>
       </ResponsiveContainer>
