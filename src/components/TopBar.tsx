@@ -70,6 +70,12 @@ export function TopBar({
     }
   };
 
+  const showMonthControl =
+    activePage === 'overview' ||
+    activePage === 'transactions' ||
+    activePage === 'budgets' ||
+    activePage === 'reports';
+
   return (
     <header className={styles.topbar}>
       <div className={styles.left}>
@@ -135,72 +141,74 @@ export function TopBar({
           </button>
         </div>
 
-        <div
-          style={{
-            display: 'inline-flex',
-            alignItems: 'center',
-            gap: 4,
-            background: '#FFFFFF',
-            border: '1px solid #E7E5DE',
-            borderRadius: 9,
-            padding: '3px 6px',
-          }}
-        >
-          <button
-            type="button"
-            onClick={handlePrevMonth}
-            disabled={currentMonthIdx >= MONTH_OPTIONS.length - 1}
-            aria-label="Previous month"
+        {showMonthControl && (
+          <div
             style={{
-              width: 24,
-              height: 24,
-              borderRadius: 6,
-              display: 'grid',
-              placeItems: 'center',
-              color: currentMonthIdx >= MONTH_OPTIONS.length - 1 ? '#C7C4BA' : '#56655E',
+              display: 'inline-flex',
+              alignItems: 'center',
+              gap: 4,
+              background: '#FFFFFF',
+              border: '1px solid #E7E5DE',
+              borderRadius: 9,
+              padding: '3px 6px',
             }}
           >
-            <ChevronLeft size={15} />
-          </button>
-          <select
-            value={selectedMonth}
-            onChange={(e) => onChangeMonth(e.target.value as MonthKey)}
-            aria-label="Select month"
-            style={{
-              appearance: 'none',
-              border: 'none',
-              background: 'transparent',
-              fontSize: 13,
-              fontWeight: 600,
-              color: '#1A2922',
-              padding: '2px 6px',
-              cursor: 'pointer',
-              textAlign: 'center',
-            }}
-          >
-            {MONTH_OPTIONS.map((m) => (
-              <option key={m.key} value={m.key}>
-                {m.label}
-              </option>
-            ))}
-          </select>
-          <button
-            type="button"
-            onClick={handleNextMonth}
-            disabled={currentMonthIdx <= 0}
-            aria-label="Next month"
-            style={{
-              width: 24,
-              height: 24,
-              borderRadius: 6,
-              display: 'grid',
-              placeItems: 'center',
-              color: currentMonthIdx <= 0 ? '#C7C4BA' : '#56655E',
-            }}
-          >
-            <ChevronRight size={15} />
-          </button>
-        </div>
+            <button
+              type="button"
+              onClick={handlePrevMonth}
+              disabled={currentMonthIdx >= MONTH_OPTIONS.length - 1}
+              aria-label="Previous month"
+              style={{
+                width: 24,
+                height: 24,
+                borderRadius: 6,
+                display: 'grid',
+                placeItems: 'center',
+                color: currentMonthIdx >= MONTH_OPTIONS.length - 1 ? '#C7C4BA' : '#56655E',
+              }}
+            >
+              <ChevronLeft size={15} />
+            </button>
+            <select
+              value={selectedMonth}
+              onChange={(e) => onChangeMonth(e.target.value as MonthKey)}
+              aria-label="Select month"
+              style={{
+                appearance: 'none',
+                border: 'none',
+                background: 'transparent',
+                fontSize: 13,
+                fontWeight: 600,
+                color: '#1A2922',
+                padding: '2px 6px',
+                cursor: 'pointer',
+                textAlign: 'center',
+              }}
+            >
+              {MONTH_OPTIONS.map((m) => (
+                <option key={m.key} value={m.key}>
+                  {m.label}
+                </option>
+              ))}
+            </select>
+            <button
+              type="button"
+              onClick={handleNextMonth}
+              disabled={currentMonthIdx <= 0}
+              aria-label="Next month"
+              style={{
+                width: 24,
+                height: 24,
+                borderRadius: 6,
+                display: 'grid',
+                placeItems: 'center',
+                color: currentMonthIdx <= 0 ? '#C7C4BA' : '#56655E',
+              }}
+            >
+              <ChevronRight size={15} />
+            </button>
+          </div>
+        )}
 
         <div className={styles.notifWrap}>
           <button

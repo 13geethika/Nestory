@@ -69,10 +69,10 @@
   font-size: 12px;
 }
 
-/* Unified 4-figure summary strip */
+/* Unified 3-figure summary strip */
 .summaryStrip {
   display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
+  grid-template-columns: repeat(3, minmax(0, 1fr));
   background: var(--bg-surface);
   border: 1px solid var(--border-subtle);
   border-radius: var(--radius-lg);
@@ -128,10 +128,10 @@
   font-weight: 500;
 }
 
-/* Main two-column asymmetric grids */
+/* Balanced two-column grid for Overview cards */
 .mainGrid {
   display: grid;
-  grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr);
+  grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 18px;
   align-items: stretch;
 }

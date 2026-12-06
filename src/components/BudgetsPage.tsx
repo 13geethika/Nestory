@@ -159,56 +159,20 @@ export function BudgetsPage({
         </div>
       )}
 
-      <section
-        style={{
-          display: 'grid',
-          gridTemplateColumns: 'repeat(3, minmax(0, 1fr))',
-          background: '#FFFFFF',
-          border: '1px solid #E7E5DE',
-          borderRadius: 14,
-          overflow: 'hidden',
-        }}
-      >
-        <div style={{ padding: '14px 20px', borderRight: '1px solid #EFEDE7' }}>
-          <div style={{ fontSize: 12, color: '#56655E' }}>Monthly budget</div>
-          <div className="tabular-nums" style={{ fontSize: 20, fontWeight: 700, marginTop: 3 }}>
-            {formatMoney(metrics.totalBudgetLimit, currency)}
-          </div>
-        </div>
-        <div style={{ padding: '14px 20px', borderRight: '1px solid #EFEDE7' }}>
-          <div style={{ fontSize: 12, color: '#56655E' }}>Spent so far</div>
-          <div
-            className="tabular-nums"
-            style={{ fontSize: 20, fontWeight: 700, color: '#A75848', marginTop: 3 }}
-          >
-            {formatMoney(metrics.spent, currency)}
-          </div>
-        </div>
-        <div style={{ padding: '14px 20px' }}>
-          <div style={{ fontSize: 12, color: '#56655E' }}>Remaining</div>
-          <div
-            className="tabular-nums"
-            style={{
-              fontSize: 20,
-              fontWeight: 700,
-              color: metrics.budgetRemaining < 0 ? '#A75848' : '#1F5744',
-              marginTop: 3,
-            }}
-          >
-            {metrics.budgetRemaining < 0 ? '-' : ''}
-            {formatMoney(Math.abs(metrics.budgetRemaining), currency)}
-          </div>
-        </div>
-      </section>
-
       <section className={shared.card}>
         <div className={shared.cardHeader}>
           <div>
-            <h2 className={shared.cardTitle}>Category limits</h2>
-            <p className={shared.cardSubtitle}>
-              Adjust category budgets in {formatMoney(stepSize, currency)} steps
+            <h2 className={shared.cardTitle}>Category budgets</h2>
+            <p className={`${shared.cardSubtitle} tabular-nums`}>
+              Planned {formatMoney(metrics.totalBudgetLimit, currency)} · Spent{' '}
+              {formatMoney(metrics.spent, currency)} · Remaining{' '}
+              {metrics.budgetRemaining < 0 ? '-' : ''}
+              {formatMoney(Math.abs(metrics.budgetRemaining), currency)}
             </p>
           </div>
+          <span style={{ fontSize: 12, color: '#7D8B84' }}>
+            Step: {formatMoney(stepSize, currency)}
+          </span>
         </div>
 
         <div style={{ display: 'flex', flexDirection: 'column', gap: 18 }}>

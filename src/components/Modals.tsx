@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Check, Copy, Info, Lock, Trash2, Users, X } from 'lucide-react';
+import { ArrowDown, ArrowUp, Check, Copy, Info, Lock, RotateCcw, Trash2, Users, X } from 'lucide-react';
 import { getCurrencyPrefix } from '../lib/currency';
 import type {
   CountryCode,
@@ -9,6 +9,8 @@ import type {
   Invitation,
   Member,
   MonthKey,
+  OverviewWidgetConfig,
+  OverviewWidgetId,
   PaymentMethod,
   SavingsGoal,
   SpaceKind,
@@ -971,6 +973,170 @@ export function NewGoalModal({
             </button>
           </div>
         </form>
+      </div>
+    </div>
+  );
+}
+
+const WIDGET_LABELS: Record<OverviewWidgetId, { title: string; desc: string }> = {
+  summary: {
+    title: 'Key figures',
+    desc: 'Income, spending, and money left to plan',
+  },
+  expense_pie: {
+    title: 'Expense breakdown',
+    desc: 'Compact category donut chart with top categories',
+  },
+  recent_tx: {
+    title: 'Recent transactions',
+    desc: 'Latest 3 entries with Personal / Shared labels',
+  },
+  budget_preview: {
+    title: 'Budget snapshot',
+    desc: 'Compact preview of your top 2 budget categories',
+  },
+  goal_preview: {
+    title: 'Savings goal snapshot',
+    desc: 'Progress on your next savings goal',
+  },
+  splits_preview: {
+    title: 'Shared split balances',
+    desc: 'Net balances across household expense groups',
+  },
+};
+
+interface CustomizeOverviewModalProps {
+  open: boolean;
+  onClose: () => void;
+  space: SpaceKind;
+  widgets: OverviewWidgetConfig[];
+  onToggleWidget: (id: OverviewWidgetId) => void;
+  onMoveWidget: (id: OverviewWidgetId, direction: 'up' | 'down') => void;
+  onResetWidgets: () => void;
+}
+
+export function CustomizeOverviewModal({
+  open,
+  onClose,
+  space,
+  widgets,
+  onToggleWidget,
+  onMoveWidget,
+  onResetWidgets,
+}: CustomizeOverviewModalProps) {
+  if (!open) return null;
+
+  const available = widgets.filter((w) => space === 'household' || w.id !== 'splits_preview');
+
+  return (
+    <div className={styles.overlay} role="dialog" aria-modal="true" aria-label="Customize overview">
+      <div className={styles.dialog}>
+        <div className={styles.header}>
+          <div>
+            <h2 className={styles.title}>Customize overview</h2>
+            <p className={styles.subtitle}>
+              Show, hide, or reorder sections on your Overview. Changes are easy to undo.
+            </p>
+          </div>
+          <button type="button" className={styles.closeBtn} onClick={onClose} aria-label="Close">
+            <X size={17} />
+          </button>
+        </div>
+
+        <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+          {available.map((w, idx) => {
+            const meta = WIDGET_LABELS[w.id];
+            return (
+              <div
+                key={w.id}
+                style={{
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'space-between',
+                  gap: 10,
+                  padding: '10px 12px',
+                  borderRadius: 10,
+                  border: '1px solid #E7E5DE',
+                  background: w.enabled ? '#FAFAF7' : '#F4F3EE',
+                  opacity: w.enabled ? 1 : 0.72,
+                }}
+              >
+                <label
+                  style={{
+                    display: 'flex',
+                    alignItems: 'flex-start',
+                    gap: 10,
+                    cursor: 'pointer',
+                    flex: 1,
+                    minWidth: 0,
+                  }}
+                >
+                  <input
+                    type="checkbox"
+                    checked={w.enabled}
+                    onChange={() => onToggleWidget(w.id)}
+                    style={{ marginTop: 3 }}
+                  />
+                  <div>
+                    <div style={{ fontSize: 13.5, fontWeight: 600, color: '#1A2922' }}>
+                      {meta.title}
+                    </div>
+                    <div style={{ fontSize: 12, color: '#7D8B84' }}>{meta.desc}</div>
+                  </div>
+                </label>
+
+                <div style={{ display: 'inline-flex', gap: 4 }}>
+                  <button
+                    type="button"
+                    disabled={idx === 0}
+                    onClick={() => onMoveWidget(w.id, 'up')}
+                    aria-label={`Move ${meta.title} up`}
+                    style={{
+                      width: 26,
+                      height: 26,
+                      borderRadius: 6,
+                      border: '1px solid #E7E5DE',
+                      background: '#FFFFFF',
+                      display: 'grid',
+                      placeItems: 'center',
+                      color: idx === 0 ? '#C7C4BA' : '#56655E',
+                    }}
+                  >
+                    <ArrowUp size={13} />
+                  </button>
+                  <button
+                    type="button"
+                    disabled={idx === available.length - 1}
+                    onClick={() => onMoveWidget(w.id, 'down')}
+                    aria-label={`Move ${meta.title} down`}
+                    style={{
+                      width: 26,
+                      height: 26,
+                      borderRadius: 6,
+                      border: '1px solid #E7E5DE',
+                      background: '#FFFFFF',
+                      display: 'grid',
+                      placeItems: 'center',
+                      color: idx === available.length - 1 ? '#C7C4BA' : '#56655E',
+                    }}
+                  >
+                    <ArrowDown size={13} />
+                  </button>
+                </div>
+              </div>
+            );
+          })}
+        </div>
+
+        <div className={styles.footer} style={{ justifyContent: 'space-between' }}>
+          <button type="button" className={shared.secondaryBtn} onClick={onResetWidgets}>
+            <RotateCcw size={13} />
+            <span>Reset to default</span>
+          </button>
+          <button type="button" className={shared.primaryBtn} onClick={onClose}>
+            Done
+          </button>
+        </div>
       </div>
     </div>
   );

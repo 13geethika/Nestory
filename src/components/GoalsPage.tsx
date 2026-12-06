@@ -57,11 +57,11 @@ export function GoalsPage({
       >
         <div>
           <h1 style={{ fontSize: 24, fontWeight: 700, letterSpacing: '-0.025em' }}>{t.navGoals}</h1>
-          <p style={{ fontSize: 13.5, color: '#56655E', marginTop: 4 }}>
+          <p className="tabular-nums" style={{ fontSize: 13.5, color: '#56655E', marginTop: 4 }}>
             {space === 'personal'
-              ? `Private savings goals for ${currentUser.firstName} (${currency}).`
-              : `Shared savings goals for ${householdName ?? 'your household'} (${currency}).`}{' '}
-            Tracking only — Nestwise does not hold or transfer funds.
+              ? `Private savings goals for ${currentUser.firstName}`
+              : `Shared savings goals for ${householdName ?? 'your household'}`}{' '}
+            · {formatMoney(totalSaved, currency)} of {formatMoney(totalTarget, currency)} recorded
           </p>
         </div>
 
@@ -70,39 +70,6 @@ export function GoalsPage({
           <span>New goal</span>
         </button>
       </div>
-
-      <section
-        style={{
-          display: 'grid',
-          gridTemplateColumns: 'repeat(3, minmax(0, 1fr))',
-          background: '#FFFFFF',
-          border: '1px solid #E7E5DE',
-          borderRadius: 14,
-          overflow: 'hidden',
-        }}
-      >
-        <div style={{ padding: '14px 20px', borderRight: '1px solid #EFEDE7' }}>
-          <div style={{ fontSize: 12, color: '#56655E' }}>Total recorded</div>
-          <div
-            className="tabular-nums"
-            style={{ fontSize: 20, fontWeight: 700, color: '#1F5744', marginTop: 3 }}
-          >
-            {formatMoney(totalSaved, currency)}
-          </div>
-        </div>
-        <div style={{ padding: '14px 20px', borderRight: '1px solid #EFEDE7' }}>
-          <div style={{ fontSize: 12, color: '#56655E' }}>Total target</div>
-          <div className="tabular-nums" style={{ fontSize: 20, fontWeight: 700, marginTop: 3 }}>
-            {formatMoney(totalTarget, currency)}
-          </div>
-        </div>
-        <div style={{ padding: '14px 20px' }}>
-          <div style={{ fontSize: 12, color: '#56655E' }}>Active goals</div>
-          <div className="tabular-nums" style={{ fontSize: 20, fontWeight: 700, marginTop: 3 }}>
-            {goals.length}
-          </div>
-        </div>
-      </section>
 
       <div
         style={{

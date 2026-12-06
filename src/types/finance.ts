@@ -8,6 +8,19 @@ export type SpaceKind = 'personal' | 'household';
 
 export type NavPage = 'overview' | 'transactions' | 'budgets' | 'goals' | 'reports' | 'splits';
 
+export type OverviewWidgetId =
+  | 'summary'
+  | 'expense_pie'
+  | 'recent_tx'
+  | 'budget_preview'
+  | 'goal_preview'
+  | 'splits_preview';
+
+export interface OverviewWidgetConfig {
+  id: OverviewWidgetId;
+  enabled: boolean;
+}
+
 export type PeriodGranularity = 'weekly' | 'monthly' | 'yearly';
 
 export type CashFlowMeasure = 'income' | 'expenses';

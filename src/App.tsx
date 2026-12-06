@@ -34,6 +34,8 @@ import type {
   MonthKey,
   NavPage,
   NotificationItem,
+  OverviewWidgetConfig,
+  OverviewWidgetId,
   PaymentMethod,
   PeriodGranularity,
   SavingsGoal,
@@ -50,6 +52,7 @@ import { GoalsPage } from './components/GoalsPage';
 import { SplitExpensesPage } from './components/SplitExpensesPage';
 import { ReportsPage } from './components/ReportsPage';
 import {
+  CustomizeOverviewModal,
   HouseholdActionModal,
   InviteMemberModal,
   NewGoalModal,
@@ -57,8 +60,16 @@ import {
 } from './components/Modals';
 import styles from './App.module.css';
 
+const DEFAULT_OVERVIEW_WIDGETS: OverviewWidgetConfig[] = [
+  { id: 'summary', enabled: true },
+  { id: 'expense_pie', enabled: true },
+  { id: 'recent_tx', enabled: true },
+  { id: 'budget_preview', enabled: false },
+  { id: 'goal_preview', enabled: false },
+  { id: 'splits_preview', enabled: false },
+];
+
 export function App() {
-  // Personal-first: every user starts in their own private Personal space
   const [space, setSpace] = useState<SpaceKind>('personal');
   const [users, setUsers] = useState<Member[]>(PERSONAL_USERS);
   const [currentUserId, setCurrentUserId] = useState<string>(PERSONAL_USERS[0].id);
@@ -71,6 +82,10 @@ export function App() {
   const [period, setPeriod] = useState<PeriodGranularity>('monthly');
   const [selectedMonth, setSelectedMonth] = useState<MonthKey>('2026-11');
 
+  const [overviewWidgets, setOverviewWidgets] = useState<OverviewWidgetConfig[]>(
+    DEFAULT_OVERVIEW_WIDGETS
+  );
+
   const [transactions, setTransactions] = useState<Transaction[]>(INITIAL_TRANSACTIONS);
   const [budgetPlans, setBudgetPlans] = useState<BudgetPlan[]>(INITIAL_BUDGET_PLANS);
   const [goals, setGoals] = useState<SavingsGoal[]>(INITIAL_SAVINGS_GOALS);
@@ -82,6 +97,7 @@ export function App() {
   const [mobileSidebarOpen, setMobileSidebarOpen] = useState(false);
   const [txModalOpen, setTxModalOpen] = useState(false);
   const [editingTx, setEditingTx] = useState<Transaction | null>(null);
+  const [customizeOpen, setCustomizeOpen] = useState(false);
   const [householdActionOpen, setHouseholdActionOpen] = useState(false);
   const [inviteOpen, setInviteOpen] = useState(false);
   const [newGoalOpen, setNewGoalOpen] = useState(false);
@@ -91,7 +107,6 @@ export function App() {
     [users, currentUserId]
   );
 
-  // Only households the signed-in user actually belongs to
   const memberHouseholds = useMemo(
     () => households.filter((h) => h.members.some((m) => m.id === currentUser.id)),
     [households, currentUser.id]
@@ -110,7 +125,34 @@ export function App() {
 
   const canChangeCurrency =
     space === 'personal' ||
-    (activeHousehold?.members.find((m) => m.id === currentUser.id)?.role === 'owner');
+    activeHousehold?.members.find((m) => m.id === currentUser.id)?.role === 'owner';
+
+  const handleToggleWidget = (id: OverviewWidgetId) => {
+    setOverviewWidgets((prev) =>
+      prev.map((w) => (w.id === id ? { ...w, enabled: !w.enabled } : w))
+    );
+  };
+
+  const handleMoveWidget = (id: OverviewWidgetId, direction: 'up' | 'down') => {
+    setOverviewWidgets((prev) => {
+      const visibleList = prev.filter((w) => space === 'household' || w.id !== 'splits_preview');
+      const idx = visibleList.findIndex((w) => w.id === id);
+      const targetIdx = direction === 'up' ? idx - 1 : idx + 1;
+      if (idx < 0 || targetIdx < 0 || targetIdx >= visibleList.length) return prev;
+
+      const fullIdxA = prev.findIndex((w) => w.id === visibleList[idx].id);
+      const fullIdxB = prev.findIndex((w) => w.id === visibleList[targetIdx].id);
+      const next = [...prev];
+      const temp = next[fullIdxA];
+      next[fullIdxA] = next[fullIdxB];
+      next[fullIdxB] = temp;
+      return next;
+    });
+  };
+
+  const handleResetWidgets = () => {
+    setOverviewWidgets(DEFAULT_OVERVIEW_WIDGETS);
+  };
 
   const handleSelectSpace = (nextSpace: SpaceKind, householdId?: string) => {
     setSpace(nextSpace);
@@ -178,8 +220,7 @@ export function App() {
     const normalized = code.toLowerCase();
     const target = households.find(
       (h) =>
-        normalized.includes(h.id.toLowerCase()) ||
-        h.name.toLowerCase() === normalized.trim()
+        normalized.includes(h.id.toLowerCase()) || h.name.toLowerCase() === normalized.trim()
     );
     if (!target) {
       return 'No matching household found. Try "hh-patel" or "Sharma family".';
@@ -208,15 +249,6 @@ export function App() {
         currentUserId: currentUser.id,
       }),
     [transactions, space, activeHousehold?.id, selectedMonth, currentUser.id]
-  );
-
-  const allScopedMonthsTransactions = useMemo(
-    () =>
-      transactions.filter((tx) => {
-        if (space === 'personal') return tx.payerId === currentUser.id;
-        return tx.visibility === 'shared' && tx.householdId === activeHousehold?.id;
-      }),
-    [transactions, space, currentUser.id, activeHousehold?.id]
   );
 
   const metrics = useMemo(
@@ -578,23 +610,19 @@ export function App() {
             <OverviewPage
               space={space}
               activeHousehold={activeHousehold}
-              households={memberHouseholds}
-              onSwitchToHousehold={(hhId) => handleSelectSpace('household', hhId)}
-              onOpenCreateOrJoinHousehold={() => setHouseholdActionOpen(true)}
-              period={period}
-              onChangePeriod={setPeriod}
               currency={activeCurrency}
               country={activeCountry}
               language={currentUser.language}
               currentUserName={currentUser.firstName}
               currentUserId={currentUser.id}
               metrics={metrics}
-              cashFlow={cashFlowSeries}
               visibleTransactions={visibleTransactions}
               savingsGoals={scopedGoals}
               expenseGroups={householdGroups}
+              widgets={overviewWidgets}
+              onOpenCustomize={() => setCustomizeOpen(true)}
+              onResetWidgets={handleResetWidgets}
               onNavigate={setActivePage}
-              onOpenNewGoal={() => setNewGoalOpen(true)}
               onToggleVisibility={handleToggleVisibility}
               onEditTransaction={(tx) => {
                 setEditingTx(tx);
@@ -608,9 +636,6 @@ export function App() {
               space={space}
               householdName={activeHousehold?.name}
               transactions={visibleTransactions}
-              allScopedMonthsTransactions={allScopedMonthsTransactions}
-              selectedMonth={selectedMonth}
-              onSelectMonth={setSelectedMonth}
               currency={activeCurrency}
               country={activeCountry}
               language={currentUser.language}
@@ -702,6 +727,16 @@ export function App() {
           onSave={handleSaveTransaction}
         />
       )}
+
+      <CustomizeOverviewModal
+        open={customizeOpen}
+        onClose={() => setCustomizeOpen(false)}
+        space={space}
+        widgets={overviewWidgets}
+        onToggleWidget={handleToggleWidget}
+        onMoveWidget={handleMoveWidget}
+        onResetWidgets={handleResetWidgets}
+      />
 
       <HouseholdActionModal
         open={householdActionOpen}

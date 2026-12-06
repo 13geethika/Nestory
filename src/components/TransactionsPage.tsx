@@ -1,36 +1,22 @@
 import { useMemo, useState } from 'react';
-import {
-  Eye,
-  EyeOff,
-  Lock,
-  Pencil,
-  Search,
-  Trash2,
-  Users,
-} from 'lucide-react';
-import { MONTH_OPTIONS } from '../data/sampleData';
-import { formatMoney } from '../lib/currency';
+import { Eye, EyeOff, Lock, Pencil, Search, Trash2, Users } from 'lucide-react';
+import { formatLocalizedDate, formatMoney } from '../lib/currency';
 import { getTranslations } from '../lib/i18n';
 import type {
   CountryCode,
   CurrencyCode,
   LanguageCode,
-  MonthKey,
   SpaceKind,
   Transaction,
+  TransactionKind,
   Visibility,
 } from '../types/finance';
 import shared from './SharedStyles.module.css';
-
-type TransSubTab = 'daily' | 'calendar' | 'monthly' | 'summary';
 
 interface TransactionsPageProps {
   space: SpaceKind;
   householdName?: string;
   transactions: Transaction[];
-  allScopedMonthsTransactions: Transaction[];
-  selectedMonth: MonthKey;
-  onSelectMonth: (month: MonthKey) => void;
   currency: CurrencyCode;
   country: CountryCode;
   language: LanguageCode;
@@ -41,23 +27,10 @@ interface TransactionsPageProps {
   onOpenAddTransaction: () => void;
 }
 
-function formatDayHeader(isoDate: string, language: LanguageCode, country: CountryCode) {
-  const d = new Date(`${isoDate}T00:00:00`);
-  if (Number.isNaN(d.getTime())) return { dayNum: isoDate, weekday: '' };
-  const locale = language === 'fr' ? 'fr-CA' : country === 'IN' ? 'en-IN' : 'en-CA';
-  return {
-    dayNum: String(d.getDate()).padStart(2, '0'),
-    weekday: new Intl.DateTimeFormat(locale, { weekday: 'short' }).format(d),
-  };
-}
-
 export function TransactionsPage({
   space,
   householdName,
   transactions,
-  allScopedMonthsTransactions,
-  selectedMonth,
-  onSelectMonth,
   currency,
   country,
   language,
@@ -67,8 +40,8 @@ export function TransactionsPage({
   onDeleteTransaction,
   onOpenAddTransaction,
 }: TransactionsPageProps) {
-  const [subTab, setSubTab] = useState<TransSubTab>('daily');
   const [search, setSearch] = useState('');
+  const [kindFilter, setKindFilter] = useState<'all' | TransactionKind>('all');
   const [visibilityFilter, setVisibilityFilter] = useState<'all' | Visibility>('all');
   const [categoryFilter, setCategoryFilter] = useState<string>('all');
 
@@ -81,6 +54,7 @@ export function TransactionsPage({
 
   const filtered = useMemo(() => {
     return transactions.filter((tx) => {
+      if (kindFilter !== 'all' && tx.kind !== kindFilter) return false;
       if (space === 'personal' && visibilityFilter !== 'all' && tx.visibility !== visibilityFilter) {
         return false;
       }
@@ -96,62 +70,7 @@ export function TransactionsPage({
       }
       return true;
     });
-  }, [transactions, space, visibilityFilter, categoryFilter, search]);
-
-  const monthIncome = filtered
-    .filter((tx) => tx.kind === 'income')
-    .reduce((s, tx) => s + tx.amount, 0);
-  const monthExp = filtered
-    .filter((tx) => tx.kind === 'expense')
-    .reduce((s, tx) => s + tx.amount, 0);
-  const monthNet = monthIncome - monthExp;
-
-  const dailyGroups = useMemo(() => {
-    const map = new Map<string, Transaction[]>();
-    for (const tx of filtered) {
-      const list = map.get(tx.occurredOn) ?? [];
-      list.push(tx);
-      map.set(tx.occurredOn, list);
-    }
-    return Array.from(map.entries()).sort((a, b) => b[0].localeCompare(a[0]));
-  }, [filtered]);
-
-  const calendarDays = useMemo(() => {
-    const [yearStr, monthStr] = selectedMonth.split('-');
-    const year = Number(yearStr);
-    const monthIdx = Number(monthStr) - 1;
-    const firstDay = new Date(year, monthIdx, 1).getDay();
-    const totalDays = new Date(year, monthIdx + 1, 0).getDate();
-
-    const byDay = new Map<number, { income: number; exp: number }>();
-    for (const tx of filtered) {
-      const day = Number(tx.occurredOn.split('-')[2]);
-      const curr = byDay.get(day) ?? { income: 0, exp: 0 };
-      if (tx.kind === 'income') curr.income += tx.amount;
-      else curr.exp += tx.amount;
-      byDay.set(day, curr);
-    }
-
-    const cells: Array<{ day: number | null; income: number; exp: number }> = [];
-    for (let i = 0; i < firstDay; i += 1) cells.push({ day: null, income: 0, exp: 0 });
-    for (let d = 1; d <= totalDays; d += 1) {
-      const stats = byDay.get(d) ?? { income: 0, exp: 0 };
-      cells.push({ day: d, ...stats });
-    }
-    return cells;
-  }, [selectedMonth, filtered]);
-
-  const accountSummary = useMemo(() => {
-    const map = new Map<string, { income: number; exp: number }>();
-    for (const tx of filtered) {
-      const key = tx.paymentMethod ?? 'Other';
-      const curr = map.get(key) ?? { income: 0, exp: 0 };
-      if (tx.kind === 'income') curr.income += tx.amount;
-      else curr.exp += tx.amount;
-      map.set(key, curr);
-    }
-    return Array.from(map.entries());
-  }, [filtered]);
+  }, [transactions, kindFilter, space, visibilityFilter, categoryFilter, search]);
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 18 }}>
@@ -170,7 +89,7 @@ export function TransactionsPage({
           </h1>
           <p style={{ fontSize: 13.5, color: '#56655E', marginTop: 4 }}>
             {space === 'personal'
-              ? 'Your Personal entries (private by default) and any entries you chose to share.'
+              ? 'Your Personal transactions and any entries you chose to share.'
               : `Shared entries in ${householdName ?? 'this household'}. Private items never appear here.`}
           </p>
         </div>
@@ -180,104 +99,63 @@ export function TransactionsPage({
         </button>
       </div>
 
-      {/* Summary strip */}
-      <section
-        style={{
-          display: 'grid',
-          gridTemplateColumns: 'repeat(3, minmax(0, 1fr))',
-          background: '#FFFFFF',
-          border: '1px solid #E7E5DE',
-          borderRadius: 14,
-          overflow: 'hidden',
-        }}
-      >
-        <div style={{ padding: '14px 18px', borderRight: '1px solid #EFEDE7', textAlign: 'center' }}>
-          <div style={{ fontSize: 12, color: '#56655E', fontWeight: 500 }}>{t.income}</div>
-          <div className="tabular-nums" style={{ fontSize: 19, fontWeight: 700, color: '#1F5744', marginTop: 2 }}>
-            {formatMoney(monthIncome, currency)}
-          </div>
-        </div>
-        <div style={{ padding: '14px 18px', borderRight: '1px solid #EFEDE7', textAlign: 'center' }}>
-          <div style={{ fontSize: 12, color: '#56655E', fontWeight: 500 }}>{t.expenses}</div>
-          <div className="tabular-nums" style={{ fontSize: 19, fontWeight: 700, color: '#A75848', marginTop: 2 }}>
-            {formatMoney(monthExp, currency)}
-          </div>
-        </div>
-        <div style={{ padding: '14px 18px', textAlign: 'center' }}>
-          <div style={{ fontSize: 12, color: '#56655E', fontWeight: 500 }}>Net</div>
-          <div className="tabular-nums" style={{ fontSize: 19, fontWeight: 700, color: '#1A2922', marginTop: 2 }}>
-            {monthNet < 0 ? '-' : ''}
-            {formatMoney(Math.abs(monthNet), currency)}
-          </div>
-        </div>
-      </section>
-
       <section className={shared.card}>
         <div
           style={{
             display: 'flex',
             alignItems: 'center',
             justifyContent: 'space-between',
-            gap: 12,
+            gap: 10,
             flexWrap: 'wrap',
-            borderBottom: '1px solid #EFEDE7',
-            paddingBottom: 12,
             marginBottom: 14,
           }}
         >
-          <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
-            {(['daily', 'calendar', 'monthly', 'summary'] as TransSubTab[]).map((tab) => {
-              const active = subTab === tab;
-              return (
-                <button
-                  key={tab}
-                  type="button"
-                  onClick={() => setSubTab(tab)}
-                  style={{
-                    padding: '6px 13px',
-                    borderRadius: 8,
-                    fontSize: 13,
-                    fontWeight: active ? 600 : 500,
-                    background: active ? '#E8F1EC' : 'transparent',
-                    color: active ? '#1F5744' : '#56655E',
-                    textTransform: 'capitalize',
-                  }}
-                >
-                  {tab}
-                </button>
-              );
-            })}
+          <div style={{ position: 'relative', flex: '1 1 220px', maxWidth: 300 }}>
+            <Search
+              size={14}
+              color="#7D8B84"
+              style={{ position: 'absolute', left: 10, top: '50%', transform: 'translateY(-50%)' }}
+            />
+            <input
+              type="text"
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+              placeholder="Search title, category, or method..."
+              style={{
+                width: '100%',
+                padding: '7.5px 10px 7.5px 32px',
+                borderRadius: 8,
+                border: '1px solid #E7E5DE',
+                background: '#FAFAF7',
+                fontSize: 13,
+              }}
+            />
           </div>
 
           <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
-            <div style={{ position: 'relative', width: 210 }}>
-              <Search
-                size={14}
-                color="#7D8B84"
-                style={{ position: 'absolute', left: 10, top: '50%', transform: 'translateY(-50%)' }}
-              />
-              <input
-                type="text"
-                value={search}
-                onChange={(e) => setSearch(e.target.value)}
-                placeholder="Search title, category, method..."
-                style={{
-                  width: '100%',
-                  padding: '6.5px 10px 6.5px 30px',
-                  borderRadius: 8,
-                  border: '1px solid #E7E5DE',
-                  background: '#FAFAF7',
-                  fontSize: 12.5,
-                }}
-              />
-            </div>
+            <select
+              aria-label="Filter by type"
+              value={kindFilter}
+              onChange={(e) => setKindFilter(e.target.value as 'all' | TransactionKind)}
+              style={{
+                padding: '7px 10px',
+                borderRadius: 8,
+                border: '1px solid #E7E5DE',
+                background: '#FAFAF7',
+                fontSize: 12.5,
+              }}
+            >
+              <option value="all">All types</option>
+              <option value="expense">Expenses</option>
+              <option value="income">Income</option>
+            </select>
 
             <select
               aria-label="Filter by category"
               value={categoryFilter}
               onChange={(e) => setCategoryFilter(e.target.value)}
               style={{
-                padding: '6.5px 10px',
+                padding: '7px 10px',
                 borderRadius: 8,
                 border: '1px solid #E7E5DE',
                 background: '#FAFAF7',
@@ -298,7 +176,7 @@ export function TransactionsPage({
                 value={visibilityFilter}
                 onChange={(e) => setVisibilityFilter(e.target.value as 'all' | Visibility)}
                 style={{
-                  padding: '6.5px 10px',
+                  padding: '7px 10px',
                   borderRadius: 8,
                   border: '1px solid #E7E5DE',
                   background: '#FAFAF7',
@@ -313,301 +191,144 @@ export function TransactionsPage({
           </div>
         </div>
 
-        {subTab === 'daily' && (
-          <div style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
-            {dailyGroups.length === 0 ? (
-              <div style={{ padding: '28px 0', textAlign: 'center', color: '#7D8B84' }}>
-                No matching transactions in this space.
-              </div>
-            ) : (
-              dailyGroups.map(([dateIso, dayItems]) => {
-                const { dayNum, weekday } = formatDayHeader(dateIso, language, country);
-                const dayIncome = dayItems
-                  .filter((i) => i.kind === 'income')
-                  .reduce((s, i) => s + i.amount, 0);
-                const dayExp = dayItems
-                  .filter((i) => i.kind === 'expense')
-                  .reduce((s, i) => s + i.amount, 0);
-
-                return (
-                  <div key={dateIso}>
-                    <div
-                      style={{
-                        display: 'flex',
-                        alignItems: 'center',
-                        justifyContent: 'space-between',
-                        padding: '6px 0 8px',
-                        borderBottom: '1px solid #E7E5DE',
-                      }}
-                    >
-                      <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-                        <span className="tabular-nums" style={{ fontSize: 16, fontWeight: 700 }}>
-                          {dayNum}
-                        </span>
-                        <span
-                          style={{
-                            fontSize: 11,
-                            fontWeight: 600,
-                            padding: '2px 7px',
-                            borderRadius: 6,
-                            background: '#F4F3EE',
-                            color: '#56655E',
-                          }}
-                        >
-                          {weekday}
-                        </span>
-                      </div>
-
-                      <div className="tabular-nums" style={{ display: 'flex', gap: 18, fontSize: 12.5, fontWeight: 600 }}>
-                        <span style={{ color: '#1F5744' }}>{formatMoney(dayIncome, currency)}</span>
-                        <span style={{ color: '#A75848' }}>{formatMoney(dayExp, currency)}</span>
-                      </div>
-                    </div>
-
-                    {dayItems.map((tx) => {
-                      const isOwn = tx.payerId === currentUserId;
-                      const isIncome = tx.kind === 'income';
-                      return (
-                        <div
-                          key={tx.id}
-                          style={{
-                            display: 'grid',
-                            gridTemplateColumns: 'minmax(110px, 145px) minmax(0, 1fr) auto auto',
-                            alignItems: 'center',
-                            gap: 12,
-                            padding: '10px 4px',
-                            borderBottom: '1px solid #F3F1EC',
-                          }}
-                        >
-                          <span style={{ fontSize: 12.5, color: '#7D8B84', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
-                            {tx.category}
-                          </span>
-
-                          <div style={{ minWidth: 0 }}>
-                            <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
-                              <span style={{ fontSize: 13.5, fontWeight: 600, color: '#1A2922' }}>
-                                {tx.title}
-                              </span>
-                              <button
-                                type="button"
-                                disabled={!isOwn}
-                                onClick={() => isOwn && onToggleVisibility(tx.id)}
-                                className={
-                                  tx.visibility === 'shared'
-                                    ? shared.badgeShared
-                                    : shared.badgePersonal
-                                }
-                                style={{ cursor: isOwn ? 'pointer' : 'default' }}
-                                title={isOwn ? 'Toggle Personal / Shared' : 'Shared by household member'}
-                              >
-                                {tx.visibility === 'shared' ? <Users size={10} /> : <Lock size={10} />}
-                                <span>{tx.visibility === 'shared' ? t.sharedBadge : t.personalBadge}</span>
-                                {isOwn && (
-                                  <span style={{ opacity: 0.7 }}>
-                                    {tx.visibility === 'shared' ? <Eye size={10} /> : <EyeOff size={10} />}
-                                  </span>
-                                )}
-                              </button>
-                            </div>
-                            <div style={{ fontSize: 12, color: '#7D8B84', marginTop: 2 }}>
-                              {tx.paymentMethod ?? 'Bank transfer'} · {tx.payerName}
-                              {tx.note ? ` · ${tx.note}` : ''}
-                            </div>
-                          </div>
-
-                          <div
-                            className="tabular-nums"
-                            style={{
-                              fontSize: 13.5,
-                              fontWeight: 600,
-                              color: isIncome ? '#1F5744' : '#A75848',
-                              whiteSpace: 'nowrap',
-                            }}
-                          >
-                            {formatMoney(tx.amount, currency)}
-                          </div>
-
-                          <div style={{ display: 'inline-flex', gap: 4 }}>
-                            {isOwn ? (
-                              <>
-                                <button
-                                  type="button"
-                                  onClick={() => onEditTransaction(tx)}
-                                  title="Edit entry"
-                                  style={{ padding: 5, borderRadius: 6, color: '#56655E' }}
-                                >
-                                  <Pencil size={13.5} />
-                                </button>
-                                <button
-                                  type="button"
-                                  onClick={() => onDeleteTransaction(tx.id)}
-                                  title="Delete entry"
-                                  style={{ padding: 5, borderRadius: 6, color: '#A75848' }}
-                                >
-                                  <Trash2 size={13.5} />
-                                </button>
-                              </>
-                            ) : (
-                              <span style={{ fontSize: 11, color: '#7D8B84', padding: '0 6px' }}>
-                                View only
-                              </span>
-                            )}
-                          </div>
-                        </div>
-                      );
-                    })}
-                  </div>
-                );
-              })
-            )}
-          </div>
-        )}
-
-        {subTab === 'calendar' && (
-          <div>
-            <div
-              style={{
-                display: 'grid',
-                gridTemplateColumns: 'repeat(7, minmax(0, 1fr))',
-                gap: 6,
-                marginBottom: 8,
-                fontSize: 11.5,
-                fontWeight: 600,
-                color: '#7D8B84',
-                textAlign: 'center',
-              }}
-            >
-              {['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'].map((d) => (
-                <div key={d}>{d}</div>
-              ))}
-            </div>
-            <div
-              style={{
-                display: 'grid',
-                gridTemplateColumns: 'repeat(7, minmax(0, 1fr))',
-                gap: 6,
-              }}
-            >
-              {calendarDays.map((cell, idx) => (
-                <div
-                  key={idx}
-                  style={{
-                    minHeight: 72,
-                    padding: 7,
-                    borderRadius: 9,
-                    border: cell.day ? '1px solid #EFEDE7' : '1px solid transparent',
-                    background: cell.day ? '#FAFAF7' : 'transparent',
-                    display: 'flex',
-                    flexDirection: 'column',
-                    justifyContent: 'space-between',
-                  }}
-                >
-                  {cell.day !== null && (
-                    <>
-                      <span className="tabular-nums" style={{ fontSize: 12, fontWeight: 600 }}>
-                        {cell.day}
-                      </span>
-                      <div className="tabular-nums" style={{ fontSize: 11, textAlign: 'right' }}>
-                        {cell.income > 0 && (
-                          <div style={{ color: '#1F5744', fontWeight: 600 }}>
-                            +{formatMoney(cell.income, currency)}
-                          </div>
-                        )}
-                        {cell.exp > 0 && (
-                          <div style={{ color: '#A75848', fontWeight: 600 }}>
-                            -{formatMoney(cell.exp, currency)}
-                          </div>
-                        )}
-                      </div>
-                    </>
-                  )}
-                </div>
-              ))}
-            </div>
-          </div>
-        )}
-
-        {subTab === 'monthly' && (
-          <div style={{ display: 'flex', flexDirection: 'column' }}>
-            {MONTH_OPTIONS.map((m) => {
-              const rows = allScopedMonthsTransactions.filter((tx) => tx.monthKey === m.key);
-              const inc = rows.filter((r) => r.kind === 'income').reduce((s, r) => s + r.amount, 0);
-              const exp = rows.filter((r) => r.kind === 'expense').reduce((s, r) => s + r.amount, 0);
-              const net = inc - exp;
-              const isSelected = m.key === selectedMonth;
-              return (
-                <button
-                  key={m.key}
-                  type="button"
-                  onClick={() => {
-                    onSelectMonth(m.key);
-                    setSubTab('daily');
-                  }}
-                  style={{
-                    display: 'flex',
-                    alignItems: 'center',
-                    justifyContent: 'space-between',
-                    gap: 12,
-                    padding: '13px 10px',
-                    borderBottom: '1px solid #EFEDE7',
-                    background: isSelected ? '#F4F3EE' : 'transparent',
-                    textAlign: 'left',
-                    borderRadius: 8,
-                  }}
-                >
-                  <div>
-                    <div style={{ fontSize: 14, fontWeight: 600 }}>{m.label}</div>
-                    <div style={{ fontSize: 12, color: '#7D8B84' }}>
-                      {rows.length} entries
-                    </div>
-                  </div>
-                  <div className="tabular-nums" style={{ display: 'flex', gap: 22, fontSize: 13 }}>
-                    <span style={{ color: '#1F5744', fontWeight: 600 }}>
-                      {formatMoney(inc, currency)}
-                    </span>
-                    <span style={{ color: '#A75848', fontWeight: 600 }}>
-                      {formatMoney(exp, currency)}
-                    </span>
-                    <span style={{ fontWeight: 700, minWidth: 82, textAlign: 'right' }}>
-                      {net < 0 ? '-' : ''}
-                      {formatMoney(Math.abs(net), currency)}
-                    </span>
-                  </div>
-                </button>
-              );
-            })}
-          </div>
-        )}
-
-        {subTab === 'summary' && (
-          <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
-            <div style={{ fontSize: 13, fontWeight: 600, color: '#56655E' }}>
-              Totals by payment method
-            </div>
-            {accountSummary.map(([method, stats]) => (
-              <div
-                key={method}
+        <div style={{ overflowX: 'auto' }}>
+          <table style={{ width: '100%', borderCollapse: 'collapse', textAlign: 'left' }}>
+            <thead>
+              <tr
                 style={{
-                  display: 'flex',
-                  alignItems: 'center',
-                  justifyContent: 'space-between',
-                  padding: '10px 0',
-                  borderBottom: '1px solid #EFEDE7',
+                  borderBottom: '1px solid #E7E5DE',
+                  fontSize: 11.5,
+                  textTransform: 'uppercase',
+                  letterSpacing: '0.06em',
+                  color: '#7D8B84',
                 }}
               >
-                <span style={{ fontSize: 13.5, fontWeight: 600 }}>{method}</span>
-                <div className="tabular-nums" style={{ display: 'flex', gap: 20, fontSize: 13 }}>
-                  <span style={{ color: '#1F5744', fontWeight: 600 }}>
-                    +{formatMoney(stats.income, currency)}
-                  </span>
-                  <span style={{ color: '#A75848', fontWeight: 600 }}>
-                    -{formatMoney(stats.exp, currency)}
-                  </span>
-                </div>
-              </div>
-            ))}
-          </div>
-        )}
+                <th style={{ padding: '10px 8px', fontWeight: 600 }}>Date</th>
+                <th style={{ padding: '10px 8px', fontWeight: 600 }}>Title</th>
+                <th style={{ padding: '10px 8px', fontWeight: 600 }}>Category</th>
+                <th style={{ padding: '10px 8px', fontWeight: 600 }}>Method</th>
+                <th style={{ padding: '10px 8px', fontWeight: 600 }}>Visibility</th>
+                <th style={{ padding: '10px 8px', fontWeight: 600, textAlign: 'right' }}>Amount</th>
+                <th style={{ padding: '10px 8px', fontWeight: 600, textAlign: 'right' }}>Actions</th>
+              </tr>
+            </thead>
+            <tbody>
+              {filtered.length === 0 ? (
+                <tr>
+                  <td
+                    colSpan={7}
+                    style={{ padding: '28px 8px', textAlign: 'center', color: '#7D8B84' }}
+                  >
+                    No matching transactions for the selected filters.
+                  </td>
+                </tr>
+              ) : (
+                filtered.map((tx) => {
+                  const isOwn = tx.payerId === currentUserId;
+                  const isIncome = tx.kind === 'income';
+                  return (
+                    <tr key={tx.id} style={{ borderBottom: '1px solid #EFEDE7' }}>
+                      <td
+                        style={{
+                          padding: '12px 8px',
+                          fontSize: 13,
+                          color: '#56655E',
+                          whiteSpace: 'nowrap',
+                        }}
+                      >
+                        {formatLocalizedDate(tx.occurredOn, language, country)}
+                      </td>
+                      <td style={{ padding: '12px 8px' }}>
+                        <div style={{ fontSize: 13.5, fontWeight: 600, color: '#1A2922' }}>
+                          {tx.title}
+                        </div>
+                        <div style={{ fontSize: 12, color: '#7D8B84', marginTop: 1 }}>
+                          {space === 'household' ? `Paid by ${tx.payerName}` : ''}
+                          {space === 'household' && tx.note ? ' · ' : ''}
+                          {tx.note ?? ''}
+                        </div>
+                      </td>
+                      <td style={{ padding: '12px 8px', fontSize: 13, color: '#56655E' }}>
+                        {tx.category}
+                      </td>
+                      <td style={{ padding: '12px 8px', fontSize: 12.5, color: '#7D8B84' }}>
+                        {tx.paymentMethod ?? '—'}
+                      </td>
+                      <td style={{ padding: '12px 8px' }}>
+                        <button
+                          type="button"
+                          disabled={!isOwn}
+                          onClick={() => isOwn && onToggleVisibility(tx.id)}
+                          className={
+                            tx.visibility === 'shared' ? shared.badgeShared : shared.badgePersonal
+                          }
+                          title={
+                            isOwn ? 'Click to toggle Personal / Shared' : 'Shared by household member'
+                          }
+                          style={{ cursor: isOwn ? 'pointer' : 'default' }}
+                        >
+                          {tx.visibility === 'shared' ? <Users size={11} /> : <Lock size={11} />}
+                          <span>
+                            {tx.visibility === 'shared' ? t.sharedBadge : t.personalBadge}
+                          </span>
+                          {isOwn && (
+                            <span style={{ opacity: 0.7, marginLeft: 2 }}>
+                              {tx.visibility === 'shared' ? (
+                                <Eye size={10} />
+                              ) : (
+                                <EyeOff size={10} />
+                              )}
+                            </span>
+                          )}
+                        </button>
+                      </td>
+                      <td
+                        className="tabular-nums"
+                        style={{
+                          padding: '12px 8px',
+                          textAlign: 'right',
+                          fontSize: 13.5,
+                          fontWeight: 600,
+                          color: isIncome ? '#1F5744' : '#1A2922',
+                          whiteSpace: 'nowrap',
+                        }}
+                      >
+                        {formatMoney(tx.amount, currency, {
+                          signed: true,
+                          positive: isIncome,
+                        })}
+                      </td>
+                      <td style={{ padding: '12px 8px', textAlign: 'right', whiteSpace: 'nowrap' }}>
+                        {isOwn ? (
+                          <div style={{ display: 'inline-flex', gap: 6 }}>
+                            <button
+                              type="button"
+                              onClick={() => onEditTransaction(tx)}
+                              title="Edit entry"
+                              style={{ padding: 5, borderRadius: 6, color: '#56655E' }}
+                            >
+                              <Pencil size={14} />
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => onDeleteTransaction(tx.id)}
+                              title="Delete entry"
+                              style={{ padding: 5, borderRadius: 6, color: '#A75848' }}
+                            >
+                              <Trash2 size={14} />
+                            </button>
+                          </div>
+                        ) : (
+                          <span style={{ fontSize: 11.5, color: '#7D8B84' }}>View only</span>
+                        )}
+                      </td>
+                    </tr>
+                  );
+                })
+              )}
+            </tbody>
+          </table>
+        </div>
       </section>
     </div>
   );
