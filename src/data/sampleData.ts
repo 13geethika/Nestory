@@ -11,6 +11,8 @@ import type {
   SavingsGoal,
   SpaceKind,
   Transaction,
+  WeekKey,
+  YearKey,
 } from '../types/finance';
 
 export const PERSONAL_USERS: Member[] = [
@@ -65,11 +67,28 @@ export const INITIAL_HOUSEHOLDS: Household[] = [
   },
 ];
 
+export const WEEK_OPTIONS: {
+  key: WeekKey;
+  label: string;
+  startIso: string;
+  endIso: string;
+}[] = [
+  { key: '2026-W49', label: 'Nov 30 – Dec 06, 2026', startIso: '2026-11-30', endIso: '2026-12-06' },
+  { key: '2026-W48', label: 'Nov 23 – Nov 29, 2026', startIso: '2026-11-23', endIso: '2026-11-29' },
+  { key: '2026-W47', label: 'Nov 16 – Nov 22, 2026', startIso: '2026-11-16', endIso: '2026-11-22' },
+  { key: '2026-W46', label: 'Nov 09 – Nov 15, 2026', startIso: '2026-11-09', endIso: '2026-11-15' },
+];
+
 export const MONTH_OPTIONS: { key: MonthKey; label: string }[] = [
   { key: '2026-12', label: 'December 2026' },
   { key: '2026-11', label: 'November 2026' },
   { key: '2026-10', label: 'October 2026' },
   { key: '2026-09', label: 'September 2026' },
+];
+
+export const YEAR_OPTIONS: { key: YearKey; label: string }[] = [
+  { key: '2026', label: '2026' },
+  { key: '2025', label: '2025' },
 ];
 
 export const BASE_CASH_FLOW: Record<SpaceKind, Record<PeriodGranularity, CashFlowPoint[]>> = {

@@ -12,6 +12,7 @@ import type {
   OverviewWidgetConfig,
   OverviewWidgetId,
   PaymentMethod,
+  RecurringSchedule,
   SavingsGoal,
   SpaceKind,
   Transaction,
@@ -89,6 +90,7 @@ export function TransactionModal({
   const [paymentMethod, setPaymentMethod] = useState<PaymentMethod>(
     editingTx?.paymentMethod ?? (currency === 'INR' ? 'UPI' : 'Debit or credit card')
   );
+  const [recurring, setRecurring] = useState<RecurringSchedule>(editingTx?.recurring ?? 'none');
   // New transactions are Personal by default when opened in Personal space
   const [visibility, setVisibility] = useState<Visibility>(defaultVisibility);
   const [targetHouseholdId, setTargetHouseholdId] = useState(
@@ -134,6 +136,7 @@ export function TransactionModal({
         payerName: editingTx ? editingTx.payerName : currentUser.firstName,
         amount: Math.round(num),
         paymentMethod,
+        recurring,
         note: note.trim() || undefined,
       },
       editingTx?.id
@@ -280,7 +283,7 @@ export function TransactionModal({
           <div className={styles.twoCol}>
             <div className={styles.field}>
               <label className={styles.label} htmlFor="tx-method">
-                Payment method
+                Payment method (optional)
               </label>
               <select
                 id="tx-method"
@@ -297,19 +300,36 @@ export function TransactionModal({
             </div>
 
             <div className={styles.field}>
-              <label className={styles.label} htmlFor="tx-title">
-                Title
+              <label className={styles.label} htmlFor="tx-recurring">
+                Recurring schedule (optional)
               </label>
-              <input
-                id="tx-title"
-                className={styles.input}
-                type="text"
-                required
-                value={title}
-                onChange={(e) => setTitle(e.target.value)}
-                placeholder="e.g. Weekly groceries"
-              />
+              <select
+                id="tx-recurring"
+                className={styles.select}
+                value={recurring}
+                onChange={(e) => setRecurring(e.target.value as RecurringSchedule)}
+              >
+                <option value="none">One-time</option>
+                <option value="weekly">Weekly</option>
+                <option value="monthly">Monthly</option>
+                <option value="yearly">Yearly</option>
+              </select>
             </div>
+          </div>
+
+          <div className={styles.field}>
+            <label className={styles.label} htmlFor="tx-title">
+              Title
+            </label>
+            <input
+              id="tx-title"
+              className={styles.input}
+              type="text"
+              required
+              value={title}
+              onChange={(e) => setTitle(e.target.value)}
+              placeholder="e.g. Weekly groceries"
+            />
           </div>
 
           <div className={styles.field}>

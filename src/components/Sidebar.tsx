@@ -8,7 +8,6 @@ import {
   Globe,
   Home,
   LayoutGrid,
-  ListOrdered,
   MoreHorizontal,
   PiggyBank,
   Plus,
@@ -76,14 +75,12 @@ export function Sidebar({
     space === 'personal'
       ? [
           { id: 'overview', label: t.navOverview, icon: LayoutGrid },
-          { id: 'transactions', label: t.navTransactions, icon: ListOrdered },
           { id: 'budgets', label: t.navBudgets, icon: Wallet },
           { id: 'goals', label: t.navGoals, icon: PiggyBank },
           { id: 'reports', label: t.navReports, icon: BarChart3 },
         ]
       : [
           { id: 'overview', label: t.navOverview, icon: LayoutGrid },
-          { id: 'transactions', label: t.navTransactions, icon: ListOrdered },
           { id: 'budgets', label: t.navBudgets, icon: Wallet },
           { id: 'goals', label: t.navGoals, icon: PiggyBank },
           { id: 'splits', label: t.navSplits, icon: ArrowLeftRight },

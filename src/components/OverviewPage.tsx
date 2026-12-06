@@ -11,12 +11,7 @@ import {
   Utensils,
   Wallet,
 } from 'lucide-react';
-import { MONTH_OPTIONS } from '../data/sampleData';
-import {
-  buildCategoryPieSlices,
-  buildYearlyCategoryPieSlices,
-  type YearOption,
-} from '../lib/categoryPie';
+import { buildSplitExpensePieSlices, type PieSlice } from '../lib/categoryPie';
 import { formatLocalizedDate, formatMoney } from '../lib/currency';
 import { computeGroupBalances, type DerivedMetrics } from '../lib/financeSelectors';
 import { getTranslations } from '../lib/i18n';
@@ -26,9 +21,9 @@ import type {
   ExpenseGroup,
   Household,
   LanguageCode,
-  MonthKey,
   NavPage,
   OverviewWidgetConfig,
+  PeriodGranularity,
   SavingsGoal,
   SpaceKind,
   Transaction,
@@ -40,14 +35,20 @@ import styles from './OverviewPage.module.css';
 interface OverviewPageProps {
   space: SpaceKind;
   activeHousehold: Household | null;
-  selectedMonth: MonthKey;
+  period: PeriodGranularity;
+  activePeriodLabel: string;
   currency: CurrencyCode;
   country: CountryCode;
   language: LanguageCode;
   currentUserName: string;
   currentUserId: string;
+  periodIncome: number;
+  periodIncomeContributors: number;
+  periodSpent: number;
+  periodPieSlices: PieSlice[];
+  periodPieTotal: number;
   metrics: DerivedMetrics;
-  visibleTransactions: Transaction[];
+  periodTransactions: Transaction[];
   savingsGoals: SavingsGoal[];
   expenseGroups: ExpenseGroup[];
   widgets: OverviewWidgetConfig[];
@@ -76,14 +77,20 @@ function getProgressClass(tone: 'forest' | 'ochre' | 'terracotta'): string {
 export function OverviewPage({
   space,
   activeHousehold,
-  selectedMonth,
+  period,
+  activePeriodLabel,
   currency,
   country,
   language,
   currentUserName,
   currentUserId,
+  periodIncome,
+  periodIncomeContributors,
+  periodSpent,
+  periodPieSlices,
+  periodPieTotal,
   metrics,
-  visibleTransactions,
+  periodTransactions,
   savingsGoals,
   expenseGroups,
   widgets,
@@ -93,35 +100,20 @@ export function OverviewPage({
   onToggleVisibility,
   onEditTransaction,
 }: OverviewPageProps) {
-  const [pieGranularity, setPieGranularity] = useState<'monthly' | 'yearly'>('monthly');
-  const [pieYear, setPieYear] = useState<YearOption>('2026');
-
+  const [householdChartMode, setHouseholdChartMode] = useState<'household' | 'splits'>('household');
   const t = getTranslations(language);
-  const selectedMonthLabel =
-    MONTH_OPTIONS.find((m) => m.key === selectedMonth)?.label ?? 'November 2026';
 
-  const monthlyPie = useMemo(
-    () =>
-      buildCategoryPieSlices(metrics.categoryBudgets, space, metrics.income, {
-        maxPrimary: 3,
-      }),
-    [metrics.categoryBudgets, space, metrics.income]
-  );
+  const splitPie = useMemo(() => {
+    if (space !== 'household' || !activeHousehold) {
+      return { slices: [], totalExpenses: 0 };
+    }
+    return buildSplitExpensePieSlices(expenseGroups, activeHousehold.currency, 3);
+  }, [space, activeHousehold, expenseGroups]);
 
-  const yearlyPie = useMemo(
-    () =>
-      buildYearlyCategoryPieSlices({
-        space,
-        year: pieYear,
-        currencyMultiplier: currency === 'INR' && space === 'personal' ? 62 : 1,
-        maxPrimary: 3,
-      }),
-    [space, pieYear, currency]
-  );
-
-  const activePieSlices = pieGranularity === 'monthly' ? monthlyPie.slices : yearlyPie.slices;
-  const activePieTotal =
-    pieGranularity === 'monthly' ? monthlyPie.totalExpenses : yearlyPie.totalExpenses;
+  const showSplitsPie =
+    space === 'household' && householdChartMode === 'splits' && splitPie.slices.length > 0;
+  const activePieSlices = showSplitsPie ? splitPie.slices : periodPieSlices;
+  const activePieTotal = showSplitsPie ? splitPie.totalExpenses : periodPieTotal;
 
   const groupSplitSummary = useMemo(() => {
     if (space !== 'household' || !activeHousehold) return [];
@@ -140,16 +132,20 @@ export function OverviewPage({
       });
   }, [space, activeHousehold, expenseGroups, currentUserId]);
 
-  const latestThree = visibleTransactions.slice(0, 3);
+  const latestThree = periodTransactions.slice(0, 3);
   const topTwoBudgets = metrics.categoryBudgets.slice(0, 2);
   const activeGoal = savingsGoals[0];
   const activeGoalRecorded = activeGoal
     ? activeGoal.contributions.reduce((sum, c) => sum + c.amount, 0)
     : 0;
 
-  const isOverBudget = metrics.budgetRemaining < 0;
+  const moneyLeft = Math.max(0, periodIncome - periodSpent);
+  const isOverBudget = period === 'monthly' && metrics.budgetRemaining < 0;
   const isApproachingBudget =
-    !isOverBudget && metrics.totalBudgetLimit > 0 && metrics.spent / metrics.totalBudgetLimit >= 0.8;
+    period === 'monthly' &&
+    !isOverBudget &&
+    metrics.totalBudgetLimit > 0 &&
+    metrics.spent / metrics.totalBudgetLimit >= 0.8;
 
   const enabledWidgets = widgets.filter(
     (w) => w.enabled && (space === 'household' || w.id !== 'splits_preview')
@@ -167,84 +163,63 @@ export function OverviewPage({
             <div className={shared.cardHeader} style={{ flexWrap: 'wrap', gap: 10 }}>
               <div>
                 <h2 className={shared.cardTitle}>
-                  {pieGranularity === 'monthly'
-                    ? `${selectedMonthLabel} spending`
-                    : `${pieYear} spending`}
+                  {showSplitsPie
+                    ? `Split expenses · ${activePeriodLabel}`
+                    : `${activePeriodLabel} spending`}
                 </h2>
                 <p className={shared.cardSubtitle}>
-                  Where spending went{pieGranularity === 'yearly' ? ' · share of yearly total' : ''}
+                  {showSplitsPie
+                    ? `Shared group expenses in ${activeHousehold?.currency ?? currency}`
+                    : `Category share of ${activePeriodLabel} spending`}
                 </p>
               </div>
 
-              <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
+              {space === 'household' && splitPie.slices.length > 0 && (
                 <div
                   className={`${styles.segmented} ${styles.segmentedCompact}`}
                   role="group"
-                  aria-label="Spending pie period"
+                  aria-label="Chart scope"
                 >
                   <button
                     type="button"
                     className={`${styles.segmentedBtn} ${
-                      pieGranularity === 'monthly' ? styles.segmentedBtnActive : ''
+                      householdChartMode === 'household' ? styles.segmentedBtnActive : ''
                     }`}
-                    onClick={() => setPieGranularity('monthly')}
+                    onClick={() => setHouseholdChartMode('household')}
                   >
-                    Monthly
+                    Household expenses
                   </button>
                   <button
                     type="button"
                     className={`${styles.segmentedBtn} ${
-                      pieGranularity === 'yearly' ? styles.segmentedBtnActive : ''
+                      householdChartMode === 'splits' ? styles.segmentedBtnActive : ''
                     }`}
-                    onClick={() => setPieGranularity('yearly')}
+                    onClick={() => setHouseholdChartMode('splits')}
                   >
-                    Yearly
+                    Split expenses
                   </button>
                 </div>
-
-                {pieGranularity === 'yearly' && (
-                  <select
-                    aria-label="Select year for spending chart"
-                    value={pieYear}
-                    onChange={(e) => setPieYear(e.target.value as YearOption)}
-                    style={{
-                      padding: '4.5px 8px',
-                      borderRadius: 7,
-                      border: '1px solid #E7E5DE',
-                      background: '#FAFAF7',
-                      fontSize: 12,
-                      fontWeight: 600,
-                      color: '#1A2922',
-                    }}
-                  >
-                    <option value="2026">2026</option>
-                    <option value="2025">2025</option>
-                  </select>
-                )}
-              </div>
+              )}
             </div>
 
             <CategorySpendingPie
               slices={activePieSlices}
               totalExpenses={activePieTotal}
               currency={currency}
-              centerLabel={pieGranularity === 'monthly' ? 'Month total' : `${pieYear} total`}
+              centerLabel={showSplitsPie ? 'Split total' : 'Spent'}
+              measureLabel={showSplitsPie ? 'split expenses' : 'expenses'}
               compact
             />
           </div>
 
           <div className={styles.cardFooterLink}>
-            <span>
-              {pieGranularity === 'monthly'
-                ? `Synced with ${selectedMonthLabel}`
-                : 'Yearly view stays local to this chart'}
-            </span>
+            <span>Small categories grouped under Other</span>
             <button
               type="button"
               className={shared.linkAction}
-              onClick={() => onNavigate('reports')}
+              onClick={() => onNavigate(showSplitsPie ? 'splits' : 'reports')}
             >
-              <span>Reports</span>
+              <span>{showSplitsPie ? 'Open splits' : 'Full reports'}</span>
               <ArrowRight size={14} />
             </button>
           </div>
@@ -265,7 +240,7 @@ export function OverviewPage({
                 <h2 className={shared.cardTitle}>
                   {space === 'personal' ? t.recentTransactions : 'Recent shared transactions'}
                 </h2>
-                <p className={shared.cardSubtitle}>Latest 3 entries · {selectedMonthLabel}</p>
+                <p className={shared.cardSubtitle}>Latest 3 entries · {activePeriodLabel}</p>
               </div>
               <button
                 type="button"
@@ -280,7 +255,7 @@ export function OverviewPage({
             <div className={styles.plainList}>
               {latestThree.length === 0 ? (
                 <div style={{ padding: '18px 0', fontSize: 13, color: '#7D8B84' }}>
-                  No transactions recorded for {selectedMonthLabel} yet.
+                  No transactions recorded for {activePeriodLabel} yet.
                 </div>
               ) : (
                 latestThree.map((tx) => {
@@ -310,7 +285,10 @@ export function OverviewPage({
                           </button>
                           <div className={styles.activityMetaRow}>
                             <span>
-                              {formatLocalizedDate(tx.occurredOn, language, country)} · {tx.category}
+                              {formatLocalizedDate(tx.occurredOn, language, country, {
+                                includeYear: period === 'yearly',
+                              })}{' '}
+                              · {tx.category}
                               {space === 'household' ? ` · ${tx.payerName}` : ''}
                             </span>
                             <button
@@ -562,10 +540,10 @@ export function OverviewPage({
           </h1>
           <p className={styles.subheading}>
             {space === 'personal'
-              ? `A calm snapshot of your personal finances for ${selectedMonthLabel}.`
-              : `Combined shared finances visible to ${activeHousehold?.members
+              ? `Private financial snapshot for ${activePeriodLabel}.`
+              : `Shared household finances for ${activePeriodLabel} (${activeHousehold?.members
                   .map((m) => m.firstName)
-                  .join(', ')}.`}
+                  .join(', ')}).`}
           </p>
         </div>
 
@@ -616,15 +594,15 @@ export function OverviewPage({
             >
               <div className={styles.summaryCell}>
                 <span className={styles.summaryLabel}>
-                  {space === 'personal' ? t.personalIncome : t.householdIncome}
+                  {space === 'personal' ? t.income : t.householdIncome}
                 </span>
                 <span className={`${styles.summaryValue} ${styles.summaryValueSavings} tabular-nums`}>
-                  {formatMoney(metrics.income, currency)}
+                  {formatMoney(periodIncome, currency)}
                 </span>
                 <span className={styles.summaryMeta}>
                   {space === 'personal'
-                    ? 'Your recorded income'
-                    : `${metrics.incomeContributorCount} contributors shared`}
+                    ? `Your recorded income · ${activePeriodLabel}`
+                    : `${periodIncomeContributors} contributors shared · ${activePeriodLabel}`}
                 </span>
               </div>
 
@@ -640,7 +618,7 @@ export function OverviewPage({
                         : '#1A2922',
                   }}
                 >
-                  {formatMoney(metrics.spent, currency)}
+                  {formatMoney(periodSpent, currency)}
                 </span>
                 <span
                   className={styles.summaryMeta}
@@ -648,16 +626,18 @@ export function OverviewPage({
                     color: isOverBudget ? '#A75848' : isApproachingBudget ? '#9C7222' : undefined,
                   }}
                 >
-                  {isOverBudget
-                    ? `${formatMoney(Math.abs(metrics.budgetRemaining), currency)} over budget`
-                    : `${Math.round((metrics.spent / (metrics.totalBudgetLimit || 1)) * 100)}% of budget`}
+                  {period === 'monthly'
+                    ? isOverBudget
+                      ? `${formatMoney(Math.abs(metrics.budgetRemaining), currency)} over budget`
+                      : `${Math.round((metrics.spent / (metrics.totalBudgetLimit || 1)) * 100)}% of monthly budget`
+                    : activePeriodLabel}
                 </span>
               </div>
 
               <div className={styles.summaryCell}>
-                <span className={styles.summaryLabel}>Income left after tracked spending</span>
+                <span className={styles.summaryLabel}>Money left after tracked spending</span>
                 <span className={`${styles.summaryValue} tabular-nums`}>
-                  {formatMoney(metrics.availableToPlan, currency)}
+                  {formatMoney(moneyLeft, currency)}
                 </span>
                 <span
                   className={styles.summaryMeta}

@@ -8,12 +8,20 @@ import {
   INITIAL_NOTIFICATIONS,
   INITIAL_SAVINGS_GOALS,
   INITIAL_TRANSACTIONS,
+  MONTH_OPTIONS,
   PERSONAL_USERS,
+  WEEK_OPTIONS,
+  YEAR_OPTIONS,
 } from './data/sampleData';
+import {
+  buildCategoryPieSlices,
+  buildTransactionPieSlices,
+  buildYearlyCategoryPieSlices,
+} from './lib/categoryPie';
 import {
   buildReactiveCashFlow,
   computeScopeMetrics,
-  getVisibleTransactions,
+  getTransactionsForPeriod,
 } from './lib/financeSelectors';
 import {
   createGoalInSupabase,
@@ -42,6 +50,8 @@ import type {
   SpaceKind,
   SplitMethod,
   Transaction,
+  WeekKey,
+  YearKey,
 } from './types/finance';
 import { Sidebar } from './components/Sidebar';
 import { TopBar } from './components/TopBar';
@@ -81,7 +91,9 @@ export function App() {
 
   const [activePage, setActivePage] = useState<NavPage>('overview');
   const [period, setPeriod] = useState<PeriodGranularity>('monthly');
+  const [selectedWeek, setSelectedWeek] = useState<WeekKey>('2026-W48');
   const [selectedMonth, setSelectedMonth] = useState<MonthKey>('2026-11');
+  const [selectedYear, setSelectedYear] = useState<YearKey>('2026');
 
   const [overviewWidgets, setOverviewWidgets] = useState<OverviewWidgetConfig[]>(
     DEFAULT_OVERVIEW_WIDGETS
@@ -130,6 +142,16 @@ export function App() {
   const canChangeCurrency =
     space === 'personal' ||
     activeHousehold?.members.find((m) => m.id === currentUser.id)?.role === 'owner';
+
+  const activePeriodLabel = useMemo(() => {
+    if (period === 'weekly') {
+      return WEEK_OPTIONS.find((w) => w.key === selectedWeek)?.label ?? 'Nov 23 – Nov 29, 2026';
+    }
+    if (period === 'yearly') {
+      return YEAR_OPTIONS.find((y) => y.key === selectedYear)?.label ?? '2026';
+    }
+    return MONTH_OPTIONS.find((m) => m.key === selectedMonth)?.label ?? 'November 2026';
+  }, [period, selectedWeek, selectedMonth, selectedYear]);
 
   const handleToggleWidget = (id: OverviewWidgetId) => {
     setOverviewWidgets((prev) =>
@@ -243,19 +265,8 @@ export function App() {
     return null;
   };
 
-  const visibleTransactions = useMemo(
-    () =>
-      getVisibleTransactions({
-        transactions,
-        space,
-        householdId: activeHousehold?.id,
-        monthKey: selectedMonth,
-        currentUserId: currentUser.id,
-      }),
-    [transactions, space, activeHousehold?.id, selectedMonth, currentUser.id]
-  );
-
-  const metrics = useMemo(
+  // Monthly metrics (always used for Budgets page & monthly Overview/Reports)
+  const monthlyMetrics = useMemo(
     () =>
       computeScopeMetrics({
         transactions,
@@ -269,15 +280,101 @@ export function App() {
     [transactions, budgetPlans, goals, space, activeHousehold?.id, selectedMonth, currentUser.id]
   );
 
+  // Transactions filtered by the active period (Weekly / Monthly / Yearly)
+  const periodTransactions = useMemo(
+    () =>
+      getTransactionsForPeriod({
+        transactions,
+        space,
+        householdId: activeHousehold?.id,
+        period,
+        weekKey: selectedWeek,
+        monthKey: selectedMonth,
+        yearKey: selectedYear,
+        currentUserId: currentUser.id,
+      }),
+    [
+      transactions,
+      space,
+      activeHousehold?.id,
+      period,
+      selectedWeek,
+      selectedMonth,
+      selectedYear,
+      currentUser.id,
+    ]
+  );
+
+  // Unified period totals + pie slices so Overview & Reports always agree
+  const yearlyBaseline = useMemo(
+    () =>
+      buildYearlyCategoryPieSlices({
+        space,
+        year: selectedYear,
+        currencyMultiplier: activeCurrency === 'INR' && space === 'personal' ? 62 : 1,
+        maxPrimary: activePage === 'overview' ? 3 : 4,
+      }),
+    [space, selectedYear, activeCurrency, activePage]
+  );
+
+  const periodSummary = useMemo(() => {
+    if (period === 'yearly') {
+      return {
+        income: yearlyBaseline.totalIncome,
+        incomeContributors: space === 'household' ? activeHousehold?.members.length ?? 2 : 1,
+        spent: yearlyBaseline.totalExpenses,
+        pieSlices: yearlyBaseline.slices,
+        pieTotal: yearlyBaseline.totalExpenses,
+      };
+    }
+
+    if (period === 'weekly') {
+      const incTx = periodTransactions.filter((t) => t.kind === 'income');
+      const expTx = periodTransactions.filter((t) => t.kind === 'expense');
+      const income = incTx.reduce((s, t) => s + t.amount, 0);
+      const spent = expTx.reduce((s, t) => s + t.amount, 0);
+      const pie = buildTransactionPieSlices(periodTransactions, 'expense', income, {
+        maxPrimary: activePage === 'overview' ? 3 : 4,
+      });
+      return {
+        income,
+        incomeContributors: new Set(incTx.map((t) => t.payerId)).size,
+        spent,
+        pieSlices: pie.slices,
+        pieTotal: pie.totalExpenses,
+      };
+    }
+
+    // Monthly
+    const pie = buildCategoryPieSlices(monthlyMetrics.categoryBudgets, space, monthlyMetrics.income, {
+      maxPrimary: activePage === 'overview' ? 3 : 4,
+    });
+    return {
+      income: monthlyMetrics.income,
+      incomeContributors: monthlyMetrics.incomeContributorCount,
+      spent: monthlyMetrics.spent,
+      pieSlices: pie.slices,
+      pieTotal: pie.totalExpenses,
+    };
+  }, [
+    period,
+    yearlyBaseline,
+    space,
+    activeHousehold?.members.length,
+    periodTransactions,
+    activePage,
+    monthlyMetrics,
+  ]);
+
   const cashFlowSeries = useMemo(
     () =>
       buildReactiveCashFlow({
         baseSeries: BASE_CASH_FLOW[space],
         period,
-        currentMonthIncome: metrics.income,
-        currentMonthExpenses: metrics.spent,
+        currentMonthIncome: monthlyMetrics.income,
+        currentMonthExpenses: monthlyMetrics.spent,
       }),
-    [space, period, metrics.income, metrics.spent]
+    [space, period, monthlyMetrics.income, monthlyMetrics.spent]
   );
 
   const scopedGoals = useMemo(
@@ -322,6 +419,9 @@ export function App() {
     const newTx: Transaction = { ...draft, id: `tx-${Date.now()}` };
     setTransactions((prev) => [newTx, ...prev]);
     setSelectedMonth(newTx.monthKey);
+    if (newTx.occurredOn >= '2026-11-30') {
+      setSelectedWeek('2026-W49');
+    }
     void persistTransactionToSupabase(newTx, activeCurrency);
   };
 
@@ -338,7 +438,6 @@ export function App() {
     setRecentlyDeletedTx(null);
   };
 
-  // Explain before changing Personal -> Shared; allow Shared -> Personal directly
   const handleRequestToggleVisibility = (tx: Transaction) => {
     if (tx.payerId !== currentUser.id) return;
     if (tx.visibility === 'personal') {
@@ -581,6 +680,22 @@ export function App() {
     [expenseGroups, activeHousehold]
   );
 
+  // Month-scoped transactions when user opens Transactions page
+  const monthlyTransactions = useMemo(
+    () =>
+      getTransactionsForPeriod({
+        transactions,
+        space,
+        householdId: activeHousehold?.id,
+        period: 'monthly',
+        weekKey: selectedWeek,
+        monthKey: selectedMonth,
+        yearKey: selectedYear,
+        currentUserId: currentUser.id,
+      }),
+    [transactions, space, activeHousehold?.id, selectedWeek, selectedMonth, selectedYear, currentUser.id]
+  );
+
   return (
     <div className={styles.shell}>
       <Sidebar
@@ -608,8 +723,14 @@ export function App() {
           space={space}
           householdName={activeHousehold?.name}
           activePage={activePage}
+          period={period}
+          onChangePeriod={setPeriod}
+          selectedWeek={selectedWeek}
+          onChangeWeek={setSelectedWeek}
           selectedMonth={selectedMonth}
           onChangeMonth={setSelectedMonth}
+          selectedYear={selectedYear}
+          onChangeYear={setSelectedYear}
           currency={activeCurrency}
           onChangeCurrency={handleChangeCurrency}
           canChangeCurrency={canChangeCurrency}
@@ -632,14 +753,20 @@ export function App() {
             <OverviewPage
               space={space}
               activeHousehold={activeHousehold}
-              selectedMonth={selectedMonth}
+              period={period}
+              activePeriodLabel={activePeriodLabel}
               currency={activeCurrency}
               country={activeCountry}
               language={currentUser.language}
               currentUserName={currentUser.firstName}
               currentUserId={currentUser.id}
-              metrics={metrics}
-              visibleTransactions={visibleTransactions}
+              periodIncome={periodSummary.income}
+              periodIncomeContributors={periodSummary.incomeContributors}
+              periodSpent={periodSummary.spent}
+              periodPieSlices={periodSummary.pieSlices}
+              periodPieTotal={periodSummary.pieTotal}
+              metrics={monthlyMetrics}
+              periodTransactions={periodTransactions}
               savingsGoals={scopedGoals}
               expenseGroups={householdGroups}
               widgets={overviewWidgets}
@@ -661,7 +788,7 @@ export function App() {
             <TransactionsPage
               space={space}
               householdName={activeHousehold?.name}
-              transactions={visibleTransactions}
+              transactions={monthlyTransactions}
               currency={activeCurrency}
               country={activeCountry}
               language={currentUser.language}
@@ -674,6 +801,7 @@ export function App() {
                 setTxModalOpen(true);
               }}
               onDeleteTransaction={handleDeleteTransaction}
+              onBackToOverview={() => setActivePage('overview')}
             />
           )}
 
@@ -683,7 +811,7 @@ export function App() {
               householdName={activeHousehold?.name}
               currency={activeCurrency}
               language={currentUser.language}
-              metrics={metrics}
+              metrics={monthlyMetrics}
               onSetBudgetLimit={handleSetBudgetLimit}
               onAddBudgetCategory={handleAddBudgetCategory}
             />
@@ -722,14 +850,15 @@ export function App() {
               space={space}
               householdName={activeHousehold?.name}
               period={period}
-              onChangePeriod={setPeriod}
-              selectedMonth={selectedMonth}
-              onChangeMonth={setSelectedMonth}
+              activePeriodLabel={activePeriodLabel}
               currency={activeCurrency}
               language={currentUser.language}
-              metrics={metrics}
+              periodIncome={periodSummary.income}
+              periodExpenses={periodSummary.spent}
+              periodExpensePieSlices={periodSummary.pieSlices}
+              periodExpensePieTotal={periodSummary.pieTotal}
               cashFlow={cashFlowSeries}
-              visibleTransactions={visibleTransactions}
+              periodTransactions={periodTransactions}
             />
           )}
         </main>

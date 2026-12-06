@@ -8,27 +8,19 @@ import {
   XAxis,
   YAxis,
 } from 'recharts';
-import { ChevronLeft, ChevronRight } from 'lucide-react';
-import { MONTH_OPTIONS } from '../data/sampleData';
-import {
-  buildCategoryPieSlices,
-  buildTransactionPieSlices,
-  buildYearlyCategoryPieSlices,
-  type YearOption,
-} from '../lib/categoryPie';
+import type { PieSlice } from '../lib/categoryPie';
 import { formatMoney } from '../lib/currency';
-import type { DerivedMetrics } from '../lib/financeSelectors';
 import { getTranslations } from '../lib/i18n';
 import type {
   CashFlowMeasure,
   CashFlowPoint,
   CurrencyCode,
   LanguageCode,
-  MonthKey,
   PeriodGranularity,
   SpaceKind,
   Transaction,
 } from '../types/finance';
+import { buildTransactionPieSlices } from '../lib/categoryPie';
 import { CashFlowChart } from './CashFlowChart';
 import { CategorySpendingPie } from './CategorySpendingPie';
 import shared from './SharedStyles.module.css';
@@ -37,14 +29,15 @@ interface ReportsPageProps {
   space: SpaceKind;
   householdName?: string;
   period: PeriodGranularity;
-  onChangePeriod: (period: PeriodGranularity) => void;
-  selectedMonth: MonthKey;
-  onChangeMonth: (month: MonthKey) => void;
+  activePeriodLabel: string;
   currency: CurrencyCode;
   language: LanguageCode;
-  metrics: DerivedMetrics;
+  periodIncome: number;
+  periodExpenses: number;
+  periodExpensePieSlices: PieSlice[];
+  periodExpensePieTotal: number;
   cashFlow: CashFlowPoint[];
-  visibleTransactions: Transaction[];
+  periodTransactions: Transaction[];
 }
 
 type ReportTab = 'trends' | 'breakdown' | 'comparison';
@@ -89,117 +82,44 @@ export function ReportsPage({
   space,
   householdName,
   period,
-  onChangePeriod,
-  selectedMonth,
-  onChangeMonth,
+  activePeriodLabel,
   currency,
   language,
-  metrics,
+  periodIncome,
+  periodExpenses,
+  periodExpensePieSlices,
+  periodExpensePieTotal,
   cashFlow,
-  visibleTransactions,
+  periodTransactions,
 }: ReportsPageProps) {
   const [reportTab, setReportTab] = useState<ReportTab>('trends');
   const [measure, setMeasure] = useState<CashFlowMeasure>('expenses');
-  const [selectedYear, setSelectedYear] = useState<YearOption>('2026');
 
   const t = getTranslations(language);
-  const currentMonthIdx = MONTH_OPTIONS.findIndex((m) => m.key === selectedMonth);
-  const activeMonthLabel = MONTH_OPTIONS[currentMonthIdx]?.label ?? 'November 2026';
-
-  const latestPoint = cashFlow[cashFlow.length - 1];
-  const weeklyIncome = latestPoint?.income ?? Math.round(metrics.income * 0.24);
-  const weeklyScale = 0.24;
-
-  const yearlyData = useMemo(
-    () =>
-      buildYearlyCategoryPieSlices({
-        space,
-        year: selectedYear,
-        currencyMultiplier: currency === 'INR' && space === 'personal' ? 62 : 1,
-        maxPrimary: 4,
-      }),
-    [space, selectedYear, currency]
-  );
-
-  const monthlyExpensePie = useMemo(
-    () =>
-      buildCategoryPieSlices(metrics.categoryBudgets, space, metrics.income, {
-        scale: 1,
-        maxPrimary: 4,
-      }),
-    [metrics.categoryBudgets, space, metrics.income]
-  );
-
-  const weeklyExpensePie = useMemo(
-    () =>
-      buildCategoryPieSlices(metrics.categoryBudgets, space, weeklyIncome, {
-        scale: weeklyScale,
-        maxPrimary: 4,
-      }),
-    [metrics.categoryBudgets, space, weeklyIncome]
-  );
-
-  const monthlyIncomePie = useMemo(
-    () =>
-      buildTransactionPieSlices(visibleTransactions, 'income', metrics.income, {
-        scale: 1,
-        maxPrimary: 4,
-      }),
-    [visibleTransactions, metrics.income]
-  );
-
-  const weeklyIncomePie = useMemo(
-    () =>
-      buildTransactionPieSlices(visibleTransactions, 'income', weeklyIncome, {
-        scale: weeklyScale,
-        maxPrimary: 4,
-      }),
-    [visibleTransactions, weeklyIncome]
-  );
-
-  const headerIncome =
-    period === 'yearly'
-      ? yearlyData.totalIncome
-      : period === 'weekly'
-        ? weeklyIncome
-        : metrics.income;
-
-  const headerExpenses =
-    period === 'yearly'
-      ? yearlyData.totalExpenses
-      : period === 'weekly'
-        ? weeklyExpensePie.totalExpenses
-        : monthlyExpensePie.totalExpenses;
-
-  const activeSlices =
-    measure === 'income'
-      ? period === 'yearly'
-        ? [
-            {
-              name: space === 'personal' ? 'Your income' : 'Shared contributions',
-              value: yearlyData.totalIncome,
-              pctOfExpenses: 100,
-              pctOfIncome: 100,
-              color: '#1F5744',
-            },
-          ]
-        : period === 'weekly'
-          ? weeklyIncomePie.slices
-          : monthlyIncomePie.slices
-      : period === 'yearly'
-        ? yearlyData.slices
-        : period === 'weekly'
-          ? weeklyExpensePie.slices
-          : monthlyExpensePie.slices;
-
-  const activePieTotal = measure === 'income' ? headerIncome : headerExpenses;
   const periodNoun = period === 'weekly' ? t.weekly : period === 'monthly' ? t.monthly : t.yearly;
-  const activePeriodBadge =
-    period === 'yearly'
-      ? selectedYear
-      : period === 'monthly'
-        ? activeMonthLabel
-        : 'Week of Nov 23, 2026';
+
+  const incomePie = useMemo(() => {
+    if (period === 'yearly') {
+      return {
+        slices: [
+          {
+            name: space === 'personal' ? 'Your recorded income' : 'Shared contributions',
+            value: periodIncome,
+            pctOfExpenses: 100,
+            pctOfIncome: 100,
+            color: '#1F5744',
+          },
+        ],
+        totalExpenses: periodIncome,
+      };
+    }
+    return buildTransactionPieSlices(periodTransactions, 'income', periodIncome, {
+      maxPrimary: 4,
+    });
+  }, [period, space, periodIncome, periodTransactions]);
+
+  const activeSlices = measure === 'income' ? incomePie.slices : periodExpensePieSlices;
+  const activePieTotal = measure === 'income' ? incomePie.totalExpenses : periodExpensePieTotal;
 
   const comparisonData = useMemo(
     () =>
@@ -207,7 +127,7 @@ export function ReportsPage({
         label: pt.label,
         Income: pt.income,
         Expenses: pt.expenses,
-        Saved: Math.max(0, pt.income - pt.expenses),
+        MoneyLeft: Math.max(0, pt.income - pt.expenses),
       })),
     [cashFlow]
   );
@@ -229,79 +149,47 @@ export function ReportsPage({
           </h1>
           <p style={{ fontSize: 13.5, color: '#56655E', marginTop: 4 }}>
             {space === 'personal'
-              ? `Personal trends, category breakdowns, and period comparisons (${currency}).`
-              : `${householdName ?? 'Household'} trends, category breakdowns, and period comparisons (${currency}).`}
+              ? `Personal trends, category breakdowns, and comparisons · ${activePeriodLabel}`
+              : `${householdName ?? 'Household'} trends, category breakdowns, and comparisons · ${activePeriodLabel}`}
           </p>
         </div>
 
-        <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
-          <div
-            style={{
-              display: 'inline-flex',
-              background: '#EFEDE6',
-              border: '1px solid #E7E5DE',
-              borderRadius: 10,
-              padding: 3,
-            }}
-            role="tablist"
-            aria-label="Report sections"
-          >
-            {(
-              [
-                { id: 'trends', label: 'Trends' },
-                { id: 'breakdown', label: 'Category breakdown' },
-                { id: 'comparison', label: 'Period comparison' },
-              ] as { id: ReportTab; label: string }[]
-            ).map((tab) => (
-              <button
-                key={tab.id}
-                type="button"
-                role="tab"
-                aria-selected={reportTab === tab.id}
-                onClick={() => setReportTab(tab.id)}
-                style={{
-                  padding: '6px 12px',
-                  borderRadius: 7.5,
-                  fontSize: 12.5,
-                  fontWeight: reportTab === tab.id ? 600 : 500,
-                  background: reportTab === tab.id ? '#FFFFFF' : 'transparent',
-                  color: reportTab === tab.id ? '#1A2922' : '#56655E',
-                }}
-              >
-                {tab.label}
-              </button>
-            ))}
-          </div>
-
-          <div
-            style={{
-              display: 'inline-flex',
-              background: '#EFEDE6',
-              border: '1px solid #E7E5DE',
-              borderRadius: 10,
-              padding: 3,
-            }}
-            role="group"
-            aria-label="Period"
-          >
-            {(['weekly', 'monthly', 'yearly'] as PeriodGranularity[]).map((p) => (
-              <button
-                key={p}
-                type="button"
-                onClick={() => onChangePeriod(p)}
-                style={{
-                  padding: '6px 11px',
-                  borderRadius: 7.5,
-                  fontSize: 12.5,
-                  fontWeight: period === p ? 600 : 500,
-                  background: period === p ? '#FFFFFF' : 'transparent',
-                  color: period === p ? '#1A2922' : '#56655E',
-                }}
-              >
-                {p === 'weekly' ? t.weekly : p === 'monthly' ? t.monthly : t.yearly}
-              </button>
-            ))}
-          </div>
+        <div
+          style={{
+            display: 'inline-flex',
+            background: '#EFEDE6',
+            border: '1px solid #E7E5DE',
+            borderRadius: 10,
+            padding: 3,
+          }}
+          role="tablist"
+          aria-label="Report sections"
+        >
+          {(
+            [
+              { id: 'trends', label: 'Trends' },
+              { id: 'breakdown', label: 'Category breakdown' },
+              { id: 'comparison', label: 'Period comparison' },
+            ] as { id: ReportTab; label: string }[]
+          ).map((tab) => (
+            <button
+              key={tab.id}
+              type="button"
+              role="tab"
+              aria-selected={reportTab === tab.id}
+              onClick={() => setReportTab(tab.id)}
+              style={{
+                padding: '6px 12px',
+                borderRadius: 7.5,
+                fontSize: 12.5,
+                fontWeight: reportTab === tab.id ? 600 : 500,
+                background: reportTab === tab.id ? '#FFFFFF' : 'transparent',
+                color: reportTab === tab.id ? '#1A2922' : '#56655E',
+              }}
+            >
+              {tab.label}
+            </button>
+          ))}
         </div>
       </div>
 
@@ -335,7 +223,7 @@ export function ReportsPage({
               }}
             >
               <span className="tabular-nums">
-                {t.income} ({activePeriodBadge}): {formatMoney(headerIncome, currency)}
+                {t.income} ({activePeriodLabel}): {formatMoney(periodIncome, currency)}
               </span>
             </button>
 
@@ -356,7 +244,7 @@ export function ReportsPage({
               }}
             >
               <span className="tabular-nums">
-                {t.expenses} ({activePeriodBadge}): {formatMoney(headerExpenses, currency)}
+                {t.expenses} ({activePeriodLabel}): {formatMoney(periodExpenses, currency)}
               </span>
             </button>
           </div>
@@ -371,10 +259,10 @@ export function ReportsPage({
                 </h2>
                 <p className={shared.cardSubtitle}>
                   {period === 'weekly'
-                    ? 'Last 6 weeks (Oct – Nov 2026)'
+                    ? 'Recent weeks (Oct – Nov 2026)'
                     : period === 'monthly'
-                      ? 'Last 6 months (Jun – Nov 2026)'
-                      : 'Last 5 years (2022 – 2026)'}{' '}
+                      ? 'Recent months (Jun – Nov 2026)'
+                      : 'Recent years (2022 – 2026)'}{' '}
                   · Hover any point to inspect that period’s total
                 </p>
               </div>
@@ -384,130 +272,22 @@ export function ReportsPage({
 
           {reportTab === 'breakdown' && (
             <div>
-              <div
-                style={{
-                  display: 'flex',
-                  alignItems: 'center',
-                  justifyContent: 'space-between',
-                  gap: 12,
-                  flexWrap: 'wrap',
-                  marginBottom: 16,
-                }}
-              >
-                <div>
-                  <h2 className={shared.cardTitle}>
-                    {period === 'yearly'
-                      ? `${selectedYear} ${measure === 'income' ? 'income' : 'spending'}`
-                      : period === 'monthly'
-                        ? `${activeMonthLabel} ${measure === 'income' ? 'income' : 'spending'}`
-                        : `Weekly ${measure === 'income' ? 'income' : 'spending'}`}
-                  </h2>
-                  <p className={shared.cardSubtitle}>
-                    {period === 'yearly'
-                      ? `Each category’s share of ${selectedYear} total (smaller categories grouped under Other)`
-                      : period === 'monthly'
-                        ? `Each category’s share of ${activeMonthLabel} total (smaller categories grouped under Other)`
-                        : 'Weekly category estimate (smaller categories grouped under Other)'}
-                  </p>
-                </div>
-
-                {period === 'monthly' && (
-                  <div
-                    style={{
-                      display: 'inline-flex',
-                      alignItems: 'center',
-                      gap: 4,
-                      background: '#FAFAF7',
-                      border: '1px solid #E7E5DE',
-                      borderRadius: 8,
-                      padding: '3px 6px',
-                    }}
-                  >
-                    <button
-                      type="button"
-                      disabled={currentMonthIdx >= MONTH_OPTIONS.length - 1}
-                      onClick={() => onChangeMonth(MONTH_OPTIONS[currentMonthIdx + 1].key)}
-                      aria-label="Previous month"
-                      style={{
-                        width: 22,
-                        height: 22,
-                        display: 'grid',
-                        placeItems: 'center',
-                        color:
-                          currentMonthIdx >= MONTH_OPTIONS.length - 1 ? '#C7C4BA' : '#56655E',
-                      }}
-                    >
-                      <ChevronLeft size={14} />
-                    </button>
-                    <span style={{ fontSize: 12.5, fontWeight: 600, padding: '0 4px' }}>
-                      {activeMonthLabel}
-                    </span>
-                    <button
-                      type="button"
-                      disabled={currentMonthIdx <= 0}
-                      onClick={() => onChangeMonth(MONTH_OPTIONS[currentMonthIdx - 1].key)}
-                      aria-label="Next month"
-                      style={{
-                        width: 22,
-                        height: 22,
-                        display: 'grid',
-                        placeItems: 'center',
-                        color: currentMonthIdx <= 0 ? '#C7C4BA' : '#56655E',
-                      }}
-                    >
-                      <ChevronRight size={14} />
-                    </button>
-                  </div>
-                )}
-
-                {period === 'yearly' && (
-                  <div
-                    style={{
-                      display: 'inline-flex',
-                      alignItems: 'center',
-                      gap: 4,
-                      background: '#FAFAF7',
-                      border: '1px solid #E7E5DE',
-                      borderRadius: 8,
-                      padding: '3px',
-                    }}
-                    role="group"
-                    aria-label="Select year"
-                  >
-                    {(['2026', '2025'] as YearOption[]).map((yr) => (
-                      <button
-                        key={yr}
-                        type="button"
-                        onClick={() => setSelectedYear(yr)}
-                        style={{
-                          padding: '4px 10px',
-                          borderRadius: 6,
-                          fontSize: 12.5,
-                          fontWeight: selectedYear === yr ? 600 : 500,
-                          background: selectedYear === yr ? '#FFFFFF' : 'transparent',
-                          color: selectedYear === yr ? '#1A2922' : '#56655E',
-                          boxShadow:
-                            selectedYear === yr ? '0 1px 2px rgba(26,41,34,0.06)' : 'none',
-                        }}
-                      >
-                        {yr}
-                      </button>
-                    ))}
-                  </div>
-                )}
+              <div style={{ marginBottom: 16 }}>
+                <h2 className={shared.cardTitle}>
+                  {activePeriodLabel} {measure === 'income' ? 'income' : 'spending'}
+                </h2>
+                <p className={shared.cardSubtitle}>
+                  Each category’s share of {activePeriodLabel}{' '}
+                  {measure === 'income' ? 'income' : 'spending'} (smaller categories grouped under
+                  Other)
+                </p>
               </div>
 
               <CategorySpendingPie
                 slices={activeSlices}
                 totalExpenses={activePieTotal}
                 currency={currency}
-                centerLabel={
-                  period === 'yearly'
-                    ? `${selectedYear} total`
-                    : measure === 'income'
-                      ? t.income
-                      : t.expenses
-                }
+                centerLabel={activePeriodLabel}
                 measureLabel={measure === 'income' ? 'income' : 'expenses'}
               />
             </div>
@@ -518,7 +298,7 @@ export function ReportsPage({
               <div>
                 <h2 className={shared.cardTitle}>{periodNoun} period comparison</h2>
                 <p className={shared.cardSubtitle}>
-                  Side-by-side comparison of income vs. expenses across recent{' '}
+                  Income, expenses, and money left across recent{' '}
                   {period === 'weekly' ? 'weeks' : period === 'monthly' ? 'months' : 'years'}
                 </p>
               </div>
@@ -556,7 +336,7 @@ export function ReportsPage({
                       <th style={{ padding: '8px 6px' }}>Period</th>
                       <th style={{ padding: '8px 6px', textAlign: 'right' }}>Income</th>
                       <th style={{ padding: '8px 6px', textAlign: 'right' }}>Expenses</th>
-                      <th style={{ padding: '8px 6px', textAlign: 'right' }}>Net saved</th>
+                      <th style={{ padding: '8px 6px', textAlign: 'right' }}>Money left</th>
                     </tr>
                   </thead>
                   <tbody>
@@ -589,7 +369,7 @@ export function ReportsPage({
                           className="tabular-nums"
                           style={{ padding: '10px 6px', textAlign: 'right', fontWeight: 700 }}
                         >
-                          {formatMoney(row.Saved, currency)}
+                          {formatMoney(row.MoneyLeft, currency)}
                         </td>
                       </tr>
                     ))}

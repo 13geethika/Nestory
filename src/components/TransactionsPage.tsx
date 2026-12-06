@@ -1,6 +1,6 @@
 import { useMemo, useState } from 'react';
-import { Eye, EyeOff, Lock, Pencil, RotateCcw, Search, Trash2, Users } from 'lucide-react';
-import { formatLocalizedDate, formatMoney } from '../lib/currency';
+import { ArrowLeft, Eye, EyeOff, Lock, Pencil, Repeat, RotateCcw, Search, Trash2, Users } from 'lucide-react';
+import { formatMoney } from '../lib/currency';
 import { getTranslations } from '../lib/i18n';
 import type {
   CountryCode,
@@ -26,6 +26,19 @@ interface TransactionsPageProps {
   onRequestToggleVisibility: (tx: Transaction) => void;
   onEditTransaction: (tx: Transaction) => void;
   onDeleteTransaction: (txId: string) => void;
+  onBackToOverview: () => void;
+}
+
+function formatDateGroupHeader(isoDate: string, language: LanguageCode, country: CountryCode): string {
+  const parsed = new Date(`${isoDate}T00:00:00`);
+  if (Number.isNaN(parsed.getTime())) return isoDate;
+  const locale = language === 'fr' ? 'fr-CA' : country === 'IN' ? 'en-IN' : 'en-CA';
+  return new Intl.DateTimeFormat(locale, {
+    weekday: 'short',
+    month: 'short',
+    day: 'numeric',
+    year: 'numeric',
+  }).format(parsed);
 }
 
 export function TransactionsPage({
@@ -41,6 +54,7 @@ export function TransactionsPage({
   onRequestToggleVisibility,
   onEditTransaction,
   onDeleteTransaction,
+  onBackToOverview,
 }: TransactionsPageProps) {
   const [search, setSearch] = useState('');
   const [kindFilter, setKindFilter] = useState<'all' | TransactionKind>('all');
@@ -68,6 +82,7 @@ export function TransactionsPage({
           tx.title.toLowerCase().includes(q) ||
           tx.category.toLowerCase().includes(q) ||
           tx.payerName.toLowerCase().includes(q) ||
+          (tx.note?.toLowerCase().includes(q) ?? false) ||
           (tx.paymentMethod?.toLowerCase().includes(q) ?? false)
         );
       }
@@ -75,9 +90,28 @@ export function TransactionsPage({
     });
   }, [transactions, kindFilter, space, visibilityFilter, categoryFilter, search]);
 
+  const groupedByDate = useMemo(() => {
+    const map = new Map<string, Transaction[]>();
+    for (const tx of filtered) {
+      const list = map.get(tx.occurredOn) ?? [];
+      list.push(tx);
+      map.set(tx.occurredOn, list);
+    }
+    return Array.from(map.entries()).sort((a, b) => b[0].localeCompare(a[0]));
+  }, [filtered]);
+
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 18 }}>
       <div>
+        <button
+          type="button"
+          onClick={onBackToOverview}
+          className={shared.linkAction}
+          style={{ paddingLeft: 0, marginBottom: 4 }}
+        >
+          <ArrowLeft size={14} />
+          <span>Back to Overview</span>
+        </button>
         <h1 style={{ fontSize: 24, fontWeight: 700, letterSpacing: '-0.025em' }}>
           {t.navTransactions}
         </h1>
@@ -126,7 +160,7 @@ export function TransactionsPage({
             justifyContent: 'space-between',
             gap: 10,
             flexWrap: 'wrap',
-            marginBottom: 14,
+            marginBottom: 16,
           }}
         >
           <div style={{ position: 'relative', flex: '1 1 220px', maxWidth: 300 }}>
@@ -139,7 +173,7 @@ export function TransactionsPage({
               type="text"
               value={search}
               onChange={(e) => setSearch(e.target.value)}
-              placeholder="Search title, category, or payment method..."
+              placeholder="Search title, category, note, or method..."
               style={{
                 width: '100%',
                 padding: '7.5px 10px 7.5px 32px',
@@ -210,56 +244,45 @@ export function TransactionsPage({
           </div>
         </div>
 
-        <div style={{ overflowX: 'auto' }}>
-          <table style={{ width: '100%', borderCollapse: 'collapse', textAlign: 'left' }}>
-            <thead>
-              <tr
-                style={{
-                  borderBottom: '1px solid #E7E5DE',
-                  fontSize: 11.5,
-                  textTransform: 'uppercase',
-                  letterSpacing: '0.06em',
-                  color: '#7D8B84',
-                }}
-              >
-                <th style={{ padding: '10px 8px', fontWeight: 600 }}>Date</th>
-                <th style={{ padding: '10px 8px', fontWeight: 600 }}>Title</th>
-                <th style={{ padding: '10px 8px', fontWeight: 600 }}>Category</th>
-                <th style={{ padding: '10px 8px', fontWeight: 600 }}>Payment method</th>
-                <th style={{ padding: '10px 8px', fontWeight: 600 }}>Visibility</th>
-                <th style={{ padding: '10px 8px', fontWeight: 600, textAlign: 'right' }}>Amount</th>
-                <th style={{ padding: '10px 8px', fontWeight: 600, textAlign: 'right' }}>Edit</th>
-                <th style={{ padding: '10px 8px', fontWeight: 600, textAlign: 'right' }}>Remove</th>
-              </tr>
-            </thead>
-            <tbody>
-              {filtered.length === 0 ? (
-                <tr>
-                  <td
-                    colSpan={8}
-                    style={{ padding: '28px 8px', textAlign: 'center', color: '#7D8B84' }}
-                  >
-                    No matching transactions for the selected filters.
-                  </td>
-                </tr>
-              ) : (
-                filtered.map((tx) => {
+        {/* Date-grouped transaction list */}
+        {groupedByDate.length === 0 ? (
+          <div style={{ padding: '28px 8px', textAlign: 'center', color: '#7D8B84' }}>
+            No matching transactions for the selected filters.
+          </div>
+        ) : (
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 18 }}>
+            {groupedByDate.map(([dateIso, dayItems]) => (
+              <div key={dateIso}>
+                <div
+                  style={{
+                    fontSize: 12,
+                    fontWeight: 700,
+                    color: '#56655E',
+                    padding: '4px 0 8px',
+                    borderBottom: '1px solid #E7E5DE',
+                  }}
+                >
+                  {formatDateGroupHeader(dateIso, language, country)}
+                </div>
+
+                {dayItems.map((tx) => {
                   const isOwn = tx.payerId === currentUserId;
                   const isIncome = tx.kind === 'income';
                   const confirming = confirmDeleteId === tx.id;
                   return (
-                    <tr key={tx.id} style={{ borderBottom: '1px solid #EFEDE7' }}>
-                      <td
-                        style={{
-                          padding: '12px 8px',
-                          fontSize: 13,
-                          color: '#56655E',
-                          whiteSpace: 'nowrap',
-                        }}
-                      >
-                        {formatLocalizedDate(tx.occurredOn, language, country)}
-                      </td>
-                      <td style={{ padding: '12px 8px' }}>
+                    <div
+                      key={tx.id}
+                      style={{
+                        display: 'grid',
+                        gridTemplateColumns:
+                          'minmax(0, 1.4fr) minmax(95px, 0.7fr) minmax(110px, 0.7fr) auto auto auto auto',
+                        alignItems: 'center',
+                        gap: 12,
+                        padding: '11px 4px',
+                        borderBottom: '1px solid #EFEDE7',
+                      }}
+                    >
+                      <div style={{ minWidth: 0 }}>
                         <div style={{ fontSize: 13.5, fontWeight: 600, color: '#1A2922' }}>
                           {tx.title}
                         </div>
@@ -267,15 +290,31 @@ export function TransactionsPage({
                           {space === 'household' ? `Paid by ${tx.payerName}` : ''}
                           {space === 'household' && tx.note ? ' · ' : ''}
                           {tx.note ?? ''}
+                          {tx.recurring && tx.recurring !== 'none' && (
+                            <span
+                              style={{
+                                display: 'inline-flex',
+                                alignItems: 'center',
+                                gap: 3,
+                                marginLeft: space === 'household' || tx.note ? 6 : 0,
+                                color: '#1F5744',
+                                fontWeight: 600,
+                              }}
+                            >
+                              <Repeat size={11} />
+                              <span>{tx.recurring}</span>
+                            </span>
+                          )}
                         </div>
-                      </td>
-                      <td style={{ padding: '12px 8px', fontSize: 13, color: '#56655E' }}>
-                        {tx.category}
-                      </td>
-                      <td style={{ padding: '12px 8px', fontSize: 12.5, color: '#7D8B84' }}>
+                      </div>
+
+                      <div style={{ fontSize: 12.5, color: '#56655E' }}>{tx.category}</div>
+
+                      <div style={{ fontSize: 12.5, color: '#7D8B84' }}>
                         {tx.paymentMethod ?? '—'}
-                      </td>
-                      <td style={{ padding: '12px 8px' }}>
+                      </div>
+
+                      <div>
                         <button
                           type="button"
                           disabled={!isOwn}
@@ -302,24 +341,26 @@ export function TransactionsPage({
                             </span>
                           )}
                         </button>
-                      </td>
-                      <td
+                      </div>
+
+                      <div
                         className="tabular-nums"
                         style={{
-                          padding: '12px 8px',
                           textAlign: 'right',
                           fontSize: 13.5,
                           fontWeight: 600,
                           color: isIncome ? '#1F5744' : '#1A2922',
                           whiteSpace: 'nowrap',
+                          minWidth: 76,
                         }}
                       >
                         {formatMoney(tx.amount, currency, {
                           signed: true,
                           positive: isIncome,
                         })}
-                      </td>
-                      <td style={{ padding: '12px 8px', textAlign: 'right', whiteSpace: 'nowrap' }}>
+                      </div>
+
+                      <div>
                         {isOwn ? (
                           <button
                             type="button"
@@ -342,8 +383,9 @@ export function TransactionsPage({
                         ) : (
                           <span style={{ fontSize: 11.5, color: '#7D8B84' }}>View only</span>
                         )}
-                      </td>
-                      <td style={{ padding: '12px 8px', textAlign: 'right', whiteSpace: 'nowrap' }}>
+                      </div>
+
+                      <div>
                         {isOwn ? (
                           confirming ? (
                             <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
@@ -393,14 +435,14 @@ export function TransactionsPage({
                         ) : (
                           <span style={{ fontSize: 11.5, color: '#7D8B84' }}>—</span>
                         )}
-                      </td>
-                    </tr>
+                      </div>
+                    </div>
                   );
-                })
-              )}
-            </tbody>
-          </table>
-        </div>
+                })}
+              </div>
+            ))}
+          </div>
+        )}
       </section>
     </div>
   );

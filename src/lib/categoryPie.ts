@@ -1,4 +1,12 @@
-import type { BudgetCategory, SpaceKind, Transaction, TransactionKind } from '../types/finance';
+import type {
+  BudgetCategory,
+  CurrencyCode,
+  ExpenseGroup,
+  SpaceKind,
+  Transaction,
+  TransactionKind,
+  YearKey,
+} from '../types/finance';
 
 export interface PieSlice {
   name: string;
@@ -9,13 +17,13 @@ export interface PieSlice {
   groupedNames?: string[];
 }
 
-export type YearOption = '2026' | '2025';
+export type YearOption = YearKey;
 
 // Harmonious Nestwise palette: forest green, sage, warm ochre, muted terracotta, warm stone
 const CATEGORY_COLORS = ['#1F5744', '#4B826D', '#C7983E', '#B86B58'];
 const OTHER_COLOR = '#A9A497';
 
-function sliceFromSorted(
+export function sliceFromSorted(
   sorted: { category: string; amount: number }[],
   periodIncome: number,
   maxPrimary: number
@@ -69,10 +77,10 @@ export function buildCategoryPieSlices(
   return sliceFromSorted(scoped, periodIncome, maxPrimary);
 }
 
-// Realistic yearly category totals for 2026 & 2025 (scaled cleanly when currency is INR)
+// Realistic yearly category totals for 2026 & 2025
 const YEARLY_CATEGORY_BASELINE: Record<
   SpaceKind,
-  Record<YearOption, { income: number; categories: { category: string; amount: number }[] }>
+  Record<YearKey, { income: number; categories: { category: string; amount: number }[] }>
 > = {
   personal: {
     '2026': {
@@ -124,7 +132,7 @@ const YEARLY_CATEGORY_BASELINE: Record<
 
 export function buildYearlyCategoryPieSlices(params: {
   space: SpaceKind;
-  year: YearOption;
+  year: YearKey;
   currencyMultiplier?: number;
   maxPrimary?: number;
 }): { slices: PieSlice[]; totalExpenses: number; totalIncome: number } {
@@ -163,4 +171,26 @@ export function buildTransactionPieSlices(
     .sort((a, b) => b.amount - a.amount);
 
   return sliceFromSorted(sorted, periodIncome, maxPrimary);
+}
+
+export function buildSplitExpensePieSlices(
+  groups: ExpenseGroup[],
+  householdCurrency: CurrencyCode,
+  maxPrimary = 3
+): { slices: PieSlice[]; totalExpenses: number } {
+  const matchingGroups = groups.filter((g) => g.currency === householdCurrency);
+  const rows: { category: string; amount: number }[] = [];
+
+  for (const grp of matchingGroups) {
+    for (const exp of grp.expenses) {
+      rows.push({
+        category: `${exp.title}`,
+        amount: exp.totalAmount,
+      });
+    }
+  }
+
+  const sorted = rows.sort((a, b) => b.amount - a.amount);
+  const total = sorted.reduce((s, r) => s + r.amount, 0);
+  return sliceFromSorted(sorted, total || 1, maxPrimary);
 }

@@ -1,3 +1,4 @@
+import { WEEK_OPTIONS } from '../data/sampleData';
 import type {
   BudgetCategory,
   BudgetPlan,
@@ -11,6 +12,8 @@ import type {
   SplitAllocation,
   SplitMethod,
   Transaction,
+  WeekKey,
+  YearKey,
 } from '../types/finance';
 
 export interface DerivedMetrics {
@@ -32,6 +35,40 @@ function getToneForUsage(spent: number, limit: number): BudgetTone {
   if (ratio >= 1) return 'terracotta';
   if (ratio >= 0.8) return 'ochre';
   return 'forest';
+}
+
+export function getTransactionsForPeriod(params: {
+  transactions: Transaction[];
+  space: SpaceKind;
+  householdId?: string;
+  period: PeriodGranularity;
+  weekKey: WeekKey;
+  monthKey: MonthKey;
+  yearKey: YearKey;
+  currentUserId: string;
+}): Transaction[] {
+  const { transactions, space, householdId, period, weekKey, monthKey, yearKey, currentUserId } =
+    params;
+
+  const weekRange = WEEK_OPTIONS.find((w) => w.key === weekKey) ?? WEEK_OPTIONS[1];
+
+  return transactions
+    .filter((tx) => {
+      if (space === 'personal') {
+        return tx.payerId === currentUserId;
+      }
+      return tx.visibility === 'shared' && tx.householdId === householdId;
+    })
+    .filter((tx) => {
+      if (period === 'weekly') {
+        return tx.occurredOn >= weekRange.startIso && tx.occurredOn <= weekRange.endIso;
+      }
+      if (period === 'yearly') {
+        return tx.occurredOn.startsWith(yearKey);
+      }
+      return tx.monthKey === monthKey;
+    })
+    .sort((a, b) => b.occurredOn.localeCompare(a.occurredOn));
 }
 
 export function getVisibleTransactions(params: {

@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { Bell, ChevronLeft, ChevronRight, Lock, Menu, Plus, Users } from 'lucide-react';
-import { MONTH_OPTIONS } from '../data/sampleData';
+import { MONTH_OPTIONS, WEEK_OPTIONS, YEAR_OPTIONS } from '../data/sampleData';
 import { getTranslations } from '../lib/i18n';
 import type {
   CurrencyCode,
@@ -8,7 +8,10 @@ import type {
   MonthKey,
   NavPage,
   NotificationItem,
+  PeriodGranularity,
   SpaceKind,
+  WeekKey,
+  YearKey,
 } from '../types/finance';
 import styles from './TopBar.module.css';
 
@@ -16,8 +19,14 @@ interface TopBarProps {
   space: SpaceKind;
   householdName?: string;
   activePage: NavPage;
+  period: PeriodGranularity;
+  onChangePeriod: (period: PeriodGranularity) => void;
+  selectedWeek: WeekKey;
+  onChangeWeek: (week: WeekKey) => void;
   selectedMonth: MonthKey;
   onChangeMonth: (month: MonthKey) => void;
+  selectedYear: YearKey;
+  onChangeYear: (year: YearKey) => void;
   currency: CurrencyCode;
   onChangeCurrency: (currency: CurrencyCode) => void;
   canChangeCurrency: boolean;
@@ -32,8 +41,14 @@ export function TopBar({
   space,
   householdName,
   activePage,
+  period,
+  onChangePeriod,
+  selectedWeek,
+  onChangeWeek,
   selectedMonth,
   onChangeMonth,
+  selectedYear,
+  onChangeYear,
   currency,
   onChangeCurrency,
   canChangeCurrency,
@@ -56,22 +71,50 @@ export function TopBar({
     splits: t.navSplits,
   };
 
-  const currentMonthIdx = MONTH_OPTIONS.findIndex((m) => m.key === selectedMonth);
+  const showUnifiedPeriodControl = activePage === 'overview' || activePage === 'reports';
+  const showMonthOnlyControl = activePage === 'transactions' || activePage === 'budgets';
 
-  const handlePrevMonth = () => {
-    if (currentMonthIdx < MONTH_OPTIONS.length - 1) {
-      onChangeMonth(MONTH_OPTIONS[currentMonthIdx + 1].key);
+  const effectivePeriod: PeriodGranularity = showUnifiedPeriodControl ? period : 'monthly';
+
+  const activeList =
+    effectivePeriod === 'weekly'
+      ? WEEK_OPTIONS
+      : effectivePeriod === 'yearly'
+        ? YEAR_OPTIONS
+        : MONTH_OPTIONS;
+
+  const activeValue =
+    effectivePeriod === 'weekly'
+      ? selectedWeek
+      : effectivePeriod === 'yearly'
+        ? selectedYear
+        : selectedMonth;
+
+  const currentIdx = activeList.findIndex((item) => item.key === activeValue);
+
+  const handlePrev = () => {
+    if (currentIdx < activeList.length - 1) {
+      const nextKey = activeList[currentIdx + 1].key;
+      if (effectivePeriod === 'weekly') onChangeWeek(nextKey as WeekKey);
+      else if (effectivePeriod === 'yearly') onChangeYear(nextKey as YearKey);
+      else onChangeMonth(nextKey as MonthKey);
     }
   };
 
-  const handleNextMonth = () => {
-    if (currentMonthIdx > 0) {
-      onChangeMonth(MONTH_OPTIONS[currentMonthIdx - 1].key);
+  const handleNext = () => {
+    if (currentIdx > 0) {
+      const nextKey = activeList[currentIdx - 1].key;
+      if (effectivePeriod === 'weekly') onChangeWeek(nextKey as WeekKey);
+      else if (effectivePeriod === 'yearly') onChangeYear(nextKey as YearKey);
+      else onChangeMonth(nextKey as MonthKey);
     }
   };
 
-  const showMonthControl =
-    activePage === 'overview' || activePage === 'transactions' || activePage === 'budgets';
+  const handleSelectValue = (val: string) => {
+    if (effectivePeriod === 'weekly') onChangeWeek(val as WeekKey);
+    else if (effectivePeriod === 'yearly') onChangeYear(val as YearKey);
+    else onChangeMonth(val as MonthKey);
+  };
 
   return (
     <header className={styles.topbar}>
@@ -138,12 +181,46 @@ export function TopBar({
           </button>
         </div>
 
-        {showMonthControl && (
+        {showUnifiedPeriodControl && (
           <div
             style={{
               display: 'inline-flex',
               alignItems: 'center',
-              gap: 4,
+              background: '#EFEDE6',
+              border: '1px solid #E7E5DE',
+              borderRadius: 9,
+              padding: 2.5,
+            }}
+            role="group"
+            aria-label="Period granularity"
+          >
+            {(['weekly', 'monthly', 'yearly'] as PeriodGranularity[]).map((p) => (
+              <button
+                key={p}
+                type="button"
+                onClick={() => onChangePeriod(p)}
+                style={{
+                  padding: '4px 9px',
+                  borderRadius: 6.5,
+                  fontSize: 12,
+                  fontWeight: period === p ? 600 : 500,
+                  background: period === p ? '#FFFFFF' : 'transparent',
+                  color: period === p ? '#1A2922' : '#56655E',
+                  boxShadow: period === p ? '0 1px 2px rgba(26,41,34,0.06)' : 'none',
+                }}
+              >
+                {p === 'weekly' ? t.weekly : p === 'monthly' ? t.monthly : t.yearly}
+              </button>
+            ))}
+          </div>
+        )}
+
+        {(showUnifiedPeriodControl || showMonthOnlyControl) && (
+          <div
+            style={{
+              display: 'inline-flex',
+              alignItems: 'center',
+              gap: 3,
               background: '#FFFFFF',
               border: '1px solid #E7E5DE',
               borderRadius: 9,
@@ -152,29 +229,29 @@ export function TopBar({
           >
             <button
               type="button"
-              onClick={handlePrevMonth}
-              disabled={currentMonthIdx >= MONTH_OPTIONS.length - 1}
-              aria-label="Previous month"
+              onClick={handlePrev}
+              disabled={currentIdx >= activeList.length - 1}
+              aria-label="Previous period"
               style={{
                 width: 24,
                 height: 24,
                 borderRadius: 6,
                 display: 'grid',
                 placeItems: 'center',
-                color: currentMonthIdx >= MONTH_OPTIONS.length - 1 ? '#C7C4BA' : '#56655E',
+                color: currentIdx >= activeList.length - 1 ? '#C7C4BA' : '#56655E',
               }}
             >
               <ChevronLeft size={15} />
             </button>
             <select
-              value={selectedMonth}
-              onChange={(e) => onChangeMonth(e.target.value as MonthKey)}
-              aria-label="Select month"
+              value={activeValue}
+              onChange={(e) => handleSelectValue(e.target.value)}
+              aria-label="Select period"
               style={{
                 appearance: 'none',
                 border: 'none',
                 background: 'transparent',
-                fontSize: 13,
+                fontSize: 12.5,
                 fontWeight: 600,
                 color: '#1A2922',
                 padding: '2px 6px',
@@ -182,24 +259,24 @@ export function TopBar({
                 textAlign: 'center',
               }}
             >
-              {MONTH_OPTIONS.map((m) => (
-                <option key={m.key} value={m.key}>
-                  {m.label}
+              {activeList.map((item) => (
+                <option key={item.key} value={item.key}>
+                  {item.label}
                 </option>
               ))}
             </select>
             <button
               type="button"
-              onClick={handleNextMonth}
-              disabled={currentMonthIdx <= 0}
-              aria-label="Next month"
+              onClick={handleNext}
+              disabled={currentIdx <= 0}
+              aria-label="Next period"
               style={{
                 width: 24,
                 height: 24,
                 borderRadius: 6,
                 display: 'grid',
                 placeItems: 'center',
-                color: currentMonthIdx <= 0 ? '#C7C4BA' : '#56655E',
+                color: currentIdx <= 0 ? '#C7C4BA' : '#56655E',
               }}
             >
               <ChevronRight size={15} />

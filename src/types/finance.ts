@@ -41,6 +41,12 @@ export type BudgetTone = 'forest' | 'ochre' | 'terracotta';
 
 export type MonthKey = '2026-12' | '2026-11' | '2026-10' | '2026-09';
 
+export type WeekKey = '2026-W49' | '2026-W48' | '2026-W47' | '2026-W46';
+
+export type YearKey = '2026' | '2025';
+
+export type RecurringSchedule = 'none' | 'weekly' | 'monthly' | 'yearly';
+
 export type SplitMethod = 'equal' | 'percentage' | 'custom';
 
 export interface Member {
@@ -74,6 +80,7 @@ export interface Transaction {
   payerName: string;
   amount: number;
   paymentMethod?: PaymentMethod;
+  recurring?: RecurringSchedule;
   note?: string;
 }
 
