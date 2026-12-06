@@ -348,6 +348,7 @@ export function OverviewPage({
                 slices={expensePieSlices}
                 totalExpenses={expensePieTotal}
                 currency={currency}
+                centerLabel={`Total ${t.expenses}`}
                 compact
               />
             ) : (

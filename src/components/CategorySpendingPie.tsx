@@ -7,9 +7,10 @@ interface PieTooltipProps {
   active?: boolean;
   payload?: Array<{ payload?: PieSlice }>;
   currency: CurrencyCode;
+  measureLabel: string;
 }
 
-function CategoryPieTooltip({ active, payload, currency }: PieTooltipProps) {
+function CategoryPieTooltip({ active, payload, currency, measureLabel }: PieTooltipProps) {
   if (!active || !payload || payload.length === 0) return null;
   const slice = payload[0]?.payload;
   if (!slice) return null;
@@ -42,7 +43,7 @@ function CategoryPieTooltip({ active, payload, currency }: PieTooltipProps) {
         {formatMoney(slice.value, currency)}
       </div>
       <div className="tabular-nums" style={{ color: '#56655E', fontSize: '11.5px', marginTop: 2 }}>
-        {slice.pctOfExpenses}% of spending · {slice.pctOfIncome}% of income
+        {slice.pctOfExpenses}% of {measureLabel}
       </div>
       {slice.groupedNames && slice.groupedNames.length > 0 && (
         <div style={{ color: '#7D8B84', fontSize: '11px', marginTop: 4, lineHeight: 1.35 }}>
@@ -57,6 +58,8 @@ interface CategorySpendingPieProps {
   slices: PieSlice[];
   totalExpenses: number;
   currency: CurrencyCode;
+  centerLabel?: string;
+  measureLabel?: string;
   periodLabel?: string;
   compact?: boolean;
 }
@@ -65,6 +68,8 @@ export function CategorySpendingPie({
   slices,
   totalExpenses,
   currency,
+  centerLabel = 'Total Exp.',
+  measureLabel = 'expenses',
   periodLabel = 'monthly',
   compact = false,
 }: CategorySpendingPieProps) {
@@ -75,7 +80,7 @@ export function CategorySpendingPie({
   if (slices.length === 0) {
     return (
       <div style={{ padding: '24px 0', fontSize: 13, color: '#7D8B84', textAlign: 'center' }}>
-        No expenses recorded in this view for the selected month.
+        No entries recorded in this view for the selected month.
       </div>
     );
   }
@@ -110,7 +115,9 @@ export function CategorySpendingPie({
                 <Cell key={slice.name} fill={slice.color} />
               ))}
             </Pie>
-            <Tooltip content={<CategoryPieTooltip currency={currency} />} />
+            <Tooltip
+              content={<CategoryPieTooltip currency={currency} measureLabel={measureLabel} />}
+            />
           </PieChart>
         </ResponsiveContainer>
 
@@ -126,7 +133,7 @@ export function CategorySpendingPie({
           }}
         >
           <span style={{ fontSize: compact ? 10.5 : 11.5, color: '#7D8B84', fontWeight: 500 }}>
-            Total spent
+            {centerLabel}
           </span>
           <span
             className="tabular-nums"
@@ -142,6 +149,7 @@ export function CategorySpendingPie({
         </div>
       </div>
 
+      {/* Mobile-inspired percentage pill rows using Nestwise colors */}
       <div style={{ display: 'flex', flexDirection: 'column', minWidth: 0 }}>
         {slices.map((slice, index) => (
           <div
@@ -151,21 +159,27 @@ export function CategorySpendingPie({
               alignItems: 'center',
               justifyContent: 'space-between',
               gap: 10,
-              padding: compact ? '8px 0' : '12px 0',
+              padding: compact ? '8px 0' : '11px 0',
               borderBottom: index < slices.length - 1 ? '1px solid #EFEDE7' : 'none',
             }}
           >
-            <div style={{ display: 'flex', alignItems: 'flex-start', gap: 8, minWidth: 0 }}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: 9, minWidth: 0 }}>
               <span
+                className="tabular-nums"
                 style={{
-                  width: 9,
-                  height: 9,
-                  borderRadius: '50%',
+                  minWidth: compact ? 36 : 42,
+                  padding: compact ? '2px 5px' : '3px 7px',
+                  borderRadius: 6,
                   backgroundColor: slice.color,
-                  marginTop: compact ? 4 : 5,
+                  color: '#FFFFFF',
+                  fontSize: compact ? 11 : 11.5,
+                  fontWeight: 700,
+                  textAlign: 'center',
                   flexShrink: 0,
                 }}
-              />
+              >
+                {slice.pctOfExpenses}%
+              </span>
               <div style={{ minWidth: 0 }}>
                 <div
                   style={{
@@ -199,7 +213,6 @@ export function CategorySpendingPie({
               >
                 {formatMoney(slice.value, currency)}
               </div>
-              <div style={{ fontSize: 11, color: '#7D8B84' }}>{slice.pctOfExpenses}%</div>
             </div>
           </div>
         ))}

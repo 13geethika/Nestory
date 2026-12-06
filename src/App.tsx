@@ -153,6 +153,16 @@ export function App() {
     [transactions, activeHousehold.id, selectedMonth, viewMode, currentUser.id]
   );
 
+  const allScopedMonthsTransactions = useMemo(
+    () =>
+      transactions
+        .filter((tx) => tx.householdId === activeHousehold.id)
+        .filter((tx) =>
+          viewMode === 'household' ? tx.visibility === 'shared' : tx.payerId === currentUser.id
+        ),
+    [transactions, activeHousehold.id, viewMode, currentUser.id]
+  );
+
   const metrics = useMemo(
     () =>
       computeScopeMetrics({
@@ -495,6 +505,9 @@ export function App() {
           {activePage === 'transactions' && (
             <TransactionsPage
               transactions={visibleTransactions}
+              allScopedMonthsTransactions={allScopedMonthsTransactions}
+              selectedMonth={selectedMonth}
+              onSelectMonth={setSelectedMonth}
               currency={activeHousehold.currency}
               country={activeHousehold.country}
               language={currentUser.language}
@@ -555,6 +568,8 @@ export function App() {
               language={currentUser.language}
               metrics={metrics}
               cashFlow={cashFlowSeries}
+              visibleTransactions={visibleTransactions}
+              onNavigateBudgets={() => setActivePage('budgets')}
             />
           )}
         </main>

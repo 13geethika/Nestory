@@ -36,7 +36,10 @@ const EXPENSE_CATEGORIES = [
   'Eating out',
   'Household & wellness',
   'Personal & gear',
+  'Other',
 ];
+
+const INCOME_CATEGORIES = ['Salary', 'Consulting', 'Freelance', 'Gift', 'Other'];
 
 function inferMonthKey(isoDate: string, fallback: MonthKey): MonthKey {
   if (isoDate.startsWith('2026-10')) return '2026-10';
@@ -77,7 +80,9 @@ export function TransactionModal({
   const [amount, setAmount] = useState(editingTx ? String(editingTx.amount) : '');
   const [kind, setKind] = useState<TransactionKind>(editingTx?.kind ?? 'expense');
   const [category, setCategory] = useState(
-    editingTx && editingTx.category !== 'Income' ? editingTx.category : 'Groceries'
+    editingTx
+      ? editingTx.category
+      : 'Groceries'
   );
   const [occurredOn, setOccurredOn] = useState(editingTx?.occurredOn ?? defaultDate);
   const [paymentMethod, setPaymentMethod] = useState<PaymentMethod>(
@@ -133,9 +138,11 @@ export function TransactionModal({
       <div className={styles.dialog}>
         <div className={styles.header}>
           <div>
-            <h2 className={styles.title}>{editingTx ? 'Edit transaction' : 'Add transaction'}</h2>
+            <h2 className={styles.title}>
+              {editingTx ? 'Edit entry' : kind === 'income' ? 'Income' : 'Expense'}
+            </h2>
             <p className={styles.subtitle}>
-              Manual tracking only. Choose Private or Shared with {household.name}.
+              Manual tracking only. Private by default unless shared with {household.name}.
             </p>
           </div>
           <button type="button" className={styles.closeBtn} onClick={onClose} aria-label="Close">
@@ -143,36 +150,70 @@ export function TransactionModal({
           </button>
         </div>
 
-        <form className={styles.form} onSubmit={handleSubmit}>
-          <div className={styles.field}>
-            <label className={styles.label} htmlFor="tx-title">
-              Title or description
-            </label>
-            <input
-              id="tx-title"
-              className={styles.input}
-              type="text"
-              required
-              value={title}
-              onChange={(e) => setTitle(e.target.value)}
-              placeholder="e.g. Weekly groceries or Salary deposit"
-            />
-          </div>
+        {/* Income | Expense segmented switcher matching mobile Image 3 */}
+        <div
+          style={{
+            display: 'grid',
+            gridTemplateColumns: '1fr 1fr',
+            gap: 8,
+            background: '#F4F3EE',
+            padding: 4,
+            borderRadius: 10,
+            border: '1px solid #E7E5DE',
+          }}
+        >
+          <button
+            type="button"
+            onClick={() => {
+              setKind('income');
+              setCategory('Salary');
+            }}
+            style={{
+              padding: '7px 10px',
+              borderRadius: 7.5,
+              fontSize: 13,
+              fontWeight: 600,
+              background: kind === 'income' ? '#FFFFFF' : 'transparent',
+              color: kind === 'income' ? '#1F5744' : '#56655E',
+              boxShadow: kind === 'income' ? '0 1px 2px rgba(26,41,34,0.06)' : 'none',
+            }}
+          >
+            Income
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              setKind('expense');
+              setCategory('Groceries');
+            }}
+            style={{
+              padding: '7px 10px',
+              borderRadius: 7.5,
+              fontSize: 13,
+              fontWeight: 600,
+              background: kind === 'expense' ? '#FFFFFF' : 'transparent',
+              color: kind === 'expense' ? '#A75848' : '#56655E',
+              boxShadow: kind === 'expense' ? '0 1px 2px rgba(26,41,34,0.06)' : 'none',
+            }}
+          >
+            Expense
+          </button>
+        </div>
 
+        <form className={styles.form} onSubmit={handleSubmit}>
           <div className={styles.twoCol}>
             <div className={styles.field}>
-              <label className={styles.label} htmlFor="tx-kind">
-                Type
+              <label className={styles.label} htmlFor="tx-date">
+                Date
               </label>
-              <select
-                id="tx-kind"
-                className={styles.select}
-                value={kind}
-                onChange={(e) => setKind(e.target.value as TransactionKind)}
-              >
-                <option value="expense">Expense</option>
-                <option value="income">Income</option>
-              </select>
+              <input
+                id="tx-date"
+                className={styles.input}
+                type="date"
+                required
+                value={occurredOn}
+                onChange={(e) => setOccurredOn(e.target.value)}
+              />
             </div>
 
             <div className={styles.field}>
@@ -192,24 +233,47 @@ export function TransactionModal({
             </div>
           </div>
 
+          <div className={styles.field}>
+            <span className={styles.label}>Category</span>
+            <div
+              style={{
+                display: 'grid',
+                gridTemplateColumns: 'repeat(3, minmax(0, 1fr))',
+                gap: 6,
+              }}
+            >
+              {(kind === 'income' ? INCOME_CATEGORIES : EXPENSE_CATEGORIES).map((c) => {
+                const selected = category === c;
+                return (
+                  <button
+                    key={c}
+                    type="button"
+                    onClick={() => setCategory(c)}
+                    style={{
+                      padding: '7px 6px',
+                      borderRadius: 8,
+                      border: selected ? '1px solid #1F5744' : '1px solid #E7E5DE',
+                      background: selected ? '#E8F1EC' : '#FAFAF7',
+                      color: selected ? '#1F5744' : '#1A2922',
+                      fontSize: 11.5,
+                      fontWeight: selected ? 600 : 500,
+                      whiteSpace: 'nowrap',
+                      overflow: 'hidden',
+                      textOverflow: 'ellipsis',
+                    }}
+                    title={c}
+                  >
+                    {c}
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+
           <div className={styles.twoCol}>
             <div className={styles.field}>
-              <label className={styles.label} htmlFor="tx-date">
-                Date
-              </label>
-              <input
-                id="tx-date"
-                className={styles.input}
-                type="date"
-                required
-                value={occurredOn}
-                onChange={(e) => setOccurredOn(e.target.value)}
-              />
-            </div>
-
-            <div className={styles.field}>
               <label className={styles.label} htmlFor="tx-method">
-                Payment method
+                Account
               </label>
               <select
                 id="tx-method"
@@ -224,27 +288,22 @@ export function TransactionModal({
                 ))}
               </select>
             </div>
-          </div>
 
-          {kind === 'expense' && (
             <div className={styles.field}>
-              <label className={styles.label} htmlFor="tx-cat">
-                Category
+              <label className={styles.label} htmlFor="tx-title">
+                Title
               </label>
-              <select
-                id="tx-cat"
-                className={styles.select}
-                value={category}
-                onChange={(e) => setCategory(e.target.value)}
-              >
-                {EXPENSE_CATEGORIES.map((c) => (
-                  <option key={c} value={c}>
-                    {c}
-                  </option>
-                ))}
-              </select>
+              <input
+                id="tx-title"
+                className={styles.input}
+                type="text"
+                required
+                value={title}
+                onChange={(e) => setTitle(e.target.value)}
+                placeholder="e.g. Farm Boy groceries"
+              />
             </div>
-          )}
+          </div>
 
           <div className={styles.field}>
             <span className={styles.label}>Visibility (Private by default)</span>

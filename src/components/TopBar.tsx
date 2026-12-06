@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Bell, ChevronDown, Menu, Plus } from 'lucide-react';
+import { Bell, ChevronLeft, ChevronRight, Menu, Plus } from 'lucide-react';
 import { getTranslations } from '../lib/i18n';
 import type {
   CurrencyCode,
@@ -41,6 +41,20 @@ export function TopBar({
   const [notifOpen, setNotifOpen] = useState(false);
   const unreadCount = notifications.filter((n) => n.unread).length;
   const t = getTranslations(language);
+  const currentMonthIdx = MONTH_OPTIONS.findIndex((m) => m.key === selectedMonth);
+  const currentMonthLabel = MONTH_OPTIONS[currentMonthIdx]?.label ?? 'Nov 2026';
+
+  const handlePrevMonth = () => {
+    if (currentMonthIdx < MONTH_OPTIONS.length - 1) {
+      onChangeMonth(MONTH_OPTIONS[currentMonthIdx + 1].key);
+    }
+  };
+
+  const handleNextMonth = () => {
+    if (currentMonthIdx > 0) {
+      onChangeMonth(MONTH_OPTIONS[currentMonthIdx - 1].key);
+    }
+  };
 
   const pageLabels: Record<NavPage, string> = {
     overview: t.navOverview,
@@ -94,12 +108,49 @@ export function TopBar({
           </button>
         </div>
 
-        <div className={styles.monthSelectWrap}>
+        <div
+          style={{
+            display: 'inline-flex',
+            alignItems: 'center',
+            gap: 4,
+            background: '#FFFFFF',
+            border: '1px solid #E7E5DE',
+            borderRadius: 9,
+            padding: '3px 6px',
+          }}
+        >
+          <button
+            type="button"
+            onClick={handlePrevMonth}
+            disabled={currentMonthIdx >= MONTH_OPTIONS.length - 1}
+            aria-label="Previous month"
+            style={{
+              width: 24,
+              height: 24,
+              borderRadius: 6,
+              display: 'grid',
+              placeItems: 'center',
+              color: currentMonthIdx >= MONTH_OPTIONS.length - 1 ? '#C7C4BA' : '#56655E',
+            }}
+          >
+            <ChevronLeft size={15} />
+          </button>
           <select
-            className={styles.monthSelect}
             value={selectedMonth}
             onChange={(e) => onChangeMonth(e.target.value as MonthKey)}
             aria-label="Select month"
+            style={{
+              appearance: 'none',
+              border: 'none',
+              background: 'transparent',
+              fontSize: 13,
+              fontWeight: 600,
+              color: '#1A2922',
+              padding: '2px 6px',
+              cursor: 'pointer',
+              textAlign: 'center',
+            }}
+            title={currentMonthLabel}
           >
             {MONTH_OPTIONS.map((m) => (
               <option key={m.key} value={m.key}>
@@ -107,7 +158,22 @@ export function TopBar({
               </option>
             ))}
           </select>
-          <ChevronDown size={14} className={styles.monthChevron} />
+          <button
+            type="button"
+            onClick={handleNextMonth}
+            disabled={currentMonthIdx <= 0}
+            aria-label="Next month"
+            style={{
+              width: 24,
+              height: 24,
+              borderRadius: 6,
+              display: 'grid',
+              placeItems: 'center',
+              color: currentMonthIdx <= 0 ? '#C7C4BA' : '#56655E',
+            }}
+          >
+            <ChevronRight size={15} />
+          </button>
         </div>
 
         <div className={styles.notifWrap}>
