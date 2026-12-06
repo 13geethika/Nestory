@@ -7,7 +7,6 @@ import type {
   Member,
   MonthKey,
   NotificationItem,
-  PeriodGranularity,
   SavingsGoal,
   SpaceKind,
   Transaction,
@@ -91,7 +90,10 @@ export const YEAR_OPTIONS: { key: YearKey; label: string }[] = [
   { key: '2025', label: '2025' },
 ];
 
-export const BASE_CASH_FLOW: Record<SpaceKind, Record<PeriodGranularity, CashFlowPoint[]>> = {
+export const BASE_CASH_FLOW: Record<
+  SpaceKind,
+  Record<'weekly' | 'monthly' | 'yearly', CashFlowPoint[]>
+> = {
   personal: {
     weekly: [
       { label: 'Oct 19', periodTitle: 'Week of Oct 19', income: 1150, expenses: 540 },
@@ -173,6 +175,63 @@ export const INITIAL_BUDGET_PLANS: BudgetPlan[] = [
 ];
 
 export const INITIAL_TRANSACTIONS: Transaction[] = [
+  // Today (Dec 6, 2026) & early Dec 2026
+  {
+    id: 'tx-dec-1',
+    monthKey: '2026-12',
+    occurredOn: '2026-12-06',
+    title: 'Morning coffee & pastry',
+    category: 'Eating out',
+    kind: 'expense',
+    visibility: 'personal',
+    payerId: 'arjun',
+    payerName: 'Arjun',
+    amount: 14,
+    paymentMethod: 'Debit or credit card',
+  },
+  {
+    id: 'tx-dec-2',
+    monthKey: '2026-12',
+    occurredOn: '2026-12-06',
+    title: 'Weekend design review',
+    category: 'Freelance',
+    kind: 'income',
+    visibility: 'personal',
+    payerId: 'arjun',
+    payerName: 'Arjun',
+    amount: 220,
+    paymentMethod: 'Interac e-Transfer',
+  },
+  {
+    id: 'tx-dec-3',
+    householdId: 'hh-patel',
+    monthKey: '2026-12',
+    occurredOn: '2026-12-06',
+    title: 'Sunday market produce',
+    category: 'Groceries',
+    kind: 'expense',
+    visibility: 'shared',
+    payerId: 'arjun',
+    payerName: 'Arjun',
+    amount: 68,
+    paymentMethod: 'Debit or credit card',
+    note: 'Shared in Patel household',
+  },
+  {
+    id: 'tx-dec-4',
+    householdId: 'hh-patel',
+    monthKey: '2026-12',
+    occurredOn: '2026-12-03',
+    title: 'December rent & home insurance',
+    category: 'Home & bills',
+    kind: 'expense',
+    visibility: 'shared',
+    payerId: 'arjun',
+    payerName: 'Arjun',
+    amount: 1820,
+    paymentMethod: 'Bank transfer',
+  },
+
   // Arjun's Personal & Shared items (Nov 2026)
   {
     id: 'tx-4',

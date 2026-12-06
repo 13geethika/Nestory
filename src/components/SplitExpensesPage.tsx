@@ -10,6 +10,7 @@ import type {
   PaymentMethod,
   SplitMethod,
 } from '../types/finance';
+import { Pagination } from './Pagination';
 import shared from './SharedStyles.module.css';
 
 interface SplitExpensesPageProps {
@@ -66,9 +67,11 @@ export function SplitExpensesPage({
   const [percentages, setPercentages] = useState<Record<string, number>>({});
   const [customAmounts, setCustomAmounts] = useState<Record<string, number>>({});
   const [splitError, setSplitError] = useState<string | null>(null);
+  const [historyPage, setHistoryPage] = useState(1);
 
   const handleGroupSwitch = (id: string) => {
     onSelectGroup(id);
+    setHistoryPage(1);
     const next = groups.find((g) => g.id === id);
     if (next) {
       setPaidById(next.members[0]?.id ?? currentUserId);
@@ -85,6 +88,23 @@ export function SplitExpensesPage({
   );
 
   const myBalance = memberBalances.find((m) => m.memberId === currentUserId)?.netBalance ?? 0;
+
+  type HistoryItem =
+    | { kind: 'expense'; dateIso: string; exp: (typeof activeGroup.expenses)[number] }
+    | { kind: 'settlement'; dateIso: string; stl: (typeof activeGroup.settlements)[number] };
+
+  const allHistoryItems: HistoryItem[] = [
+    ...activeGroup.expenses.map((exp) => ({ kind: 'expense' as const, dateIso: exp.dateIso, exp })),
+    ...activeGroup.settlements.map((stl) => ({ kind: 'settlement' as const, dateIso: stl.dateIso, stl })),
+  ].sort((a, b) => b.dateIso.localeCompare(a.dateIso));
+
+  const pageSize = 10;
+  const totalHistoryPages = Math.max(1, Math.ceil(allHistoryItems.length / pageSize));
+  const safeHistoryPage = Math.min(historyPage, totalHistoryPages);
+  const pagedHistoryItems = allHistoryItems.slice(
+    (safeHistoryPage - 1) * pageSize,
+    safeHistoryPage * pageSize
+  );
 
   const totalNum = Number(amountInput) || 0;
   const previewAlloc = calculateSplitAllocations({
@@ -395,35 +415,51 @@ export function SplitExpensesPage({
             </div>
 
             <div style={{ display: 'flex', flexDirection: 'column' }}>
-              {activeGroup.expenses.map((exp) => {
-                const payer = activeGroup.members.find((m) => m.id === exp.paidById);
-                return (
-                  <div
-                    key={exp.id}
-                    style={{
-                      padding: '11px 0',
-                      borderBottom: '1px solid #EFEDE7',
-                      display: 'flex',
-                      justifyContent: 'space-between',
-                      gap: 12,
-                    }}
-                  >
-                    <div>
-                      <div style={{ fontSize: 13.5, fontWeight: 600 }}>{exp.title}</div>
-                      <div style={{ fontSize: 12, color: '#7D8B84', marginTop: 2 }}>
-                        {formatLocalizedDate(exp.dateIso, language, country)} · Paid by{' '}
-                        {payer?.name ?? 'Member'} · {exp.splitMethod} split (
-                        {exp.allocations.length} people)
+              {pagedHistoryItems.map((entry) => {
+                if (entry.kind === 'expense') {
+                  const { exp } = entry;
+                  const payer = activeGroup.members.find((m) => m.id === exp.paidById);
+                  const yourAlloc = exp.allocations.find((a) => a.memberId === currentUserId);
+                  const otherOwes = exp.allocations
+                    .filter((a) => a.memberId !== exp.paidById && a.shareAmount > 0)
+                    .map((a) => {
+                      const m = activeGroup.members.find((mem) => mem.id === a.memberId);
+                      const label = m?.id === currentUserId ? 'You owe' : `${m?.name.split(' ')[0] ?? 'Member'} owes`;
+                      return `${label} ${formatMoney(a.shareAmount, activeGroup.currency)}`;
+                    });
+                  return (
+                    <div
+                      key={exp.id}
+                      style={{
+                        padding: '11px 0',
+                        borderBottom: '1px solid #EFEDE7',
+                        display: 'flex',
+                        justifyContent: 'space-between',
+                        gap: 12,
+                      }}
+                    >
+                      <div>
+                        <div style={{ fontSize: 13.5, fontWeight: 600 }}>{exp.title}</div>
+                        <div style={{ fontSize: 12, color: '#56655E', marginTop: 2 }}>
+                          Household expense {formatMoney(exp.totalAmount, activeGroup.currency)}
+                          {yourAlloc
+                            ? ` · Your share ${formatMoney(yourAlloc.shareAmount, activeGroup.currency)}`
+                            : ''}
+                          {otherOwes.length > 0 ? ` · ${otherOwes.join(' · ')}` : ''}
+                        </div>
+                        <div style={{ fontSize: 11.5, color: '#7D8B84', marginTop: 2 }}>
+                          {formatLocalizedDate(exp.dateIso, language, country)} · Paid by{' '}
+                          {payer?.name ?? 'Member'} · {exp.splitMethod} split
+                        </div>
+                      </div>
+                      <div className="tabular-nums" style={{ fontSize: 13.5, fontWeight: 600, flexShrink: 0 }}>
+                        {formatMoney(exp.totalAmount, activeGroup.currency)}
                       </div>
                     </div>
-                    <div className="tabular-nums" style={{ fontSize: 13.5, fontWeight: 600 }}>
-                      {formatMoney(exp.totalAmount, activeGroup.currency)}
-                    </div>
-                  </div>
-                );
-              })}
+                  );
+                }
 
-              {activeGroup.settlements.map((stl) => {
+                const { stl } = entry;
                 const from = activeGroup.members.find((m) => m.id === stl.fromMemberId);
                 const to = activeGroup.members.find((m) => m.id === stl.toMemberId);
                 return (
@@ -454,6 +490,12 @@ export function SplitExpensesPage({
                 );
               })}
             </div>
+
+            <Pagination
+              currentPage={safeHistoryPage}
+              totalItems={allHistoryItems.length}
+              onPageChange={setHistoryPage}
+            />
           </section>
         </div>
 

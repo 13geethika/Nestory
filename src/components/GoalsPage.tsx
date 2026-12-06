@@ -10,6 +10,7 @@ import type {
   SavingsGoal,
   SpaceKind,
 } from '../types/finance';
+import { Pagination } from './Pagination';
 import shared from './SharedStyles.module.css';
 
 interface GoalsPageProps {
@@ -36,8 +37,14 @@ export function GoalsPage({
   onOpenNewGoal,
 }: GoalsPageProps) {
   const [contribAmounts, setContribAmounts] = useState<Record<string, string>>({});
+  const [page, setPage] = useState(1);
   const t = getTranslations(language);
   const todayIso = getTodayLocalIso();
+
+  const pageSize = 10;
+  const totalPages = Math.max(1, Math.ceil(goals.length / pageSize));
+  const safePage = Math.min(page, totalPages);
+  const pagedGoals = goals.slice((safePage - 1) * pageSize, safePage * pageSize);
 
   const totalSaved = goals.reduce(
     (sum, g) => sum + g.contributions.reduce((s, c) => s + c.amount, 0),
@@ -91,7 +98,7 @@ export function GoalsPage({
             </p>
           </section>
         ) : (
-          goals.map((goal) => {
+          pagedGoals.map((goal) => {
             const totalRecorded = goal.contributions.reduce((s, c) => s + c.amount, 0);
             const remaining = Math.max(0, goal.targetAmount - totalRecorded);
             const pct = Math.min(100, Math.round((totalRecorded / goal.targetAmount) * 100));
@@ -225,6 +232,8 @@ export function GoalsPage({
           })
         )}
       </div>
+
+      <Pagination currentPage={safePage} totalItems={goals.length} onPageChange={setPage} />
     </div>
   );
 }

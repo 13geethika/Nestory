@@ -1,6 +1,5 @@
 import { useMemo, useState } from 'react';
 import {
-  BASE_CASH_FLOW,
   INITIAL_BUDGET_PLANS,
   INITIAL_EXPENSE_GROUPS,
   INITIAL_HOUSEHOLDS,
@@ -8,21 +7,22 @@ import {
   INITIAL_NOTIFICATIONS,
   INITIAL_SAVINGS_GOALS,
   INITIAL_TRANSACTIONS,
-  MONTH_OPTIONS,
   PERSONAL_USERS,
-  WEEK_OPTIONS,
-  YEAR_OPTIONS,
 } from './data/sampleData';
+import { getTodayLocalIso } from './lib/currency';
 import {
   buildCategoryPieSlices,
   buildTransactionPieSlices,
   buildYearlyCategoryPieSlices,
 } from './lib/categoryPie';
 import {
-  buildReactiveCashFlow,
+  buildPeriodComparisonPoints,
+  buildPeriodTrendSeries,
   computeScopeMetrics,
-  getTransactionsForPeriod,
+  getScopedTransactions,
+  getTransactionsForPeriodSelection,
 } from './lib/financeSelectors';
+import { formatConcisePeriodLabel, getMondayOfIso } from './lib/periodUtils';
 import {
   createGoalInSupabase,
   createInvitationInSupabase,
@@ -45,18 +45,16 @@ import type {
   OverviewWidgetConfig,
   OverviewWidgetId,
   PaymentMethod,
-  PeriodGranularity,
+  PeriodSelection,
   SavingsGoal,
   SpaceKind,
   SplitMethod,
   Transaction,
-  WeekKey,
-  YearKey,
 } from './types/finance';
 import { Sidebar } from './components/Sidebar';
 import { TopBar } from './components/TopBar';
 import { OverviewPage } from './components/OverviewPage';
-import { TransactionsPage } from './components/TransactionsPage';
+import { TransactionsPage, type TxDateRangeFilter } from './components/TransactionsPage';
 import { BudgetsPage } from './components/BudgetsPage';
 import { GoalsPage } from './components/GoalsPage';
 import { SplitExpensesPage } from './components/SplitExpensesPage';
@@ -89,11 +87,32 @@ export function App() {
   const [households, setHouseholds] = useState<Household[]>(INITIAL_HOUSEHOLDS);
   const [activeHouseholdId, setActiveHouseholdId] = useState<string>(INITIAL_HOUSEHOLDS[0].id);
 
+  const todayIso = getTodayLocalIso();
   const [activePage, setActivePage] = useState<NavPage>('overview');
-  const [period, setPeriod] = useState<PeriodGranularity>('monthly');
-  const [selectedWeek, setSelectedWeek] = useState<WeekKey>('2026-W48');
-  const [selectedMonth, setSelectedMonth] = useState<MonthKey>('2026-11');
-  const [selectedYear, setSelectedYear] = useState<YearKey>('2026');
+  const [overviewPeriod, setOverviewPeriod] = useState<PeriodSelection>({
+    granularity: 'monthly',
+    dateIso: todayIso,
+    weekStartIso: '2026-11-23',
+    monthKey: '2026-11',
+    yearKey: '2026',
+    customStart: '2026-11-01',
+    customEnd: '2026-11-29',
+  });
+  const [reportsPeriod, setReportsPeriod] = useState<PeriodSelection>({
+    granularity: 'monthly',
+    dateIso: todayIso,
+    weekStartIso: '2026-11-23',
+    monthKey: '2026-11',
+    yearKey: '2026',
+    customStart: '2026-11-01',
+    customEnd: '2026-11-29',
+  });
+  const [budgetsMonth, setBudgetsMonth] = useState<MonthKey>('2026-11');
+  const [txDateRange, setTxDateRange] = useState<TxDateRangeFilter>({
+    mode: 'all',
+    startIso: '2026-11-01',
+    endIso: todayIso,
+  });
 
   const [overviewWidgets, setOverviewWidgets] = useState<OverviewWidgetConfig[]>(
     DEFAULT_OVERVIEW_WIDGETS
@@ -143,15 +162,15 @@ export function App() {
     space === 'personal' ||
     activeHousehold?.members.find((m) => m.id === currentUser.id)?.role === 'owner';
 
-  const activePeriodLabel = useMemo(() => {
-    if (period === 'weekly') {
-      return WEEK_OPTIONS.find((w) => w.key === selectedWeek)?.label ?? 'Nov 23 – Nov 29, 2026';
-    }
-    if (period === 'yearly') {
-      return YEAR_OPTIONS.find((y) => y.key === selectedYear)?.label ?? '2026';
-    }
-    return MONTH_OPTIONS.find((m) => m.key === selectedMonth)?.label ?? 'November 2026';
-  }, [period, selectedWeek, selectedMonth, selectedYear]);
+  const overviewPeriodLabel = useMemo(
+    () => formatConcisePeriodLabel(overviewPeriod),
+    [overviewPeriod]
+  );
+
+  const reportsPeriodLabel = useMemo(
+    () => formatConcisePeriodLabel(reportsPeriod),
+    [reportsPeriod]
+  );
 
   const handleToggleWidget = (id: OverviewWidgetId) => {
     setOverviewWidgets((prev) =>
@@ -265,8 +284,29 @@ export function App() {
     return null;
   };
 
-  // Monthly metrics (always used for Budgets page & monthly Overview/Reports)
-  const monthlyMetrics = useMemo(
+  const scopedTransactions = useMemo(
+    () =>
+      getScopedTransactions({
+        transactions,
+        space,
+        householdId: activeHousehold?.id,
+        currentUserId: currentUser.id,
+      }),
+    [transactions, space, activeHousehold?.id, currentUser.id]
+  );
+
+  const availableYears = useMemo(
+    () =>
+      Array.from(new Set(scopedTransactions.map((tx) => tx.occurredOn.slice(0, 4)))).sort((a, b) =>
+        b.localeCompare(a)
+      ),
+    [scopedTransactions]
+  );
+
+  const currencyMultiplier = activeCurrency === 'INR' && space === 'personal' ? 62 : 1;
+
+  // Overview derived data (follows overviewPeriod only)
+  const overviewMonthlyMetrics = useMemo(
     () =>
       computeScopeMetrics({
         transactions,
@@ -274,107 +314,214 @@ export function App() {
         goals,
         space,
         householdId: activeHousehold?.id,
-        monthKey: selectedMonth,
-        currentUserId: currentUser.id,
-      }),
-    [transactions, budgetPlans, goals, space, activeHousehold?.id, selectedMonth, currentUser.id]
-  );
-
-  // Transactions filtered by the active period (Weekly / Monthly / Yearly)
-  const periodTransactions = useMemo(
-    () =>
-      getTransactionsForPeriod({
-        transactions,
-        space,
-        householdId: activeHousehold?.id,
-        period,
-        weekKey: selectedWeek,
-        monthKey: selectedMonth,
-        yearKey: selectedYear,
+        monthKey: overviewPeriod.monthKey,
         currentUserId: currentUser.id,
       }),
     [
       transactions,
+      budgetPlans,
+      goals,
       space,
       activeHousehold?.id,
-      period,
-      selectedWeek,
-      selectedMonth,
-      selectedYear,
+      overviewPeriod.monthKey,
       currentUser.id,
     ]
   );
 
-  // Unified period totals + pie slices so Overview & Reports always agree
-  const yearlyBaseline = useMemo(
+  const overviewTransactions = useMemo(
     () =>
-      buildYearlyCategoryPieSlices({
+      getTransactionsForPeriodSelection({
+        transactions,
         space,
-        year: selectedYear,
-        currencyMultiplier: activeCurrency === 'INR' && space === 'personal' ? 62 : 1,
-        maxPrimary: activePage === 'overview' ? 3 : 4,
+        householdId: activeHousehold?.id,
+        periodSelection: overviewPeriod,
+        currentUserId: currentUser.id,
       }),
-    [space, selectedYear, activeCurrency, activePage]
+    [transactions, space, activeHousehold?.id, overviewPeriod, currentUser.id]
   );
 
-  const periodSummary = useMemo(() => {
-    if (period === 'yearly') {
+  const overviewSummary = useMemo(() => {
+    if (overviewPeriod.granularity === 'yearly') {
+      const yearly = buildYearlyCategoryPieSlices({
+        space,
+        year: overviewPeriod.yearKey,
+        currencyMultiplier,
+        maxPrimary: 3,
+        transactions: overviewTransactions,
+      });
       return {
-        income: yearlyBaseline.totalIncome,
+        income: yearly.totalIncome,
         incomeContributors: space === 'household' ? activeHousehold?.members.length ?? 2 : 1,
-        spent: yearlyBaseline.totalExpenses,
-        pieSlices: yearlyBaseline.slices,
-        pieTotal: yearlyBaseline.totalExpenses,
+        spent: yearly.totalExpenses,
+        pieSlices: yearly.slices,
+        pieTotal: yearly.totalExpenses,
       };
     }
 
-    if (period === 'weekly') {
-      const incTx = periodTransactions.filter((t) => t.kind === 'income');
-      const expTx = periodTransactions.filter((t) => t.kind === 'expense');
-      const income = incTx.reduce((s, t) => s + t.amount, 0);
-      const spent = expTx.reduce((s, t) => s + t.amount, 0);
-      const pie = buildTransactionPieSlices(periodTransactions, 'expense', income, {
-        maxPrimary: activePage === 'overview' ? 3 : 4,
-      });
+    if (overviewPeriod.granularity === 'monthly') {
+      const pie = buildCategoryPieSlices(
+        overviewMonthlyMetrics.categoryBudgets,
+        space,
+        overviewMonthlyMetrics.income,
+        { maxPrimary: 3 }
+      );
       return {
-        income,
-        incomeContributors: new Set(incTx.map((t) => t.payerId)).size,
-        spent,
+        income: overviewMonthlyMetrics.income,
+        incomeContributors: overviewMonthlyMetrics.incomeContributorCount,
+        spent: overviewMonthlyMetrics.spent,
         pieSlices: pie.slices,
         pieTotal: pie.totalExpenses,
       };
     }
 
-    // Monthly
-    const pie = buildCategoryPieSlices(monthlyMetrics.categoryBudgets, space, monthlyMetrics.income, {
-      maxPrimary: activePage === 'overview' ? 3 : 4,
+    const incTx = overviewTransactions.filter((t) => t.kind === 'income');
+    const expTx = overviewTransactions.filter((t) => t.kind === 'expense');
+    const income = incTx.reduce((s, t) => s + t.amount, 0);
+    const spent = expTx.reduce((s, t) => s + t.amount, 0);
+    const pie = buildTransactionPieSlices(overviewTransactions, 'expense', income, {
+      maxPrimary: 3,
     });
     return {
-      income: monthlyMetrics.income,
-      incomeContributors: monthlyMetrics.incomeContributorCount,
-      spent: monthlyMetrics.spent,
+      income,
+      incomeContributors: new Set(incTx.map((t) => t.payerId)).size,
+      spent,
       pieSlices: pie.slices,
       pieTotal: pie.totalExpenses,
     };
   }, [
-    period,
-    yearlyBaseline,
+    overviewPeriod.granularity,
+    overviewPeriod.yearKey,
     space,
+    currencyMultiplier,
+    overviewTransactions,
     activeHousehold?.members.length,
-    periodTransactions,
-    activePage,
-    monthlyMetrics,
+    overviewMonthlyMetrics,
   ]);
 
-  const cashFlowSeries = useMemo(
+  // Reports derived data (follows reportsPeriod only)
+  const reportsMonthlyMetrics = useMemo(
     () =>
-      buildReactiveCashFlow({
-        baseSeries: BASE_CASH_FLOW[space],
-        period,
-        currentMonthIncome: monthlyMetrics.income,
-        currentMonthExpenses: monthlyMetrics.spent,
+      computeScopeMetrics({
+        transactions,
+        budgetPlans,
+        goals,
+        space,
+        householdId: activeHousehold?.id,
+        monthKey: reportsPeriod.monthKey,
+        currentUserId: currentUser.id,
       }),
-    [space, period, monthlyMetrics.income, monthlyMetrics.spent]
+    [
+      transactions,
+      budgetPlans,
+      goals,
+      space,
+      activeHousehold?.id,
+      reportsPeriod.monthKey,
+      currentUser.id,
+    ]
+  );
+
+  const reportsTransactions = useMemo(
+    () =>
+      getTransactionsForPeriodSelection({
+        transactions,
+        space,
+        householdId: activeHousehold?.id,
+        periodSelection: reportsPeriod,
+        currentUserId: currentUser.id,
+      }),
+    [transactions, space, activeHousehold?.id, reportsPeriod, currentUser.id]
+  );
+
+  const reportsSummary = useMemo(() => {
+    if (reportsPeriod.granularity === 'yearly') {
+      const yearly = buildYearlyCategoryPieSlices({
+        space,
+        year: reportsPeriod.yearKey,
+        currencyMultiplier,
+        maxPrimary: 4,
+        transactions: reportsTransactions,
+      });
+      return {
+        income: yearly.totalIncome,
+        spent: yearly.totalExpenses,
+        pieSlices: yearly.slices,
+        pieTotal: yearly.totalExpenses,
+      };
+    }
+
+    if (reportsPeriod.granularity === 'monthly') {
+      const pie = buildCategoryPieSlices(
+        reportsMonthlyMetrics.categoryBudgets,
+        space,
+        reportsMonthlyMetrics.income,
+        { maxPrimary: 4 }
+      );
+      return {
+        income: reportsMonthlyMetrics.income,
+        spent: reportsMonthlyMetrics.spent,
+        pieSlices: pie.slices,
+        pieTotal: pie.totalExpenses,
+      };
+    }
+
+    const incTx = reportsTransactions.filter((t) => t.kind === 'income');
+    const expTx = reportsTransactions.filter((t) => t.kind === 'expense');
+    const income = incTx.reduce((s, t) => s + t.amount, 0);
+    const spent = expTx.reduce((s, t) => s + t.amount, 0);
+    const pie = buildTransactionPieSlices(reportsTransactions, 'expense', income, {
+      maxPrimary: 4,
+    });
+    return {
+      income,
+      spent,
+      pieSlices: pie.slices,
+      pieTotal: pie.totalExpenses,
+    };
+  }, [
+    reportsPeriod.granularity,
+    reportsPeriod.yearKey,
+    space,
+    currencyMultiplier,
+    reportsTransactions,
+    reportsMonthlyMetrics,
+  ]);
+
+  const trendSeries = useMemo(
+    () =>
+      buildPeriodTrendSeries({
+        scopedTransactions,
+        periodSelection: reportsPeriod,
+        space,
+        currencyMultiplier,
+      }),
+    [scopedTransactions, reportsPeriod, space, currencyMultiplier]
+  );
+
+  const comparisonSeries = useMemo(
+    () =>
+      buildPeriodComparisonPoints({
+        scopedTransactions,
+        periodSelection: reportsPeriod,
+        space,
+        currencyMultiplier,
+      }),
+    [scopedTransactions, reportsPeriod, space, currencyMultiplier]
+  );
+
+  // Budgets derived data (follows budgetsMonth only)
+  const budgetsMetrics = useMemo(
+    () =>
+      computeScopeMetrics({
+        transactions,
+        budgetPlans,
+        goals,
+        space,
+        householdId: activeHousehold?.id,
+        monthKey: budgetsMonth,
+        currentUserId: currentUser.id,
+      }),
+    [transactions, budgetPlans, goals, space, activeHousehold?.id, budgetsMonth, currentUser.id]
   );
 
   const scopedGoals = useMemo(
@@ -404,6 +551,28 @@ export function App() {
     [invitations, activeHousehold]
   );
 
+  const syncPeriodsToDate = (occurredOn: string, monthKey: string) => {
+    const syncOne = (prev: PeriodSelection): PeriodSelection => ({
+      ...prev,
+      dateIso: prev.granularity === 'daily' ? occurredOn : prev.dateIso,
+      weekStartIso:
+        prev.granularity === 'weekly' ? getMondayOfIso(occurredOn) : prev.weekStartIso,
+      monthKey,
+      yearKey: prev.granularity === 'yearly' ? occurredOn.slice(0, 4) : prev.yearKey,
+      customStart:
+        prev.granularity === 'custom' && occurredOn < prev.customStart
+          ? occurredOn
+          : prev.customStart,
+      customEnd:
+        prev.granularity === 'custom' && occurredOn > prev.customEnd
+          ? occurredOn
+          : prev.customEnd,
+    });
+    setOverviewPeriod(syncOne);
+    setReportsPeriod(syncOne);
+    setBudgetsMonth(monthKey);
+  };
+
   const handleSaveTransaction = (draft: Omit<Transaction, 'id'>, existingId?: string) => {
     if (existingId) {
       setTransactions((prev) =>
@@ -412,16 +581,13 @@ export function App() {
           return { ...draft, id: existingId };
         })
       );
-      setSelectedMonth(draft.monthKey);
+      syncPeriodsToDate(draft.occurredOn, draft.monthKey);
       return;
     }
 
     const newTx: Transaction = { ...draft, id: `tx-${Date.now()}` };
     setTransactions((prev) => [newTx, ...prev]);
-    setSelectedMonth(newTx.monthKey);
-    if (newTx.occurredOn >= '2026-11-30') {
-      setSelectedWeek('2026-W49');
-    }
+    syncPeriodsToDate(newTx.occurredOn, newTx.monthKey);
     void persistTransactionToSupabase(newTx, activeCurrency);
   };
 
@@ -680,22 +846,6 @@ export function App() {
     [expenseGroups, activeHousehold]
   );
 
-  // Month-scoped transactions when user opens Transactions page
-  const monthlyTransactions = useMemo(
-    () =>
-      getTransactionsForPeriod({
-        transactions,
-        space,
-        householdId: activeHousehold?.id,
-        period: 'monthly',
-        weekKey: selectedWeek,
-        monthKey: selectedMonth,
-        yearKey: selectedYear,
-        currentUserId: currentUser.id,
-      }),
-    [transactions, space, activeHousehold?.id, selectedWeek, selectedMonth, selectedYear, currentUser.id]
-  );
-
   return (
     <div className={styles.shell}>
       <Sidebar
@@ -723,14 +873,6 @@ export function App() {
           space={space}
           householdName={activeHousehold?.name}
           activePage={activePage}
-          period={period}
-          onChangePeriod={setPeriod}
-          selectedWeek={selectedWeek}
-          onChangeWeek={setSelectedWeek}
-          selectedMonth={selectedMonth}
-          onChangeMonth={setSelectedMonth}
-          selectedYear={selectedYear}
-          onChangeYear={setSelectedYear}
           currency={activeCurrency}
           onChangeCurrency={handleChangeCurrency}
           canChangeCurrency={canChangeCurrency}
@@ -753,30 +895,28 @@ export function App() {
             <OverviewPage
               space={space}
               activeHousehold={activeHousehold}
-              period={period}
-              activePeriodLabel={activePeriodLabel}
+              periodSelection={overviewPeriod}
+              onChangePeriodSelection={setOverviewPeriod}
+              availableYears={availableYears}
+              activePeriodLabel={overviewPeriodLabel}
               currency={activeCurrency}
               country={activeCountry}
               language={currentUser.language}
               currentUserName={currentUser.firstName}
               currentUserId={currentUser.id}
-              periodIncome={periodSummary.income}
-              periodIncomeContributors={periodSummary.incomeContributors}
-              periodSpent={periodSummary.spent}
-              periodPieSlices={periodSummary.pieSlices}
-              periodPieTotal={periodSummary.pieTotal}
-              metrics={monthlyMetrics}
-              periodTransactions={periodTransactions}
+              periodIncome={overviewSummary.income}
+              periodIncomeContributors={overviewSummary.incomeContributors}
+              periodSpent={overviewSummary.spent}
+              periodPieSlices={overviewSummary.pieSlices}
+              periodPieTotal={overviewSummary.pieTotal}
+              metrics={overviewMonthlyMetrics}
+              periodTransactions={overviewTransactions}
               savingsGoals={scopedGoals}
               expenseGroups={householdGroups}
               widgets={overviewWidgets}
               onOpenCustomize={() => setCustomizeOpen(true)}
               onResetWidgets={handleResetWidgets}
               onNavigate={setActivePage}
-              onToggleVisibility={(txId) => {
-                const found = transactions.find((t) => t.id === txId);
-                if (found) handleRequestToggleVisibility(found);
-              }}
               onEditTransaction={(tx) => {
                 setEditingTx(tx);
                 setTxModalOpen(true);
@@ -788,7 +928,9 @@ export function App() {
             <TransactionsPage
               space={space}
               householdName={activeHousehold?.name}
-              transactions={monthlyTransactions}
+              transactions={scopedTransactions}
+              dateRange={txDateRange}
+              onChangeDateRange={setTxDateRange}
               currency={activeCurrency}
               country={activeCountry}
               language={currentUser.language}
@@ -809,9 +951,11 @@ export function App() {
             <BudgetsPage
               space={space}
               householdName={activeHousehold?.name}
+              selectedMonth={budgetsMonth}
+              onChangeMonth={setBudgetsMonth}
               currency={activeCurrency}
               language={currentUser.language}
-              metrics={monthlyMetrics}
+              metrics={budgetsMetrics}
               onSetBudgetLimit={handleSetBudgetLimit}
               onAddBudgetCategory={handleAddBudgetCategory}
             />
@@ -849,16 +993,19 @@ export function App() {
             <ReportsPage
               space={space}
               householdName={activeHousehold?.name}
-              period={period}
-              activePeriodLabel={activePeriodLabel}
+              periodSelection={reportsPeriod}
+              onChangePeriodSelection={setReportsPeriod}
+              availableYears={availableYears}
+              activePeriodLabel={reportsPeriodLabel}
               currency={activeCurrency}
               language={currentUser.language}
-              periodIncome={periodSummary.income}
-              periodExpenses={periodSummary.spent}
-              periodExpensePieSlices={periodSummary.pieSlices}
-              periodExpensePieTotal={periodSummary.pieTotal}
-              cashFlow={cashFlowSeries}
-              periodTransactions={periodTransactions}
+              periodIncome={reportsSummary.income}
+              periodExpenses={reportsSummary.spent}
+              periodExpensePieSlices={reportsSummary.pieSlices}
+              periodExpensePieTotal={reportsSummary.pieTotal}
+              trendSeries={trendSeries}
+              comparisonSeries={comparisonSeries}
+              periodTransactions={reportsTransactions}
             />
           )}
         </main>
@@ -877,7 +1024,7 @@ export function App() {
           activeHousehold={activeHousehold}
           currentUser={currentUser}
           currency={activeCurrency}
-          selectedMonth={selectedMonth}
+          selectedMonth={overviewPeriod.monthKey}
           editingTx={editingTx}
           onSave={handleSaveTransaction}
         />

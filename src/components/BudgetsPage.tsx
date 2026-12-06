@@ -1,14 +1,19 @@
 import { useState } from 'react';
-import { AlertTriangle, Pencil, Plus } from 'lucide-react';
+import { AlertTriangle, Calendar, Pencil, Plus } from 'lucide-react';
+import { MONTH_OPTIONS } from '../data/sampleData';
 import { formatMoney, getCurrencyPrefix } from '../lib/currency';
 import type { DerivedMetrics } from '../lib/financeSelectors';
 import { getTranslations } from '../lib/i18n';
-import type { CurrencyCode, LanguageCode, SpaceKind } from '../types/finance';
+import { formatShortMonthYear } from '../lib/periodUtils';
+import type { CurrencyCode, LanguageCode, MonthKey, SpaceKind } from '../types/finance';
+import { Pagination } from './Pagination';
 import shared from './SharedStyles.module.css';
 
 interface BudgetsPageProps {
   space: SpaceKind;
   householdName?: string;
+  selectedMonth: MonthKey;
+  onChangeMonth: (month: MonthKey) => void;
   currency: CurrencyCode;
   language: LanguageCode;
   metrics: DerivedMetrics;
@@ -19,6 +24,8 @@ interface BudgetsPageProps {
 export function BudgetsPage({
   space,
   householdName,
+  selectedMonth,
+  onChangeMonth,
   currency,
   language,
   metrics,
@@ -30,6 +37,15 @@ export function BudgetsPage({
   const [newLimit, setNewLimit] = useState('');
   const [editingId, setEditingId] = useState<string | null>(null);
   const [editingValue, setEditingValue] = useState('');
+  const [page, setPage] = useState(1);
+
+  const pageSize = 10;
+  const totalPages = Math.max(1, Math.ceil(metrics.categoryBudgets.length / pageSize));
+  const safePage = Math.min(page, totalPages);
+  const pagedBudgets = metrics.categoryBudgets.slice(
+    (safePage - 1) * pageSize,
+    safePage * pageSize
+  );
 
   const t = getTranslations(language);
   const isOver = metrics.budgetRemaining < 0;
@@ -63,19 +79,54 @@ export function BudgetsPage({
           </h1>
           <p style={{ fontSize: 13.5, color: '#56655E', marginTop: 4 }}>
             {space === 'personal'
-              ? `Your private monthly spending limits (${currency}).`
-              : `Shared monthly budget for ${householdName ?? 'your household'} (${currency}).`}
+              ? `Your private monthly spending limits for ${formatShortMonthYear(selectedMonth)} (${currency}).`
+              : `Shared monthly budget for ${householdName ?? 'your household'} · ${formatShortMonthYear(selectedMonth)} (${currency}).`}
           </p>
         </div>
 
-        <button
-          type="button"
-          className={shared.primaryBtn}
-          onClick={() => setAdding((prev) => !prev)}
-        >
-          <Plus size={15} />
-          <span>Add budget</span>
-        </button>
+        <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
+          <div
+            style={{
+              display: 'inline-flex',
+              alignItems: 'center',
+              gap: 6,
+              padding: '6.5px 10px',
+              borderRadius: 9,
+              border: '1px solid #E7E5DE',
+              background: '#FFFFFF',
+            }}
+          >
+            <Calendar size={13} color="#1F5744" />
+            <select
+              aria-label="Select budget month"
+              value={selectedMonth}
+              onChange={(e) => onChangeMonth(e.target.value)}
+              style={{
+                border: 'none',
+                background: 'transparent',
+                fontSize: 12.5,
+                fontWeight: 600,
+                color: '#1A2922',
+                cursor: 'pointer',
+              }}
+            >
+              {MONTH_OPTIONS.map((m) => (
+                <option key={m.key} value={m.key}>
+                  {formatShortMonthYear(m.key)}
+                </option>
+              ))}
+            </select>
+          </div>
+
+          <button
+            type="button"
+            className={shared.primaryBtn}
+            onClick={() => setAdding((prev) => !prev)}
+          >
+            <Plus size={15} />
+            <span>Add budget</span>
+          </button>
+        </div>
       </div>
 
       {adding && (
@@ -174,7 +225,7 @@ export function BudgetsPage({
         </div>
 
         <div style={{ display: 'flex', flexDirection: 'column', gap: 18 }}>
-          {metrics.categoryBudgets.map((b) => {
+          {pagedBudgets.map((b) => {
             const pct = Math.min(100, Math.round((b.spentCad / (b.limitCad || 1)) * 100));
             const remaining = b.limitCad - b.spentCad;
             const fillClass =
@@ -307,6 +358,12 @@ export function BudgetsPage({
             );
           })}
         </div>
+
+        <Pagination
+          currentPage={safePage}
+          totalItems={metrics.categoryBudgets.length}
+          onPageChange={setPage}
+        />
       </section>
     </div>
   );

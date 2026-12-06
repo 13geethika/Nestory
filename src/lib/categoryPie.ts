@@ -19,9 +19,54 @@ export interface PieSlice {
 
 export type YearOption = YearKey;
 
-// Harmonious Nestwise palette: forest green, sage, warm ochre, muted terracotta, warm stone
-const CATEGORY_COLORS = ['#1F5744', '#4B826D', '#C7983E', '#B86B58'];
-const OTHER_COLOR = '#A9A497';
+// Distinct, high-contrast colors aligned with Nestwise's editorial tone
+const CATEGORY_COLOR_MAP: Record<string, string> = {
+  'Home & bills': '#1F5744',              // Deep forest green
+  Groceries: '#C7983E',                   // Warm ochre gold
+  Transport: '#356E8E',                   // Steel slate blue
+  'Personal & gear': '#B85D49',           // Warm terracotta
+  'Subscriptions & utilities': '#6E4C7A', // Plum aubergine
+  'Household & wellness': '#2B8073',      // Deep teal
+  'Eating out': '#8F6235',                // Warm bronze
+  Salary: '#1F5744',
+  Consulting: '#356E8E',
+  Freelance: '#C7983E',
+  Gift: '#6E4C7A',
+};
+
+const DISTINCT_PALETTE = [
+  '#1F5744', // Deep forest green
+  '#C7983E', // Warm ochre gold
+  '#356E8E', // Steel slate blue
+  '#B85D49', // Terracotta
+  '#6E4C7A', // Plum aubergine
+  '#2B8073', // Deep teal
+  '#8F6235', // Warm bronze
+  '#567A39', // Olive sage
+  '#9C4962', // Muted berry
+];
+
+const OTHER_COLOR = '#6E7570'; // Distinct neutral slate for grouped "Other"
+
+function pickDistinctColor(categoryName: string, usedColors: Set<string>): string {
+  if (categoryName === 'Other') {
+    return OTHER_COLOR;
+  }
+  const preferred = CATEGORY_COLOR_MAP[categoryName];
+  if (preferred && !usedColors.has(preferred)) {
+    usedColors.add(preferred);
+    return preferred;
+  }
+  for (const candidate of DISTINCT_PALETTE) {
+    if (!usedColors.has(candidate)) {
+      usedColors.add(candidate);
+      return candidate;
+    }
+  }
+  // Fallback if there are more than palette size slices
+  const idx = usedColors.size % DISTINCT_PALETTE.length;
+  return DISTINCT_PALETTE[idx];
+}
 
 export function sliceFromSorted(
   sorted: { category: string; amount: number }[],
@@ -31,26 +76,47 @@ export function sliceFromSorted(
   const total = sorted.reduce((sum, item) => sum + item.amount, 0);
   const safeTotal = total || 1;
   const safeIncome = periodIncome || 1;
-  const primary = sorted.slice(0, maxPrimary);
-  const rest = sorted.slice(maxPrimary);
 
-  const slices: PieSlice[] = primary.map((item, idx) => ({
+  // Separate explicit 'Other' entries and small entries (< 5% share when 4+ categories exist)
+  const explicitOther = sorted.filter((item) => item.category === 'Other');
+  const named = sorted.filter((item) => item.category !== 'Other');
+
+  const primary: { category: string; amount: number }[] = [];
+  const groupedIntoOther: { category: string; amount: number }[] = [...explicitOther];
+
+  for (const item of named) {
+    const sharePct = (item.amount / safeTotal) * 100;
+    const isSmallTail = named.length >= 4 && sharePct < 5 && primary.length >= 2;
+    if (primary.length < maxPrimary && !isSmallTail) {
+      primary.push(item);
+    } else {
+      groupedIntoOther.push(item);
+    }
+  }
+
+  const usedColors = new Set<string>();
+
+  const slices: PieSlice[] = primary.map((item) => ({
     name: item.category,
     value: item.amount,
     pctOfExpenses: Math.round((item.amount / safeTotal) * 100),
     pctOfIncome: Math.round((item.amount / safeIncome) * 100),
-    color: CATEGORY_COLORS[idx % CATEGORY_COLORS.length],
+    color: pickDistinctColor(item.category, usedColors),
   }));
 
-  if (rest.length > 0) {
-    const otherAmount = rest.reduce((sum, item) => sum + item.amount, 0);
+  if (groupedIntoOther.length > 0) {
+    const otherAmount = groupedIntoOther.reduce((sum, item) => sum + item.amount, 0);
+    const otherNames = groupedIntoOther
+      .map((r) => r.category)
+      .filter((name) => name !== 'Other');
+
     slices.push({
       name: 'Other',
       value: otherAmount,
       pctOfExpenses: Math.round((otherAmount / safeTotal) * 100),
       pctOfIncome: Math.round((otherAmount / safeIncome) * 100),
       color: OTHER_COLOR,
-      groupedNames: rest.map((r) => r.category),
+      groupedNames: otherNames.length > 0 ? otherNames : undefined,
     });
   }
 
@@ -80,7 +146,7 @@ export function buildCategoryPieSlices(
 // Realistic yearly category totals for 2026 & 2025
 const YEARLY_CATEGORY_BASELINE: Record<
   SpaceKind,
-  Record<YearKey, { income: number; categories: { category: string; amount: number }[] }>
+  Record<string, { income: number; categories: { category: string; amount: number }[] }>
 > = {
   personal: {
     '2026': {
@@ -135,9 +201,24 @@ export function buildYearlyCategoryPieSlices(params: {
   year: YearKey;
   currencyMultiplier?: number;
   maxPrimary?: number;
+  transactions?: Transaction[];
 }): { slices: PieSlice[]; totalExpenses: number; totalIncome: number } {
-  const { space, year, currencyMultiplier = 1, maxPrimary = 3 } = params;
+  const { space, year, currencyMultiplier = 1, maxPrimary = 4, transactions = [] } = params;
   const baseline = YEARLY_CATEGORY_BASELINE[space][year];
+
+  if (!baseline) {
+    // Fallback strictly from recorded transactions for arbitrary years
+    const inc = transactions
+      .filter((t) => t.kind === 'income')
+      .reduce((s, t) => s + t.amount, 0);
+    const pie = buildTransactionPieSlices(transactions, 'expense', inc, { maxPrimary });
+    return {
+      slices: pie.slices,
+      totalExpenses: pie.totalExpenses,
+      totalIncome: inc,
+    };
+  }
+
   const sorted = baseline.categories
     .map((c) => ({
       category: c.category,
@@ -176,7 +257,7 @@ export function buildTransactionPieSlices(
 export function buildSplitExpensePieSlices(
   groups: ExpenseGroup[],
   householdCurrency: CurrencyCode,
-  maxPrimary = 3
+  maxPrimary = 4
 ): { slices: PieSlice[]; totalExpenses: number } {
   const matchingGroups = groups.filter((g) => g.currency === householdCurrency);
   const rows: { category: string; amount: number }[] = [];

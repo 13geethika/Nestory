@@ -1,0 +1,20 @@
+.layoutCompact {
+  display: grid;
+  grid-template-columns: minmax(255px, 1.15fr) minmax(195px, 1fr);
+  gap: 14px;
+  align-items: center;
+}
+
+.layoutFeatured {
+  display: grid;
+  grid-template-columns: minmax(320px, 1.35fr) minmax(200px, 0.9fr);
+  gap: 18px;
+  align-items: center;
+}
+
+@media (max-width: 680px) {
+  .layoutCompact,
+  .layoutFeatured {
+    grid-template-columns: 1fr;
+  }
+}

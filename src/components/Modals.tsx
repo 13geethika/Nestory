@@ -45,10 +45,9 @@ const EXPENSE_CATEGORIES = [
 const INCOME_CATEGORIES = ['Salary', 'Consulting', 'Freelance', 'Gift', 'Other'];
 
 function inferMonthKey(isoDate: string, fallback: MonthKey): MonthKey {
-  if (isoDate.startsWith('2026-12')) return '2026-12';
-  if (isoDate.startsWith('2026-10')) return '2026-10';
-  if (isoDate.startsWith('2026-09')) return '2026-09';
-  if (isoDate.startsWith('2026-11')) return '2026-11';
+  if (/^\d{4}-\d{2}/.test(isoDate)) {
+    return isoDate.slice(0, 7);
+  }
   return fallback;
 }
 
@@ -1003,8 +1002,8 @@ const WIDGET_LABELS: Record<OverviewWidgetId, { title: string; desc: string }> =
     desc: 'Compact category donut chart with top categories',
   },
   recent_tx: {
-    title: 'Recent transactions',
-    desc: 'Latest 3 entries with Personal / Shared labels',
+    title: 'Recent expenses',
+    desc: 'Latest expenses for the period, or filtered by clicked pie category',
   },
   budget_preview: {
     title: 'Budget snapshot',

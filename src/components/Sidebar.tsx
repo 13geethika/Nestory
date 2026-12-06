@@ -11,6 +11,7 @@ import {
   MoreHorizontal,
   PiggyBank,
   Plus,
+  ReceiptText,
   UserPlus,
   Users,
   Wallet,
@@ -75,12 +76,14 @@ export function Sidebar({
     space === 'personal'
       ? [
           { id: 'overview', label: t.navOverview, icon: LayoutGrid },
+          { id: 'transactions', label: t.navTransactions, icon: ReceiptText },
           { id: 'budgets', label: t.navBudgets, icon: Wallet },
           { id: 'goals', label: t.navGoals, icon: PiggyBank },
           { id: 'reports', label: t.navReports, icon: BarChart3 },
         ]
       : [
           { id: 'overview', label: t.navOverview, icon: LayoutGrid },
+          { id: 'transactions', label: t.navTransactions, icon: ReceiptText },
           { id: 'budgets', label: t.navBudgets, icon: Wallet },
           { id: 'goals', label: t.navGoals, icon: PiggyBank },
           { id: 'splits', label: t.navSplits, icon: ArrowLeftRight },

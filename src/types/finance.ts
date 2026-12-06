@@ -21,7 +21,7 @@ export interface OverviewWidgetConfig {
   enabled: boolean;
 }
 
-export type PeriodGranularity = 'weekly' | 'monthly' | 'yearly';
+export type PeriodGranularity = 'daily' | 'weekly' | 'monthly' | 'yearly' | 'custom';
 
 export type CashFlowMeasure = 'income' | 'expenses';
 
@@ -39,11 +39,21 @@ export type PaymentMethod =
 
 export type BudgetTone = 'forest' | 'ochre' | 'terracotta';
 
-export type MonthKey = '2026-12' | '2026-11' | '2026-10' | '2026-09';
+export type MonthKey = string;
 
-export type WeekKey = '2026-W49' | '2026-W48' | '2026-W47' | '2026-W46';
+export type WeekKey = string;
 
-export type YearKey = '2026' | '2025';
+export type YearKey = string;
+
+export interface PeriodSelection {
+  granularity: PeriodGranularity;
+  dateIso: string;
+  weekStartIso: string;
+  monthKey: MonthKey;
+  yearKey: YearKey;
+  customStart: string;
+  customEnd: string;
+}
 
 export type RecurringSchedule = 'none' | 'weekly' | 'monthly' | 'yearly';
 

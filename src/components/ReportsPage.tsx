@@ -17,17 +17,21 @@ import type {
   CurrencyCode,
   LanguageCode,
   PeriodGranularity,
+  PeriodSelection,
   SpaceKind,
   Transaction,
 } from '../types/finance';
 import { CashFlowChart } from './CashFlowChart';
 import { CategorySpendingPie } from './CategorySpendingPie';
+import { PeriodControl } from './PeriodControl';
 import shared from './SharedStyles.module.css';
 
 interface ReportsPageProps {
   space: SpaceKind;
   householdName?: string;
-  period: PeriodGranularity;
+  periodSelection: PeriodSelection;
+  onChangePeriodSelection: (next: PeriodSelection) => void;
+  availableYears: string[];
   activePeriodLabel: string;
   currency: CurrencyCode;
   language: LanguageCode;
@@ -35,7 +39,8 @@ interface ReportsPageProps {
   periodExpenses: number;
   periodExpensePieSlices: PieSlice[];
   periodExpensePieTotal: number;
-  cashFlow: CashFlowPoint[];
+  trendSeries: CashFlowPoint[];
+  comparisonSeries: CashFlowPoint[];
   periodTransactions: Transaction[];
 }
 
@@ -78,7 +83,9 @@ function ComparisonTooltip({ active, payload, label, currency }: ComparisonToolt
 export function ReportsPage({
   space,
   householdName,
-  period,
+  periodSelection,
+  onChangePeriodSelection,
+  availableYears,
   activePeriodLabel,
   currency,
   language,
@@ -86,14 +93,24 @@ export function ReportsPage({
   periodExpenses,
   periodExpensePieSlices,
   periodExpensePieTotal,
-  cashFlow,
+  trendSeries,
+  comparisonSeries,
   periodTransactions,
 }: ReportsPageProps) {
   const [trendMeasure, setTrendMeasure] = useState<CashFlowMeasure>('expenses');
   const [pieMeasure, setPieMeasure] = useState<CashFlowMeasure>('expenses');
 
   const t = getTranslations(language);
-  const periodNoun = period === 'weekly' ? t.weekly : period === 'monthly' ? t.monthly : t.yearly;
+  const period = periodSelection.granularity;
+
+  const periodNounMap: Record<PeriodGranularity, string> = {
+    daily: 'Daily',
+    weekly: t.weekly,
+    monthly: t.monthly,
+    yearly: t.yearly,
+    custom: 'Custom period',
+  };
+  const periodNoun = periodNounMap[period];
 
   const incomePie = useMemo(() => {
     if (period === 'yearly') {
@@ -111,7 +128,7 @@ export function ReportsPage({
       };
     }
     return buildTransactionPieSlices(periodTransactions, 'income', periodIncome, {
-      maxPrimary: 3,
+      maxPrimary: 4,
     });
   }, [period, space, periodIncome, periodTransactions]);
 
@@ -120,29 +137,55 @@ export function ReportsPage({
 
   const comparisonData = useMemo(
     () =>
-      cashFlow.slice(-4).map((pt) => ({
+      comparisonSeries.map((pt) => ({
         label: pt.label,
         Income: pt.income,
         Expenses: pt.expenses,
         MoneyLeft: Math.max(0, pt.income - pt.expenses),
       })),
-    [cashFlow]
+    [comparisonSeries]
   );
+
+  const comparisonSubtitle =
+    period === 'weekly'
+      ? `4-week comparison through ${activePeriodLabel}`
+      : period === 'monthly'
+        ? `4-month comparison through ${activePeriodLabel}`
+        : period === 'yearly'
+          ? `Multi-year comparison through ${activePeriodLabel}`
+          : `Selected range (${activePeriodLabel}) vs prior equal period`;
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
-      <div>
-        <h1 style={{ fontSize: 24, fontWeight: 700, letterSpacing: '-0.025em' }}>
-          {t.navReports}
-        </h1>
-        <p style={{ fontSize: 13.5, color: '#56655E', marginTop: 4 }}>
-          {space === 'personal'
-            ? `Personal analytics for ${activePeriodLabel} (${currency})`
-            : `${householdName ?? 'Household'} analytics for ${activePeriodLabel} (${currency})`}
-        </p>
+      <div
+        style={{
+          display: 'flex',
+          alignItems: 'flex-end',
+          justifyContent: 'space-between',
+          gap: 14,
+          flexWrap: 'wrap',
+        }}
+      >
+        <div>
+          <h1 style={{ fontSize: 24, fontWeight: 700, letterSpacing: '-0.025em' }}>
+            {t.navReports}
+          </h1>
+          <p style={{ fontSize: 13.5, color: '#56655E', marginTop: 4 }}>
+            {space === 'personal'
+              ? `Personal trends and comparisons for ${activePeriodLabel} (${currency})`
+              : `${householdName ?? 'Household'} trends and comparisons for ${activePeriodLabel} (${currency})`}
+          </p>
+        </div>
+
+        <PeriodControl
+          value={periodSelection}
+          onChange={onChangePeriodSelection}
+          availableYears={availableYears}
+          allowDaily={false}
+        />
       </div>
 
-      {/* Compact 2-column row: Trends + Category Breakdown */}
+      {/* Trends + Category breakdown */}
       <div
         style={{
           display: 'grid',
@@ -154,11 +197,9 @@ export function ReportsPage({
         <section className={shared.card} style={{ padding: '18px 20px' }}>
           <div className={shared.cardHeader} style={{ marginBottom: 10 }}>
             <div>
-              <h2 className={shared.cardTitle}>
-                {periodNoun} {trendMeasure === 'income' ? 'income' : 'expense'} trend
-              </h2>
+              <h2 className={shared.cardTitle}>Trends · {activePeriodLabel}</h2>
               <p className="tabular-nums" style={{ fontSize: 12.5, color: '#56655E', marginTop: 2 }}>
-                {activePeriodLabel}:{' '}
+                {periodNoun} {trendMeasure === 'income' ? 'income' : 'expenses'}:{' '}
                 <strong style={{ color: trendMeasure === 'income' ? '#1F5744' : '#A75848' }}>
                   {formatMoney(
                     trendMeasure === 'income' ? periodIncome : periodExpenses,
@@ -200,21 +241,20 @@ export function ReportsPage({
           </div>
 
           <CashFlowChart
-            data={cashFlow}
+            data={trendSeries}
             currency={currency}
             measure={trendMeasure}
-            height={190}
+            height={195}
           />
         </section>
 
         <section className={shared.card} style={{ padding: '18px 20px' }}>
           <div className={shared.cardHeader} style={{ marginBottom: 10 }}>
             <div>
-              <h2 className={shared.cardTitle}>
-                {activePeriodLabel} {pieMeasure === 'income' ? 'income' : 'spending'}
-              </h2>
-              <p style={{ fontSize: 12.5, color: '#7D8B84', marginTop: 2 }}>
-                Category breakdown (smaller grouped under Other)
+              <h2 className={shared.cardTitle}>Category breakdown · {activePeriodLabel}</h2>
+              <p style={{ fontSize: 12.5, color: '#56655E', marginTop: 2 }}>
+                {pieMeasure === 'income' ? 'Income sources' : 'Spending share'} (small categories
+                grouped under Other)
               </p>
             </div>
 
@@ -253,22 +293,18 @@ export function ReportsPage({
             slices={activePieSlices}
             totalExpenses={activePieTotal}
             currency={currency}
-            centerLabel={activePeriodLabel}
             measureLabel={pieMeasure === 'income' ? 'income' : 'expenses'}
             compact
           />
         </section>
       </div>
 
-      {/* Compact Period Comparison card */}
+      {/* Period comparison */}
       <section className={shared.card} style={{ padding: '18px 20px' }}>
         <div className={shared.cardHeader} style={{ marginBottom: 12 }}>
           <div>
-            <h2 className={shared.cardTitle}>{periodNoun} comparison</h2>
-            <p className={shared.cardSubtitle}>
-              Income, expenses, and money left across recent{' '}
-              {period === 'weekly' ? 'weeks' : period === 'monthly' ? 'months' : 'years'}
-            </p>
+            <h2 className={shared.cardTitle}>Period comparison</h2>
+            <p className={shared.cardSubtitle}>{comparisonSubtitle}</p>
           </div>
         </div>
 
