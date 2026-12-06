@@ -10,7 +10,12 @@ import {
 } from 'recharts';
 import { ChevronLeft, ChevronRight } from 'lucide-react';
 import { MONTH_OPTIONS } from '../data/sampleData';
-import { buildCategoryPieSlices, buildTransactionPieSlices } from '../lib/categoryPie';
+import {
+  buildCategoryPieSlices,
+  buildTransactionPieSlices,
+  buildYearlyCategoryPieSlices,
+  type YearOption,
+} from '../lib/categoryPie';
 import { formatMoney } from '../lib/currency';
 import type { DerivedMetrics } from '../lib/financeSelectors';
 import { getTranslations } from '../lib/i18n';
@@ -43,12 +48,6 @@ interface ReportsPageProps {
 }
 
 type ReportTab = 'trends' | 'breakdown' | 'comparison';
-
-const PERIOD_SCALE: Record<PeriodGranularity, number> = {
-  weekly: 0.24,
-  monthly: 1,
-  yearly: 11.7,
-};
 
 interface ComparisonTooltipProps {
   active?: boolean;
@@ -101,36 +100,106 @@ export function ReportsPage({
 }: ReportsPageProps) {
   const [reportTab, setReportTab] = useState<ReportTab>('trends');
   const [measure, setMeasure] = useState<CashFlowMeasure>('expenses');
+  const [selectedYear, setSelectedYear] = useState<YearOption>('2026');
 
   const t = getTranslations(language);
-  const latestPoint = cashFlow[cashFlow.length - 1];
-  const periodIncome = latestPoint?.income ?? (metrics.income || 1);
-  const scale = PERIOD_SCALE[period];
-
   const currentMonthIdx = MONTH_OPTIONS.findIndex((m) => m.key === selectedMonth);
   const activeMonthLabel = MONTH_OPTIONS[currentMonthIdx]?.label ?? 'November 2026';
 
-  const { slices: expenseSlices, totalExpenses } = useMemo(
+  const latestPoint = cashFlow[cashFlow.length - 1];
+  const weeklyIncome = latestPoint?.income ?? Math.round(metrics.income * 0.24);
+  const weeklyScale = 0.24;
+
+  const yearlyData = useMemo(
     () =>
-      buildCategoryPieSlices(metrics.categoryBudgets, space, periodIncome, {
-        scale,
+      buildYearlyCategoryPieSlices({
+        space,
+        year: selectedYear,
+        currencyMultiplier: currency === 'INR' && space === 'personal' ? 62 : 1,
         maxPrimary: 4,
       }),
-    [metrics.categoryBudgets, space, periodIncome, scale]
+    [space, selectedYear, currency]
   );
 
-  const { slices: incomeSlices, totalExpenses: totalIncomePie } = useMemo(
+  const monthlyExpensePie = useMemo(
     () =>
-      buildTransactionPieSlices(visibleTransactions, 'income', periodIncome, {
-        scale,
+      buildCategoryPieSlices(metrics.categoryBudgets, space, metrics.income, {
+        scale: 1,
         maxPrimary: 4,
       }),
-    [visibleTransactions, periodIncome, scale]
+    [metrics.categoryBudgets, space, metrics.income]
   );
 
-  const activeSlices = measure === 'income' ? incomeSlices : expenseSlices;
-  const activePieTotal = measure === 'income' ? totalIncomePie : totalExpenses;
+  const weeklyExpensePie = useMemo(
+    () =>
+      buildCategoryPieSlices(metrics.categoryBudgets, space, weeklyIncome, {
+        scale: weeklyScale,
+        maxPrimary: 4,
+      }),
+    [metrics.categoryBudgets, space, weeklyIncome]
+  );
+
+  const monthlyIncomePie = useMemo(
+    () =>
+      buildTransactionPieSlices(visibleTransactions, 'income', metrics.income, {
+        scale: 1,
+        maxPrimary: 4,
+      }),
+    [visibleTransactions, metrics.income]
+  );
+
+  const weeklyIncomePie = useMemo(
+    () =>
+      buildTransactionPieSlices(visibleTransactions, 'income', weeklyIncome, {
+        scale: weeklyScale,
+        maxPrimary: 4,
+      }),
+    [visibleTransactions, weeklyIncome]
+  );
+
+  const headerIncome =
+    period === 'yearly'
+      ? yearlyData.totalIncome
+      : period === 'weekly'
+        ? weeklyIncome
+        : metrics.income;
+
+  const headerExpenses =
+    period === 'yearly'
+      ? yearlyData.totalExpenses
+      : period === 'weekly'
+        ? weeklyExpensePie.totalExpenses
+        : monthlyExpensePie.totalExpenses;
+
+  const activeSlices =
+    measure === 'income'
+      ? period === 'yearly'
+        ? [
+            {
+              name: space === 'personal' ? 'Your income' : 'Shared contributions',
+              value: yearlyData.totalIncome,
+              pctOfExpenses: 100,
+              pctOfIncome: 100,
+              color: '#1F5744',
+            },
+          ]
+        : period === 'weekly'
+          ? weeklyIncomePie.slices
+          : monthlyIncomePie.slices
+      : period === 'yearly'
+        ? yearlyData.slices
+        : period === 'weekly'
+          ? weeklyExpensePie.slices
+          : monthlyExpensePie.slices;
+
+  const activePieTotal = measure === 'income' ? headerIncome : headerExpenses;
   const periodNoun = period === 'weekly' ? t.weekly : period === 'monthly' ? t.monthly : t.yearly;
+  const activePeriodBadge =
+    period === 'yearly'
+      ? selectedYear
+      : period === 'monthly'
+        ? activeMonthLabel
+        : 'Week of Nov 23, 2026';
 
   const comparisonData = useMemo(
     () =>
@@ -160,14 +229,11 @@ export function ReportsPage({
           </h1>
           <p style={{ fontSize: 13.5, color: '#56655E', marginTop: 4 }}>
             {space === 'personal'
-              ? `Trends, category breakdowns, and period comparisons for your personal finances (${currency}).`
-              : `Trends, category breakdowns, and period comparisons for ${
-                  householdName ?? 'this household'
-                } (${currency}).`}
+              ? `Personal trends, category breakdowns, and period comparisons (${currency}).`
+              : `${householdName ?? 'Household'} trends, category breakdowns, and period comparisons (${currency}).`}
           </p>
         </div>
 
-        {/* Unified period & section controls */}
         <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
           <div
             style={{
@@ -269,7 +335,7 @@ export function ReportsPage({
               }}
             >
               <span className="tabular-nums">
-                {t.income} {formatMoney(periodIncome, currency)}
+                {t.income} ({activePeriodBadge}): {formatMoney(headerIncome, currency)}
               </span>
             </button>
 
@@ -290,7 +356,7 @@ export function ReportsPage({
               }}
             >
               <span className="tabular-nums">
-                {t.expenses} {formatMoney(totalExpenses, currency)}
+                {t.expenses} ({activePeriodBadge}): {formatMoney(headerExpenses, currency)}
               </span>
             </button>
           </div>
@@ -305,10 +371,10 @@ export function ReportsPage({
                 </h2>
                 <p className={shared.cardSubtitle}>
                   {period === 'weekly'
-                    ? 'Last 6 weeks'
+                    ? 'Last 6 weeks (Oct – Nov 2026)'
                     : period === 'monthly'
-                      ? 'Last 6 months'
-                      : 'Last 5 years'}{' '}
+                      ? 'Last 6 months (Jun – Nov 2026)'
+                      : 'Last 5 years (2022 – 2026)'}{' '}
                   · Hover any point to inspect that period’s total
                 </p>
               </div>
@@ -330,12 +396,18 @@ export function ReportsPage({
               >
                 <div>
                   <h2 className={shared.cardTitle}>
-                    {measure === 'income' ? 'Income sources' : 'Expense breakdown'}
+                    {period === 'yearly'
+                      ? `${selectedYear} ${measure === 'income' ? 'income' : 'spending'}`
+                      : period === 'monthly'
+                        ? `${activeMonthLabel} ${measure === 'income' ? 'income' : 'spending'}`
+                        : `Weekly ${measure === 'income' ? 'income' : 'spending'}`}
                   </h2>
                   <p className={shared.cardSubtitle}>
-                    {period === 'monthly'
-                      ? `Category shares for ${activeMonthLabel}`
-                      : `${periodNoun} estimate across top categories`}
+                    {period === 'yearly'
+                      ? `Each category’s share of ${selectedYear} total (smaller categories grouped under Other)`
+                      : period === 'monthly'
+                        ? `Each category’s share of ${activeMonthLabel} total (smaller categories grouped under Other)`
+                        : 'Weekly category estimate (smaller categories grouped under Other)'}
                   </p>
                 </div>
 
@@ -354,9 +426,7 @@ export function ReportsPage({
                     <button
                       type="button"
                       disabled={currentMonthIdx >= MONTH_OPTIONS.length - 1}
-                      onClick={() =>
-                        onChangeMonth(MONTH_OPTIONS[currentMonthIdx + 1].key)
-                      }
+                      onClick={() => onChangeMonth(MONTH_OPTIONS[currentMonthIdx + 1].key)}
                       aria-label="Previous month"
                       style={{
                         width: 22,
@@ -375,9 +445,7 @@ export function ReportsPage({
                     <button
                       type="button"
                       disabled={currentMonthIdx <= 0}
-                      onClick={() =>
-                        onChangeMonth(MONTH_OPTIONS[currentMonthIdx - 1].key)
-                      }
+                      onClick={() => onChangeMonth(MONTH_OPTIONS[currentMonthIdx - 1].key)}
                       aria-label="Next month"
                       style={{
                         width: 22,
@@ -391,13 +459,55 @@ export function ReportsPage({
                     </button>
                   </div>
                 )}
+
+                {period === 'yearly' && (
+                  <div
+                    style={{
+                      display: 'inline-flex',
+                      alignItems: 'center',
+                      gap: 4,
+                      background: '#FAFAF7',
+                      border: '1px solid #E7E5DE',
+                      borderRadius: 8,
+                      padding: '3px',
+                    }}
+                    role="group"
+                    aria-label="Select year"
+                  >
+                    {(['2026', '2025'] as YearOption[]).map((yr) => (
+                      <button
+                        key={yr}
+                        type="button"
+                        onClick={() => setSelectedYear(yr)}
+                        style={{
+                          padding: '4px 10px',
+                          borderRadius: 6,
+                          fontSize: 12.5,
+                          fontWeight: selectedYear === yr ? 600 : 500,
+                          background: selectedYear === yr ? '#FFFFFF' : 'transparent',
+                          color: selectedYear === yr ? '#1A2922' : '#56655E',
+                          boxShadow:
+                            selectedYear === yr ? '0 1px 2px rgba(26,41,34,0.06)' : 'none',
+                        }}
+                      >
+                        {yr}
+                      </button>
+                    ))}
+                  </div>
+                )}
               </div>
 
               <CategorySpendingPie
                 slices={activeSlices}
                 totalExpenses={activePieTotal}
                 currency={currency}
-                centerLabel={measure === 'income' ? t.income : t.expenses}
+                centerLabel={
+                  period === 'yearly'
+                    ? `${selectedYear} total`
+                    : measure === 'income'
+                      ? t.income
+                      : t.expenses
+                }
                 measureLabel={measure === 'income' ? 'income' : 'expenses'}
               />
             </div>
@@ -455,13 +565,23 @@ export function ReportsPage({
                         <td style={{ padding: '10px 6px', fontWeight: 600 }}>{row.label}</td>
                         <td
                           className="tabular-nums"
-                          style={{ padding: '10px 6px', textAlign: 'right', color: '#1F5744', fontWeight: 600 }}
+                          style={{
+                            padding: '10px 6px',
+                            textAlign: 'right',
+                            color: '#1F5744',
+                            fontWeight: 600,
+                          }}
                         >
                           {formatMoney(row.Income, currency)}
                         </td>
                         <td
                           className="tabular-nums"
-                          style={{ padding: '10px 6px', textAlign: 'right', color: '#A75848', fontWeight: 600 }}
+                          style={{
+                            padding: '10px 6px',
+                            textAlign: 'right',
+                            color: '#A75848',
+                            fontWeight: 600,
+                          }}
                         >
                           {formatMoney(row.Expenses, currency)}
                         </td>

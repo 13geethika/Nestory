@@ -632,6 +632,7 @@ export function App() {
             <OverviewPage
               space={space}
               activeHousehold={activeHousehold}
+              selectedMonth={selectedMonth}
               currency={activeCurrency}
               country={activeCountry}
               language={currentUser.language}
