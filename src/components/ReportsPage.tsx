@@ -9,16 +9,16 @@ import type {
   CurrencyCode,
   LanguageCode,
   PeriodGranularity,
+  SpaceKind,
   Transaction,
-  ViewMode,
 } from '../types/finance';
 import { CashFlowChart } from './CashFlowChart';
 import { CategorySpendingPie } from './CategorySpendingPie';
 import shared from './SharedStyles.module.css';
 
 interface ReportsPageProps {
-  viewMode: ViewMode;
-  onChangeViewMode: (mode: ViewMode) => void;
+  space: SpaceKind;
+  householdName?: string;
   period: PeriodGranularity;
   onChangePeriod: (period: PeriodGranularity) => void;
   currency: CurrencyCode;
@@ -26,7 +26,6 @@ interface ReportsPageProps {
   metrics: DerivedMetrics;
   cashFlow: CashFlowPoint[];
   visibleTransactions: Transaction[];
-  onNavigateBudgets: () => void;
 }
 
 const PERIOD_SCALE: Record<PeriodGranularity, number> = {
@@ -36,8 +35,8 @@ const PERIOD_SCALE: Record<PeriodGranularity, number> = {
 };
 
 export function ReportsPage({
-  viewMode,
-  onChangeViewMode,
+  space,
+  householdName,
   period,
   onChangePeriod,
   currency,
@@ -45,9 +44,8 @@ export function ReportsPage({
   metrics,
   cashFlow,
   visibleTransactions,
-  onNavigateBudgets,
 }: ReportsPageProps) {
-  const [reportTab, setReportTab] = useState<'stats' | 'trend'>('stats');
+  const [reportTab, setReportTab] = useState<'pie' | 'trend'>('pie');
   const [measure, setMeasure] = useState<CashFlowMeasure>('expenses');
 
   const t = getTranslations(language);
@@ -57,11 +55,11 @@ export function ReportsPage({
 
   const { slices: expenseSlices, totalExpenses } = useMemo(
     () =>
-      buildCategoryPieSlices(metrics.categoryBudgets, viewMode, periodIncome, {
+      buildCategoryPieSlices(metrics.categoryBudgets, space, periodIncome, {
         scale,
         maxPrimary: 4,
       }),
-    [metrics.categoryBudgets, viewMode, periodIncome, scale]
+    [metrics.categoryBudgets, space, periodIncome, scale]
   );
 
   const { slices: incomeSlices, totalExpenses: totalIncomePie } = useMemo(
@@ -75,7 +73,6 @@ export function ReportsPage({
 
   const activeSlices = measure === 'income' ? incomeSlices : expenseSlices;
   const activePieTotal = measure === 'income' ? totalIncomePie : totalExpenses;
-
   const periodNoun = period === 'weekly' ? t.weekly : period === 'monthly' ? t.monthly : t.yearly;
 
   return (
@@ -91,16 +88,16 @@ export function ReportsPage({
       >
         <div>
           <h1 style={{ fontSize: 24, fontWeight: 700, letterSpacing: '-0.025em' }}>
-            {t.navReports} &amp; Stats
+            {t.navReports}
           </h1>
           <p style={{ fontSize: 13.5, color: '#56655E', marginTop: 4 }}>
-            Where {viewMode === 'household' ? 'household' : 'your personal'} income and expenses are
-            distributed ({currency}).
+            {space === 'personal'
+              ? `Your personal income and spending breakdown (${currency}).`
+              : `Shared spending breakdown for ${householdName ?? 'this household'} (${currency}).`}
           </p>
         </div>
 
         <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
-          {/* Stats | Budget | Trend switcher matching mobile Image 1 & 4 */}
           <div
             style={{
               display: 'inline-flex',
@@ -112,17 +109,17 @@ export function ReportsPage({
           >
             <button
               type="button"
-              onClick={() => setReportTab('stats')}
+              onClick={() => setReportTab('pie')}
               style={{
                 padding: '6px 12px',
                 borderRadius: 7.5,
                 fontSize: 12.5,
-                fontWeight: reportTab === 'stats' ? 600 : 500,
-                background: reportTab === 'stats' ? '#FFFFFF' : 'transparent',
-                color: reportTab === 'stats' ? '#1A2922' : '#56655E',
+                fontWeight: reportTab === 'pie' ? 600 : 500,
+                background: reportTab === 'pie' ? '#FFFFFF' : 'transparent',
+                color: reportTab === 'pie' ? '#1A2922' : '#56655E',
               }}
             >
-              Stats
+              Category pie
             </button>
             <button
               type="button"
@@ -137,19 +134,6 @@ export function ReportsPage({
               }}
             >
               Trend
-            </button>
-            <button
-              type="button"
-              onClick={onNavigateBudgets}
-              style={{
-                padding: '6px 12px',
-                borderRadius: 7.5,
-                fontSize: 12.5,
-                fontWeight: 500,
-                color: '#56655E',
-              }}
-            >
-              Budget
             </button>
           </div>
 
@@ -180,38 +164,9 @@ export function ReportsPage({
               </button>
             ))}
           </div>
-
-          <div
-            style={{
-              display: 'inline-flex',
-              background: '#EFEDE6',
-              border: '1px solid #E7E5DE',
-              borderRadius: 10,
-              padding: 3,
-            }}
-          >
-            {(['household', 'personal'] as ViewMode[]).map((mode) => (
-              <button
-                key={mode}
-                type="button"
-                onClick={() => onChangeViewMode(mode)}
-                style={{
-                  padding: '6px 13px',
-                  borderRadius: 7.5,
-                  fontSize: 12.5,
-                  fontWeight: viewMode === mode ? 600 : 500,
-                  background: viewMode === mode ? '#FFFFFF' : 'transparent',
-                  color: viewMode === mode ? '#1A2922' : '#56655E',
-                }}
-              >
-                {mode === 'household' ? t.householdView : t.personalView}
-              </button>
-            ))}
-          </div>
         </div>
       </div>
 
-      {/* Main Stats / Trend Card with mobile-aligned Income $X | Exp. $Y dual tab header */}
       <section className={shared.card} style={{ padding: 0, overflow: 'hidden' }}>
         <div
           style={{
@@ -266,7 +221,7 @@ export function ReportsPage({
         </div>
 
         <div style={{ padding: '22px 24px' }}>
-          {reportTab === 'stats' ? (
+          {reportTab === 'pie' ? (
             <CategorySpendingPie
               slices={activeSlices}
               totalExpenses={activePieTotal}

@@ -1,5 +1,6 @@
 import { useState } from 'react';
-import { Bell, ChevronLeft, ChevronRight, Menu, Plus } from 'lucide-react';
+import { Bell, ChevronLeft, ChevronRight, Lock, Menu, Plus, Users } from 'lucide-react';
+import { MONTH_OPTIONS } from '../data/sampleData';
 import { getTranslations } from '../lib/i18n';
 import type {
   CurrencyCode,
@@ -7,11 +8,13 @@ import type {
   MonthKey,
   NavPage,
   NotificationItem,
+  SpaceKind,
 } from '../types/finance';
-import { MONTH_OPTIONS } from '../data/sampleData';
 import styles from './TopBar.module.css';
 
 interface TopBarProps {
+  space: SpaceKind;
+  householdName?: string;
   activePage: NavPage;
   selectedMonth: MonthKey;
   onChangeMonth: (month: MonthKey) => void;
@@ -26,6 +29,8 @@ interface TopBarProps {
 }
 
 export function TopBar({
+  space,
+  householdName,
   activePage,
   selectedMonth,
   onChangeMonth,
@@ -41,8 +46,17 @@ export function TopBar({
   const [notifOpen, setNotifOpen] = useState(false);
   const unreadCount = notifications.filter((n) => n.unread).length;
   const t = getTranslations(language);
+
+  const pageLabels: Record<NavPage, string> = {
+    overview: t.navOverview,
+    transactions: t.navTransactions,
+    budgets: t.navBudgets,
+    goals: t.navGoals,
+    reports: t.navReports,
+    splits: t.navSplits,
+  };
+
   const currentMonthIdx = MONTH_OPTIONS.findIndex((m) => m.key === selectedMonth);
-  const currentMonthLabel = MONTH_OPTIONS[currentMonthIdx]?.label ?? 'Nov 2026';
 
   const handlePrevMonth = () => {
     if (currentMonthIdx < MONTH_OPTIONS.length - 1) {
@@ -54,14 +68,6 @@ export function TopBar({
     if (currentMonthIdx > 0) {
       onChangeMonth(MONTH_OPTIONS[currentMonthIdx - 1].key);
     }
-  };
-
-  const pageLabels: Record<NavPage, string> = {
-    overview: t.navOverview,
-    transactions: t.navTransactions,
-    budgets: t.navBudgets,
-    splits: t.navSplits,
-    reports: t.navReports,
   };
 
   return (
@@ -77,10 +83,31 @@ export function TopBar({
         </button>
 
         <div className={styles.breadcrumb}>
-          <span className={styles.breadcrumbRoot}>{t.workspace}</span>
+          <span className={styles.breadcrumbRoot}>
+            {space === 'personal' ? t.personalSpace : householdName ?? t.householdSpace}
+          </span>
           <span className={styles.breadcrumbSep}>/</span>
           <span className={styles.breadcrumbCurrent}>{pageLabels[activePage]}</span>
         </div>
+
+        <span
+          style={{
+            display: 'inline-flex',
+            alignItems: 'center',
+            gap: 5,
+            padding: '3px 9px',
+            borderRadius: 999,
+            fontSize: 11.5,
+            fontWeight: 600,
+            background: space === 'personal' ? '#E8F1EC' : '#F7F1E2',
+            color: space === 'personal' ? '#1F5744' : '#9C7222',
+            border: space === 'personal' ? '1px solid #CDE0D5' : '1px solid #E8D9B5',
+            whiteSpace: 'nowrap',
+          }}
+        >
+          {space === 'personal' ? <Lock size={11} /> : <Users size={11} />}
+          <span>{space === 'personal' ? 'Private' : 'Shared space'}</span>
+        </span>
       </div>
 
       <div className={styles.right}>
@@ -88,7 +115,7 @@ export function TopBar({
           className={styles.currencySwitch}
           role="group"
           aria-label="Currency selector"
-          title={canChangeCurrency ? 'Change household currency' : 'Managed by household owner'}
+          title={canChangeCurrency ? 'Switch currency' : 'Managed by household owner'}
         >
           <button
             type="button"
@@ -150,7 +177,6 @@ export function TopBar({
               cursor: 'pointer',
               textAlign: 'center',
             }}
-            title={currentMonthLabel}
           >
             {MONTH_OPTIONS.map((m) => (
               <option key={m.key} value={m.key}>
@@ -203,7 +229,7 @@ export function TopBar({
               <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
                 {notifications.length === 0 ? (
                   <p style={{ fontSize: 12, color: '#7D8B84', padding: '8px 4px' }}>
-                    No notifications for this household.
+                    No notifications in this space.
                   </p>
                 ) : (
                   notifications.map((n) => (

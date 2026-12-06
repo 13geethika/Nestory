@@ -11,9 +11,9 @@ import type {
   MonthKey,
   PaymentMethod,
   SavingsGoal,
+  SpaceKind,
   Transaction,
   TransactionKind,
-  ViewMode,
   Visibility,
 } from '../types/finance';
 import shared from './SharedStyles.module.css';
@@ -51,7 +51,9 @@ function inferMonthKey(isoDate: string, fallback: MonthKey): MonthKey {
 interface TransactionModalProps {
   open: boolean;
   onClose: () => void;
-  household: Household;
+  space: SpaceKind;
+  households: Household[];
+  activeHousehold: Household | null;
   currentUser: Member;
   currency: CurrencyCode;
   selectedMonth: MonthKey;
@@ -62,7 +64,9 @@ interface TransactionModalProps {
 export function TransactionModal({
   open,
   onClose,
-  household,
+  space,
+  households,
+  activeHousehold,
   currentUser,
   currency,
   selectedMonth,
@@ -76,25 +80,30 @@ export function TransactionModal({
         ? '2026-09-25'
         : '2026-11-29';
 
+  const defaultVisibility: Visibility =
+    editingTx?.visibility ?? (space === 'household' && activeHousehold ? 'shared' : 'personal');
+
   const [title, setTitle] = useState(editingTx?.title ?? '');
   const [amount, setAmount] = useState(editingTx ? String(editingTx.amount) : '');
   const [kind, setKind] = useState<TransactionKind>(editingTx?.kind ?? 'expense');
-  const [category, setCategory] = useState(
-    editingTx
-      ? editingTx.category
-      : 'Groceries'
-  );
+  const [category, setCategory] = useState(editingTx ? editingTx.category : 'Groceries');
   const [occurredOn, setOccurredOn] = useState(editingTx?.occurredOn ?? defaultDate);
   const [paymentMethod, setPaymentMethod] = useState<PaymentMethod>(
     editingTx?.paymentMethod ?? (currency === 'INR' ? 'UPI' : 'Debit or credit card')
   );
-  // PERSONAL-07: Personal entries are private by default
-  const [visibility, setVisibility] = useState<Visibility>(editingTx?.visibility ?? 'private');
+  // New transactions are Personal by default when opened in Personal space
+  const [visibility, setVisibility] = useState<Visibility>(defaultVisibility);
+  const [targetHouseholdId, setTargetHouseholdId] = useState(
+    editingTx?.householdId ?? activeHousehold?.id ?? households[0]?.id ?? ''
+  );
   const [note, setNote] = useState(editingTx?.note ?? '');
   const [error, setError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
 
   if (!open) return null;
+
+  const targetHousehold = households.find((h) => h.id === targetHouseholdId) ?? households[0];
+  const hasHousehold = households.length > 0;
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
@@ -108,15 +117,19 @@ export function TransactionModal({
       setError('Please enter an amount greater than 0.');
       return;
     }
+    if (visibility === 'shared' && !targetHousehold) {
+      setError('Create or join a household before sharing a transaction.');
+      return;
+    }
 
     setSubmitting(true);
     onSave(
       {
-        householdId: household.id,
+        householdId: visibility === 'shared' ? targetHousehold?.id : undefined,
         monthKey: inferMonthKey(occurredOn, selectedMonth),
         occurredOn,
         title: title.trim(),
-        category: kind === 'income' ? 'Income' : category,
+        category,
         kind,
         visibility,
         payerId: editingTx ? editingTx.payerId : currentUser.id,
@@ -131,18 +144,16 @@ export function TransactionModal({
     onClose();
   };
 
-  const coMembers = household.members.map((m) => m.firstName).join(', ');
-
   return (
     <div className={styles.overlay} role="dialog" aria-modal="true" aria-label="Transaction form">
       <div className={styles.dialog}>
         <div className={styles.header}>
           <div>
             <h2 className={styles.title}>
-              {editingTx ? 'Edit entry' : kind === 'income' ? 'Income' : 'Expense'}
+              {editingTx ? 'Edit transaction' : 'Add transaction'}
             </h2>
             <p className={styles.subtitle}>
-              Manual tracking only. Private by default unless shared with {household.name}.
+              Personal by default. Share with a household only when you choose.
             </p>
           </div>
           <button type="button" className={styles.closeBtn} onClick={onClose} aria-label="Close">
@@ -150,7 +161,6 @@ export function TransactionModal({
           </button>
         </div>
 
-        {/* Income | Expense segmented switcher matching mobile Image 3 */}
         <div
           style={{
             display: 'grid',
@@ -162,24 +172,6 @@ export function TransactionModal({
             border: '1px solid #E7E5DE',
           }}
         >
-          <button
-            type="button"
-            onClick={() => {
-              setKind('income');
-              setCategory('Salary');
-            }}
-            style={{
-              padding: '7px 10px',
-              borderRadius: 7.5,
-              fontSize: 13,
-              fontWeight: 600,
-              background: kind === 'income' ? '#FFFFFF' : 'transparent',
-              color: kind === 'income' ? '#1F5744' : '#56655E',
-              boxShadow: kind === 'income' ? '0 1px 2px rgba(26,41,34,0.06)' : 'none',
-            }}
-          >
-            Income
-          </button>
           <button
             type="button"
             onClick={() => {
@@ -197,6 +189,24 @@ export function TransactionModal({
             }}
           >
             Expense
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              setKind('income');
+              setCategory('Salary');
+            }}
+            style={{
+              padding: '7px 10px',
+              borderRadius: 7.5,
+              fontSize: 13,
+              fontWeight: 600,
+              background: kind === 'income' ? '#FFFFFF' : 'transparent',
+              color: kind === 'income' ? '#1F5744' : '#56655E',
+              boxShadow: kind === 'income' ? '0 1px 2px rgba(26,41,34,0.06)' : 'none',
+            }}
+          >
+            Income
           </button>
         </div>
 
@@ -273,7 +283,7 @@ export function TransactionModal({
           <div className={styles.twoCol}>
             <div className={styles.field}>
               <label className={styles.label} htmlFor="tx-method">
-                Account
+                Account / Method
               </label>
               <select
                 id="tx-method"
@@ -300,68 +310,93 @@ export function TransactionModal({
                 required
                 value={title}
                 onChange={(e) => setTitle(e.target.value)}
-                placeholder="e.g. Farm Boy groceries"
+                placeholder="e.g. Weekly groceries"
               />
             </div>
           </div>
 
           <div className={styles.field}>
-            <span className={styles.label}>Visibility (Private by default)</span>
+            <span className={styles.label}>Visibility</span>
             <div className={styles.visibilityRow}>
               <button
                 type="button"
-                onClick={() => setVisibility('private')}
+                onClick={() => setVisibility('personal')}
                 className={`${styles.visibilityOption} ${
-                  visibility === 'private' ? styles.visibilityOptionActive : ''
+                  visibility === 'personal' ? styles.visibilityOptionActive : ''
                 }`}
               >
                 <div style={{ display: 'flex', alignItems: 'center', gap: 6, fontWeight: 600 }}>
                   <Lock size={14} color="#56655E" />
-                  <span>Private</span>
+                  <span>Personal</span>
                 </div>
                 <div style={{ fontSize: 11.5, color: '#56655E', marginTop: 3 }}>
-                  Visible only to {currentUser.firstName}
+                  Private to {currentUser.firstName} only
                 </div>
               </button>
 
               <button
                 type="button"
-                onClick={() => setVisibility('shared')}
+                disabled={!hasHousehold}
+                onClick={() => hasHousehold && setVisibility('shared')}
                 className={`${styles.visibilityOption} ${
                   visibility === 'shared' ? styles.visibilityOptionActive : ''
                 }`}
+                style={!hasHousehold ? { opacity: 0.55, cursor: 'not-allowed' } : undefined}
               >
                 <div style={{ display: 'flex', alignItems: 'center', gap: 6, fontWeight: 600 }}>
                   <Users size={14} color="#1F5744" />
-                  <span>Shared with household</span>
+                  <span>Shared</span>
                 </div>
                 <div style={{ fontSize: 11.5, color: '#56655E', marginTop: 3 }}>
-                  Included in {household.name}
+                  {hasHousehold ? 'Share with household' : 'Join a household first'}
                 </div>
               </button>
             </div>
           </div>
 
-          {visibility === 'shared' && (
-            <div
-              style={{
-                padding: '9px 11px',
-                borderRadius: 9,
-                background: '#E8F1EC',
-                border: '1px solid #CDE0D5',
-                display: 'flex',
-                gap: 8,
-                fontSize: 12,
-                color: '#1A2922',
-                lineHeight: 1.4,
-              }}
-            >
-              <Info size={15} color="#1F5744" style={{ flexShrink: 0, marginTop: 1 }} />
-              <span>
-                All members of <strong>{household.name}</strong> ({coMembers}) will be able to see
-                this {kind} and it will update shared household totals.
-              </span>
-            </div>
+          {visibility === 'shared' && targetHousehold && (
+            <>
+              {households.length > 1 && (
+                <div className={styles.field}>
+                  <label className={styles.label} htmlFor="tx-hh">
+                    Share with household
+                  </label>
+                  <select
+                    id="tx-hh"
+                    className={styles.select}
+                    value={targetHousehold.id}
+                    onChange={(e) => setTargetHouseholdId(e.target.value)}
+                  >
+                    {households.map((h) => (
+                      <option key={h.id} value={h.id}>
+                        {h.name} ({h.currency})
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              )}
+
+              <div
+                style={{
+                  padding: '9px 11px',
+                  borderRadius: 9,
+                  background: '#E8F1EC',
+                  border: '1px solid #CDE0D5',
+                  display: 'flex',
+                  gap: 8,
+                  fontSize: 12,
+                  color: '#1A2922',
+                  lineHeight: 1.4,
+                }}
+              >
+                <Info size={15} color="#1F5744" style={{ flexShrink: 0, marginTop: 1 }} />
+                <span>
+                  Members of <strong>{targetHousehold.name}</strong> (
+                  {targetHousehold.members.map((m) => m.firstName).join(', ')}) will see this entry,
+                  and it will count toward household totals.
+                </span>
+              </div>
+            </>
           )}
 
           <div className={styles.field}>
@@ -374,7 +409,7 @@ export function TransactionModal({
               type="text"
               value={note}
               onChange={(e) => setNote(e.target.value)}
-              placeholder="Optional note (kept in the language you enter)"
+              placeholder="Optional note"
             />
           </div>
 
@@ -385,7 +420,7 @@ export function TransactionModal({
               Cancel
             </button>
             <button type="submit" className={shared.primaryBtn} disabled={submitting}>
-              {submitting ? 'Saving...' : editingTx ? 'Update entry' : 'Save entry'}
+              {submitting ? 'Saving...' : editingTx ? 'Update entry' : 'Save transaction'}
             </button>
           </div>
         </form>
@@ -394,16 +429,25 @@ export function TransactionModal({
   );
 }
 
-interface CreateHouseholdModalProps {
+interface HouseholdActionModalProps {
   open: boolean;
   onClose: () => void;
   onCreate: (name: string, country: CountryCode, currency: CurrencyCode) => void;
+  onJoinByCode: (inviteCode: string) => string | null;
 }
 
-export function CreateHouseholdModal({ open, onClose, onCreate }: CreateHouseholdModalProps) {
+export function HouseholdActionModal({
+  open,
+  onClose,
+  onCreate,
+  onJoinByCode,
+}: HouseholdActionModalProps) {
+  const [mode, setMode] = useState<'create' | 'join'>('create');
   const [name, setName] = useState('');
   const [country, setCountry] = useState<CountryCode>('CA');
   const [currency, setCurrency] = useState<CurrencyCode>('CAD');
+  const [inviteCode, setInviteCode] = useState('');
+  const [joinError, setJoinError] = useState<string | null>(null);
 
   if (!open) return null;
 
@@ -412,7 +456,7 @@ export function CreateHouseholdModal({ open, onClose, onCreate }: CreateHousehol
     setCurrency(nextCountry === 'IN' ? 'INR' : 'CAD');
   };
 
-  const handleSubmit = (e: React.FormEvent) => {
+  const handleCreateSubmit = (e: React.FormEvent) => {
     e.preventDefault();
     if (!name.trim()) return;
     onCreate(name.trim(), country, currency);
@@ -420,14 +464,28 @@ export function CreateHouseholdModal({ open, onClose, onCreate }: CreateHousehol
     onClose();
   };
 
+  const handleJoinSubmit = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!inviteCode.trim()) return;
+    const err = onJoinByCode(inviteCode.trim());
+    if (err) {
+      setJoinError(err);
+      return;
+    }
+    setInviteCode('');
+    setJoinError(null);
+    onClose();
+  };
+
   return (
-    <div className={styles.overlay} role="dialog" aria-modal="true" aria-label="Create household">
+    <div className={styles.overlay} role="dialog" aria-modal="true" aria-label="Create or join a household">
       <div className={styles.dialog}>
         <div className={styles.header}>
           <div>
-            <h2 className={styles.title}>Create a household</h2>
+            <h2 className={styles.title}>Create or join a household</h2>
             <p className={styles.subtitle}>
-              Country sets the suggested currency, which you can customize anytime.
+              Households are optional shared spaces. Your personal transactions stay private unless
+              you share them.
             </p>
           </div>
           <button type="button" className={styles.closeBtn} onClick={onClose} aria-label="Close">
@@ -435,63 +493,135 @@ export function CreateHouseholdModal({ open, onClose, onCreate }: CreateHousehol
           </button>
         </div>
 
-        <form className={styles.form} onSubmit={handleSubmit}>
-          <div className={styles.field}>
-            <label className={styles.label} htmlFor="hh-name">
-              Household name
-            </label>
-            <input
-              id="hh-name"
-              className={styles.input}
-              type="text"
-              required
-              value={name}
-              onChange={(e) => setName(e.target.value)}
-              placeholder="e.g. Maple Street Home"
-            />
-          </div>
+        <div
+          style={{
+            display: 'grid',
+            gridTemplateColumns: '1fr 1fr',
+            gap: 8,
+            background: '#F4F3EE',
+            padding: 4,
+            borderRadius: 10,
+            border: '1px solid #E7E5DE',
+          }}
+        >
+          <button
+            type="button"
+            onClick={() => setMode('create')}
+            style={{
+              padding: '7px 10px',
+              borderRadius: 7.5,
+              fontSize: 13,
+              fontWeight: 600,
+              background: mode === 'create' ? '#FFFFFF' : 'transparent',
+              color: mode === 'create' ? '#1F5744' : '#56655E',
+            }}
+          >
+            Create household
+          </button>
+          <button
+            type="button"
+            onClick={() => setMode('join')}
+            style={{
+              padding: '7px 10px',
+              borderRadius: 7.5,
+              fontSize: 13,
+              fontWeight: 600,
+              background: mode === 'join' ? '#FFFFFF' : 'transparent',
+              color: mode === 'join' ? '#1F5744' : '#56655E',
+            }}
+          >
+            Join with invite
+          </button>
+        </div>
 
-          <div className={styles.twoCol}>
+        {mode === 'create' ? (
+          <form className={styles.form} onSubmit={handleCreateSubmit}>
             <div className={styles.field}>
-              <label className={styles.label} htmlFor="hh-country">
-                Country
+              <label className={styles.label} htmlFor="hh-name">
+                Household name
               </label>
-              <select
-                id="hh-country"
-                className={styles.select}
-                value={country}
-                onChange={(e) => handleCountryChange(e.target.value as CountryCode)}
-              >
-                <option value="CA">Canada</option>
-                <option value="IN">India</option>
-              </select>
+              <input
+                id="hh-name"
+                className={styles.input}
+                type="text"
+                required
+                value={name}
+                onChange={(e) => setName(e.target.value)}
+                placeholder="e.g. Maple Street Home"
+              />
             </div>
 
-            <div className={styles.field}>
-              <label className={styles.label} htmlFor="hh-currency">
-                Primary currency
-              </label>
-              <select
-                id="hh-currency"
-                className={styles.select}
-                value={currency}
-                onChange={(e) => setCurrency(e.target.value as CurrencyCode)}
-              >
-                <option value="CAD">CAD (CA$)</option>
-                <option value="INR">INR (₹)</option>
-              </select>
-            </div>
-          </div>
+            <div className={styles.twoCol}>
+              <div className={styles.field}>
+                <label className={styles.label} htmlFor="hh-country">
+                  Country
+                </label>
+                <select
+                  id="hh-country"
+                  className={styles.select}
+                  value={country}
+                  onChange={(e) => handleCountryChange(e.target.value as CountryCode)}
+                >
+                  <option value="CA">Canada</option>
+                  <option value="IN">India</option>
+                </select>
+              </div>
 
-          <div className={styles.footer}>
-            <button type="button" className={shared.secondaryBtn} onClick={onClose}>
-              Cancel
-            </button>
-            <button type="submit" className={shared.primaryBtn}>
-              Create household
-            </button>
-          </div>
-        </form>
+              <div className={styles.field}>
+                <label className={styles.label} htmlFor="hh-currency">
+                  Household currency
+                </label>
+                <select
+                  id="hh-currency"
+                  className={styles.select}
+                  value={currency}
+                  onChange={(e) => setCurrency(e.target.value as CurrencyCode)}
+                >
+                  <option value="CAD">CAD (CA$)</option>
+                  <option value="INR">INR (₹)</option>
+                </select>
+              </div>
+            </div>
+
+            <div className={styles.footer}>
+              <button type="button" className={shared.secondaryBtn} onClick={onClose}>
+                Cancel
+              </button>
+              <button type="submit" className={shared.primaryBtn}>
+                Create household
+              </button>
+            </div>
+          </form>
+        ) : (
+          <form className={styles.form} onSubmit={handleJoinSubmit}>
+            <div className={styles.field}>
+              <label className={styles.label} htmlFor="hh-invite-code">
+                Invitation link or household name
+              </label>
+              <input
+                id="hh-invite-code"
+                className={styles.input}
+                type="text"
+                required
+                value={inviteCode}
+                onChange={(e) => {
+                  setInviteCode(e.target.value);
+                  setJoinError(null);
+                }}
+                placeholder="e.g. hh-patel or https://nestwise.app/join/..."
+              />
+            </div>
+            {joinError && <div style={{ fontSize: 12.5, color: '#A75848' }}>{joinError}</div>}
+            <div className={styles.footer}>
+              <button type="button" className={shared.secondaryBtn} onClick={onClose}>
+                Cancel
+              </button>
+              <button type="submit" className={shared.primaryBtn}>
+                Join household
+              </button>
+            </div>
+          </form>
+        )}
       </div>
     </div>
   );
@@ -524,7 +654,8 @@ export function InviteMemberModal({
 
   if (!open) return null;
 
-  const isOwner = currentUser.role === 'owner';
+  const myMemberRecord = household.members.find((m) => m.id === currentUser.id);
+  const isOwner = myMemberRecord?.role === 'owner';
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
@@ -546,8 +677,8 @@ export function InviteMemberModal({
           <div>
             <h2 className={styles.title}>Members &amp; invitations</h2>
             <p className={styles.subtitle}>
-              Invitees must accept before seeing {household.name}’s shared totals. Private items
-              stay private.
+              Invitees must accept before seeing {household.name}’s shared finances. Personal
+              transactions remain private.
             </p>
           </div>
           <button type="button" className={styles.closeBtn} onClick={onClose} aria-label="Close">
@@ -555,7 +686,6 @@ export function InviteMemberModal({
           </button>
         </div>
 
-        {/* Current members */}
         <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
           <div style={{ fontSize: 12, fontWeight: 600, color: '#56655E' }}>
             Current members ({household.members.length})
@@ -694,27 +824,26 @@ export function InviteMemberModal({
 interface NewGoalModalProps {
   open: boolean;
   onClose: () => void;
-  householdId: string;
+  space: SpaceKind;
+  householdId?: string;
   currentUser: Member;
   currency: CurrencyCode;
-  viewMode: ViewMode;
   onAddGoal: (goal: Omit<SavingsGoal, 'id'>) => void;
 }
 
 export function NewGoalModal({
   open,
   onClose,
+  space,
   householdId,
   currentUser,
   currency,
-  viewMode,
   onAddGoal,
 }: NewGoalModalProps) {
   const [title, setTitle] = useState('');
   const [target, setTarget] = useState('');
   const [initialAmount, setInitialAmount] = useState('0');
   const [targetDate, setTargetDate] = useState('2027-06-30');
-  const [scope, setScope] = useState<ViewMode>(viewMode);
 
   if (!open) return null;
 
@@ -739,9 +868,9 @@ export function NewGoalModal({
         : [];
 
     onAddGoal({
-      householdId,
+      householdId: space === 'household' ? householdId : undefined,
       ownerId: currentUser.id,
-      scope,
+      scope: space,
       title: title.trim(),
       targetAmount: Math.round(targetNum),
       targetDate,
@@ -761,7 +890,9 @@ export function NewGoalModal({
           <div>
             <h2 className={styles.title}>New savings goal</h2>
             <p className={styles.subtitle}>
-              Tracking goal in {currency}. Nestwise does not hold or transfer money.
+              {space === 'personal'
+                ? `Private goal in ${currency}. Only visible to you.`
+                : `Shared household goal in ${currency}.`}
             </p>
           </div>
           <button type="button" className={styles.closeBtn} onClick={onClose} aria-label="Close">
@@ -781,7 +912,7 @@ export function NewGoalModal({
               required
               value={title}
               onChange={(e) => setTitle(e.target.value)}
-              placeholder="e.g. Family vacation fund"
+              placeholder="e.g. Emergency reserve"
             />
           </div>
 
@@ -817,35 +948,18 @@ export function NewGoalModal({
             </div>
           </div>
 
-          <div className={styles.twoCol}>
-            <div className={styles.field}>
-              <label className={styles.label} htmlFor="goal-date">
-                Target date
-              </label>
-              <input
-                id="goal-date"
-                className={styles.input}
-                type="date"
-                required
-                value={targetDate}
-                onChange={(e) => setTargetDate(e.target.value)}
-              />
-            </div>
-
-            <div className={styles.field}>
-              <label className={styles.label} htmlFor="goal-scope">
-                Visibility
-              </label>
-              <select
-                id="goal-scope"
-                className={styles.select}
-                value={scope}
-                onChange={(e) => setScope(e.target.value as ViewMode)}
-              >
-                <option value="household">Shared with household</option>
-                <option value="personal">Private personal goal</option>
-              </select>
-            </div>
+          <div className={styles.field}>
+            <label className={styles.label} htmlFor="goal-date">
+              Target date
+            </label>
+            <input
+              id="goal-date"
+              className={styles.input}
+              type="date"
+              required
+              value={targetDate}
+              onChange={(e) => setTargetDate(e.target.value)}
+            />
           </div>
 
           <div className={styles.footer}>

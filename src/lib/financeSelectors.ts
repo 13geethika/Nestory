@@ -7,10 +7,10 @@ import type {
   MonthKey,
   PeriodGranularity,
   SavingsGoal,
+  SpaceKind,
   SplitAllocation,
   SplitMethod,
   Transaction,
-  ViewMode,
 } from '../types/finance';
 
 export interface DerivedMetrics {
@@ -34,22 +34,24 @@ function getToneForUsage(spent: number, limit: number): BudgetTone {
   return 'forest';
 }
 
-export function getVisibleTransactions(
-  transactions: Transaction[],
-  householdId: string,
-  monthKey: MonthKey,
-  viewMode: ViewMode,
-  currentUserId: string
-): Transaction[] {
+export function getVisibleTransactions(params: {
+  transactions: Transaction[];
+  space: SpaceKind;
+  householdId?: string;
+  monthKey: MonthKey;
+  currentUserId: string;
+}): Transaction[] {
+  const { transactions, space, householdId, monthKey, currentUserId } = params;
+
   return transactions
-    .filter((tx) => tx.householdId === householdId && tx.monthKey === monthKey)
+    .filter((tx) => tx.monthKey === monthKey)
     .filter((tx) => {
-      if (viewMode === 'household') {
-        // PRIV-02 & PRIV-03: Private entries never appear in household view
-        return tx.visibility === 'shared';
+      if (space === 'personal') {
+        // Personal space shows ONLY the signed-in user's own entries (Personal + their Shared items)
+        return tx.payerId === currentUserId;
       }
-      // Personal view shows the signed-in member's private entries and their shared contributions
-      return tx.payerId === currentUserId;
+      // Household space shows ONLY entries explicitly shared with that household
+      return tx.visibility === 'shared' && tx.householdId === householdId;
     })
     .sort((a, b) => b.occurredOn.localeCompare(a.occurredOn));
 }
@@ -58,21 +60,20 @@ export function computeScopeMetrics(params: {
   transactions: Transaction[];
   budgetPlans: BudgetPlan[];
   goals: SavingsGoal[];
-  householdId: string;
+  space: SpaceKind;
+  householdId?: string;
   monthKey: MonthKey;
-  viewMode: ViewMode;
   currentUserId: string;
 }): DerivedMetrics {
-  const { transactions, budgetPlans, goals, householdId, monthKey, viewMode, currentUserId } =
-    params;
+  const { transactions, budgetPlans, goals, space, householdId, monthKey, currentUserId } = params;
 
-  const scopedTx = getVisibleTransactions(
+  const scopedTx = getVisibleTransactions({
     transactions,
+    space,
     householdId,
     monthKey,
-    viewMode,
-    currentUserId
-  );
+    currentUserId,
+  });
 
   const incomeTx = scopedTx.filter((t) => t.kind === 'income');
   const expenseTx = scopedTx.filter((t) => t.kind === 'expense');
@@ -82,11 +83,11 @@ export function computeScopeMetrics(params: {
   const incomeContributorCount = new Set(incomeTx.map((t) => t.payerId)).size;
 
   const scopedPlans = budgetPlans.filter((bp) => {
-    if (bp.householdId !== householdId || bp.scope !== viewMode) return false;
-    if (viewMode === 'personal') {
-      return !bp.ownerId || bp.ownerId === currentUserId;
+    if (bp.scope !== space) return false;
+    if (space === 'personal') {
+      return bp.ownerId === currentUserId;
     }
-    return true;
+    return bp.householdId === householdId;
   });
 
   const spentByCategory = new Map<string, number>();
@@ -107,7 +108,6 @@ export function computeScopeMetrics(params: {
     };
   });
 
-  // Include any ad-hoc expense category that doesn't yet have a budget plan
   for (const [cat, catSpent] of spentByCategory.entries()) {
     if (!scopedPlans.some((bp) => bp.category === cat)) {
       categoryBudgets.push({
@@ -116,7 +116,7 @@ export function computeScopeMetrics(params: {
         spentCad: catSpent,
         limitCad: catSpent,
         tone: 'ochre',
-        scope: viewMode,
+        scope: space,
         featuredOnOverview: false,
       });
     }
@@ -126,9 +126,9 @@ export function computeScopeMetrics(params: {
   const budgetRemaining = totalBudgetLimit - spent;
 
   const scopedGoals = goals.filter((g) => {
-    if (g.householdId !== householdId || g.scope !== viewMode) return false;
-    if (viewMode === 'personal') return g.ownerId === currentUserId;
-    return true;
+    if (g.scope !== space) return false;
+    if (space === 'personal') return g.ownerId === currentUserId;
+    return g.householdId === householdId;
   });
 
   const savingsRecordedThisScope = scopedGoals.reduce(
@@ -178,7 +178,7 @@ export interface MemberNetBalance {
   memberId: string;
   name: string;
   initials: string;
-  netBalance: number; // positive = is owed; negative = owes
+  netBalance: number;
 }
 
 export interface SimplifiedDebt {
@@ -212,7 +212,6 @@ export function computeGroupBalances(group: ExpenseGroup): {
   }
 
   for (const stl of group.settlements) {
-    // Paying a settlement increases payer's net (reduces debt) and decreases receiver's net
     netMap.set(stl.fromMemberId, (netMap.get(stl.fromMemberId) ?? 0) + stl.amount);
     netMap.set(stl.toMemberId, (netMap.get(stl.toMemberId) ?? 0) - stl.amount);
   }
@@ -224,7 +223,6 @@ export function computeGroupBalances(group: ExpenseGroup): {
     netBalance: Math.round((netMap.get(m.id) ?? 0) * 100) / 100,
   }));
 
-  // Greedy simplification of positive creditors vs negative debtors
   const debtors = memberBalances
     .filter((b) => b.netBalance < -0.5)
     .map((b) => ({ ...b, remaining: Math.abs(b.netBalance) }))
@@ -317,7 +315,6 @@ export function calculateSplitAllocations(params: {
     return { allocations, error: null };
   }
 
-  // custom amounts
   const sumCustom = participantIds.reduce((s, id) => s + (customAmounts[id] ?? 0), 0);
   if (Math.abs(sumCustom - totalAmount) > 0.5) {
     return {

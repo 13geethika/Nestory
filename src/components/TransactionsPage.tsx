@@ -1,6 +1,5 @@
 import { useMemo, useState } from 'react';
 import {
-  ArrowLeft,
   Eye,
   EyeOff,
   Lock,
@@ -17,8 +16,8 @@ import type {
   CurrencyCode,
   LanguageCode,
   MonthKey,
+  SpaceKind,
   Transaction,
-  ViewMode,
   Visibility,
 } from '../types/finance';
 import shared from './SharedStyles.module.css';
@@ -26,6 +25,8 @@ import shared from './SharedStyles.module.css';
 type TransSubTab = 'daily' | 'calendar' | 'monthly' | 'summary';
 
 interface TransactionsPageProps {
+  space: SpaceKind;
+  householdName?: string;
   transactions: Transaction[];
   allScopedMonthsTransactions: Transaction[];
   selectedMonth: MonthKey;
@@ -33,14 +34,11 @@ interface TransactionsPageProps {
   currency: CurrencyCode;
   country: CountryCode;
   language: LanguageCode;
-  viewMode: ViewMode;
-  onChangeViewMode: (mode: ViewMode) => void;
   currentUserId: string;
   onToggleVisibility: (txId: string) => void;
   onEditTransaction: (tx: Transaction) => void;
   onDeleteTransaction: (txId: string) => void;
   onOpenAddTransaction: () => void;
-  onBackToOverview?: () => void;
 }
 
 function formatDayHeader(isoDate: string, language: LanguageCode, country: CountryCode) {
@@ -54,6 +52,8 @@ function formatDayHeader(isoDate: string, language: LanguageCode, country: Count
 }
 
 export function TransactionsPage({
+  space,
+  householdName,
   transactions,
   allScopedMonthsTransactions,
   selectedMonth,
@@ -61,14 +61,11 @@ export function TransactionsPage({
   currency,
   country,
   language,
-  viewMode,
-  onChangeViewMode,
   currentUserId,
   onToggleVisibility,
   onEditTransaction,
   onDeleteTransaction,
   onOpenAddTransaction,
-  onBackToOverview,
 }: TransactionsPageProps) {
   const [subTab, setSubTab] = useState<TransSubTab>('daily');
   const [search, setSearch] = useState('');
@@ -84,7 +81,9 @@ export function TransactionsPage({
 
   const filtered = useMemo(() => {
     return transactions.filter((tx) => {
-      if (visibilityFilter !== 'all' && tx.visibility !== visibilityFilter) return false;
+      if (space === 'personal' && visibilityFilter !== 'all' && tx.visibility !== visibilityFilter) {
+        return false;
+      }
       if (categoryFilter !== 'all' && tx.category !== categoryFilter) return false;
       if (search.trim()) {
         const q = search.toLowerCase();
@@ -97,7 +96,7 @@ export function TransactionsPage({
       }
       return true;
     });
-  }, [transactions, visibilityFilter, categoryFilter, search]);
+  }, [transactions, space, visibilityFilter, categoryFilter, search]);
 
   const monthIncome = filtered
     .filter((tx) => tx.kind === 'income')
@@ -107,7 +106,6 @@ export function TransactionsPage({
     .reduce((s, tx) => s + tx.amount, 0);
   const monthNet = monthIncome - monthExp;
 
-  // Group filtered transactions by date for Daily tab
   const dailyGroups = useMemo(() => {
     const map = new Map<string, Transaction[]>();
     for (const tx of filtered) {
@@ -118,7 +116,6 @@ export function TransactionsPage({
     return Array.from(map.entries()).sort((a, b) => b[0].localeCompare(a[0]));
   }, [filtered]);
 
-  // Calendar grid for selectedMonth
   const calendarDays = useMemo(() => {
     const [yearStr, monthStr] = selectedMonth.split('-');
     const year = Number(yearStr);
@@ -144,7 +141,6 @@ export function TransactionsPage({
     return cells;
   }, [selectedMonth, filtered]);
 
-  // Account & Category breakdown for Summary tab
   const accountSummary = useMemo(() => {
     const map = new Map<string, { income: number; exp: number }>();
     for (const tx of filtered) {
@@ -169,62 +165,22 @@ export function TransactionsPage({
         }}
       >
         <div>
-          {onBackToOverview && (
-            <button
-              type="button"
-              onClick={onBackToOverview}
-              className={shared.linkAction}
-              style={{ paddingLeft: 0, marginBottom: 4 }}
-            >
-              <ArrowLeft size={14} />
-              <span>{t.backToOverview}</span>
-            </button>
-          )}
           <h1 style={{ fontSize: 24, fontWeight: 700, letterSpacing: '-0.025em' }}>
             {t.navTransactions}
           </h1>
           <p style={{ fontSize: 13.5, color: '#56655E', marginTop: 4 }}>
-            {viewMode === 'household'
-              ? 'Shared household entries only. Switch to Personal for your private entries.'
-              : 'Your private entries and your shared household contributions.'}
+            {space === 'personal'
+              ? 'Your Personal entries (private by default) and any entries you chose to share.'
+              : `Shared entries in ${householdName ?? 'this household'}. Private items never appear here.`}
           </p>
         </div>
 
-        <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
-          <div
-            style={{
-              display: 'inline-flex',
-              background: '#EFEDE6',
-              border: '1px solid #E7E5DE',
-              borderRadius: 10,
-              padding: 3,
-            }}
-          >
-            {(['household', 'personal'] as ViewMode[]).map((mode) => (
-              <button
-                key={mode}
-                type="button"
-                onClick={() => onChangeViewMode(mode)}
-                style={{
-                  padding: '6px 13px',
-                  borderRadius: 8,
-                  fontSize: 12.5,
-                  fontWeight: viewMode === mode ? 600 : 500,
-                  background: viewMode === mode ? '#FFFFFF' : 'transparent',
-                  color: viewMode === mode ? '#1A2922' : '#56655E',
-                }}
-              >
-                {mode === 'household' ? t.householdView : t.personalView}
-              </button>
-            ))}
-          </div>
-          <button type="button" className={shared.primaryBtn} onClick={onOpenAddTransaction}>
-            + {t.addTransaction}
-          </button>
-        </div>
+        <button type="button" className={shared.primaryBtn} onClick={onOpenAddTransaction}>
+          + {t.addTransaction}
+        </button>
       </div>
 
-      {/* Unified Income · Exp. · Total strip matching mobile */}
+      {/* Summary strip */}
       <section
         style={{
           display: 'grid',
@@ -248,7 +204,7 @@ export function TransactionsPage({
           </div>
         </div>
         <div style={{ padding: '14px 18px', textAlign: 'center' }}>
-          <div style={{ fontSize: 12, color: '#56655E', fontWeight: 500 }}>Total</div>
+          <div style={{ fontSize: 12, color: '#56655E', fontWeight: 500 }}>Net</div>
           <div className="tabular-nums" style={{ fontSize: 19, fontWeight: 700, color: '#1A2922', marginTop: 2 }}>
             {monthNet < 0 ? '-' : ''}
             {formatMoney(Math.abs(monthNet), currency)}
@@ -257,7 +213,6 @@ export function TransactionsPage({
       </section>
 
       <section className={shared.card}>
-        {/* Mobile-aligned view tabs: Daily | Calendar | Monthly | Summary + filters */}
         <div
           style={{
             display: 'flex',
@@ -305,7 +260,7 @@ export function TransactionsPage({
                 type="text"
                 value={search}
                 onChange={(e) => setSearch(e.target.value)}
-                placeholder="Search description, account..."
+                placeholder="Search title, category, method..."
                 style={{
                   width: '100%',
                   padding: '6.5px 10px 6.5px 30px',
@@ -337,7 +292,7 @@ export function TransactionsPage({
               ))}
             </select>
 
-            {viewMode === 'personal' && (
+            {space === 'personal' && (
               <select
                 aria-label="Filter by visibility"
                 value={visibilityFilter}
@@ -351,19 +306,18 @@ export function TransactionsPage({
                 }}
               >
                 <option value="all">All visibility</option>
-                <option value="private">{t.privateBadge}</option>
+                <option value="personal">{t.personalBadge}</option>
                 <option value="shared">{t.sharedBadge}</option>
               </select>
             )}
           </div>
         </div>
 
-        {/* DAILY VIEW (grouped by day like mobile Image 2) */}
         {subTab === 'daily' && (
           <div style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
             {dailyGroups.length === 0 ? (
               <div style={{ padding: '28px 0', textAlign: 'center', color: '#7D8B84' }}>
-                No matching transactions for this view.
+                No matching transactions in this space.
               </div>
             ) : (
               dailyGroups.map(([dateIso, dayItems]) => {
@@ -444,10 +398,10 @@ export function TransactionsPage({
                                     : shared.badgePersonal
                                 }
                                 style={{ cursor: isOwn ? 'pointer' : 'default' }}
-                                title={isOwn ? 'Toggle Private / Shared' : 'Shared by member'}
+                                title={isOwn ? 'Toggle Personal / Shared' : 'Shared by household member'}
                               >
                                 {tx.visibility === 'shared' ? <Users size={10} /> : <Lock size={10} />}
-                                <span>{tx.visibility === 'shared' ? t.sharedBadge : t.privateBadge}</span>
+                                <span>{tx.visibility === 'shared' ? t.sharedBadge : t.personalBadge}</span>
                                 {isOwn && (
                                   <span style={{ opacity: 0.7 }}>
                                     {tx.visibility === 'shared' ? <Eye size={10} /> : <EyeOff size={10} />}
@@ -456,7 +410,7 @@ export function TransactionsPage({
                               </button>
                             </div>
                             <div style={{ fontSize: 12, color: '#7D8B84', marginTop: 2 }}>
-                              {tx.paymentMethod ?? 'Bank Accounts'} · {tx.payerName}
+                              {tx.paymentMethod ?? 'Bank transfer'} · {tx.payerName}
                               {tx.note ? ` · ${tx.note}` : ''}
                             </div>
                           </div>
@@ -509,7 +463,6 @@ export function TransactionsPage({
           </div>
         )}
 
-        {/* CALENDAR VIEW */}
         {subTab === 'calendar' && (
           <div>
             <div
@@ -574,7 +527,6 @@ export function TransactionsPage({
           </div>
         )}
 
-        {/* MONTHLY VIEW */}
         {subTab === 'monthly' && (
           <div style={{ display: 'flex', flexDirection: 'column' }}>
             {MONTH_OPTIONS.map((m) => {
@@ -606,7 +558,7 @@ export function TransactionsPage({
                   <div>
                     <div style={{ fontSize: 14, fontWeight: 600 }}>{m.label}</div>
                     <div style={{ fontSize: 12, color: '#7D8B84' }}>
-                      {rows.length} visible entries
+                      {rows.length} entries
                     </div>
                   </div>
                   <div className="tabular-nums" style={{ display: 'flex', gap: 22, fontSize: 13 }}>
@@ -627,11 +579,10 @@ export function TransactionsPage({
           </div>
         )}
 
-        {/* SUMMARY VIEW */}
         {subTab === 'summary' && (
           <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
             <div style={{ fontSize: 13, fontWeight: 600, color: '#56655E' }}>
-              Totals by Account / Payment method
+              Totals by payment method
             </div>
             {accountSummary.map(([method, stats]) => (
               <div

@@ -1,13 +1,14 @@
 import { useMemo, useState } from 'react';
 import {
   BASE_CASH_FLOW,
-  HOUSEHOLDS,
   INITIAL_BUDGET_PLANS,
   INITIAL_EXPENSE_GROUPS,
+  INITIAL_HOUSEHOLDS,
   INITIAL_INVITATIONS,
   INITIAL_NOTIFICATIONS,
   INITIAL_SAVINGS_GOALS,
   INITIAL_TRANSACTIONS,
+  PERSONAL_USERS,
 } from './data/sampleData';
 import {
   buildReactiveCashFlow,
@@ -29,25 +30,27 @@ import type {
   Household,
   Invitation,
   LanguageCode,
+  Member,
   MonthKey,
   NavPage,
   NotificationItem,
   PaymentMethod,
   PeriodGranularity,
   SavingsGoal,
+  SpaceKind,
   SplitMethod,
   Transaction,
-  ViewMode,
 } from './types/finance';
 import { Sidebar } from './components/Sidebar';
 import { TopBar } from './components/TopBar';
 import { OverviewPage } from './components/OverviewPage';
 import { TransactionsPage } from './components/TransactionsPage';
-import { BudgetsGoalsPage } from './components/BudgetsGoalsPage';
+import { BudgetsPage } from './components/BudgetsPage';
+import { GoalsPage } from './components/GoalsPage';
 import { SplitExpensesPage } from './components/SplitExpensesPage';
 import { ReportsPage } from './components/ReportsPage';
 import {
-  CreateHouseholdModal,
+  HouseholdActionModal,
   InviteMemberModal,
   NewGoalModal,
   TransactionModal,
@@ -55,12 +58,16 @@ import {
 import styles from './App.module.css';
 
 export function App() {
-  const [households, setHouseholds] = useState<Household[]>(HOUSEHOLDS);
-  const [activeHouseholdId, setActiveHouseholdId] = useState(HOUSEHOLDS[0].id);
-  const [activeMemberId, setActiveMemberId] = useState(HOUSEHOLDS[0].members[0].id);
+  // Personal-first: every user starts in their own private Personal space
+  const [space, setSpace] = useState<SpaceKind>('personal');
+  const [users, setUsers] = useState<Member[]>(PERSONAL_USERS);
+  const [currentUserId, setCurrentUserId] = useState<string>(PERSONAL_USERS[0].id);
+  const [personalCurrency, setPersonalCurrency] = useState<CurrencyCode>('CAD');
+
+  const [households, setHouseholds] = useState<Household[]>(INITIAL_HOUSEHOLDS);
+  const [activeHouseholdId, setActiveHouseholdId] = useState<string>(INITIAL_HOUSEHOLDS[0].id);
 
   const [activePage, setActivePage] = useState<NavPage>('overview');
-  const [viewMode, setViewMode] = useState<ViewMode>('household');
   const [period, setPeriod] = useState<PeriodGranularity>('monthly');
   const [selectedMonth, setSelectedMonth] = useState<MonthKey>('2026-11');
 
@@ -75,37 +82,65 @@ export function App() {
   const [mobileSidebarOpen, setMobileSidebarOpen] = useState(false);
   const [txModalOpen, setTxModalOpen] = useState(false);
   const [editingTx, setEditingTx] = useState<Transaction | null>(null);
-  const [createHouseholdOpen, setCreateHouseholdOpen] = useState(false);
+  const [householdActionOpen, setHouseholdActionOpen] = useState(false);
   const [inviteOpen, setInviteOpen] = useState(false);
   const [newGoalOpen, setNewGoalOpen] = useState(false);
 
-  const activeHousehold = useMemo(
-    () => households.find((h) => h.id === activeHouseholdId) ?? households[0],
-    [households, activeHouseholdId]
-  );
-
   const currentUser = useMemo(
-    () =>
-      activeHousehold.members.find((m) => m.id === activeMemberId) ?? activeHousehold.members[0],
-    [activeHousehold, activeMemberId]
+    () => users.find((u) => u.id === currentUserId) ?? users[0],
+    [users, currentUserId]
   );
 
-  const handleSelectHousehold = (id: string) => {
-    setActiveHouseholdId(id);
-    const target = households.find((h) => h.id === id);
-    if (target && !target.members.some((m) => m.id === activeMemberId)) {
-      setActiveMemberId(target.members[0].id);
+  // Only households the signed-in user actually belongs to
+  const memberHouseholds = useMemo(
+    () => households.filter((h) => h.members.some((m) => m.id === currentUser.id)),
+    [households, currentUser.id]
+  );
+
+  const activeHousehold = useMemo(() => {
+    if (space !== 'household') return null;
+    return memberHouseholds.find((h) => h.id === activeHouseholdId) ?? memberHouseholds[0] ?? null;
+  }, [space, memberHouseholds, activeHouseholdId]);
+
+  const activeCurrency: CurrencyCode =
+    space === 'household' && activeHousehold ? activeHousehold.currency : personalCurrency;
+
+  const activeCountry: CountryCode =
+    space === 'household' && activeHousehold ? activeHousehold.country : 'CA';
+
+  const canChangeCurrency =
+    space === 'personal' ||
+    (activeHousehold?.members.find((m) => m.id === currentUser.id)?.role === 'owner');
+
+  const handleSelectSpace = (nextSpace: SpaceKind, householdId?: string) => {
+    setSpace(nextSpace);
+    if (nextSpace === 'household' && householdId) {
+      setActiveHouseholdId(householdId);
+    }
+    if (nextSpace === 'personal' && activePage === 'splits') {
+      setActivePage('overview');
     }
   };
 
-  const handleChangeHouseholdCurrency = (nextCurrency: CurrencyCode) => {
-    if (currentUser.role !== 'owner') return;
+  const handleSwitchUser = (userId: string) => {
+    setCurrentUserId(userId);
+    setSpace('personal');
+    setActivePage('overview');
+  };
+
+  const handleChangeCurrency = (nextCurrency: CurrencyCode) => {
+    if (space === 'personal') {
+      setPersonalCurrency(nextCurrency);
+      return;
+    }
+    if (!activeHousehold || !canChangeCurrency) return;
     setHouseholds((prev) =>
       prev.map((h) => (h.id === activeHousehold.id ? { ...h, currency: nextCurrency } : h))
     );
   };
 
-  const handleChangeMemberLanguage = (language: LanguageCode) => {
+  const handleChangeLanguage = (language: LanguageCode) => {
+    setUsers((prev) => prev.map((u) => (u.id === currentUser.id ? { ...u, language } : u)));
     setHouseholds((prev) =>
       prev.map((h) => ({
         ...h,
@@ -116,51 +151,72 @@ export function App() {
 
   const handleCreateHousehold = (name: string, country: CountryCode, currency: CurrencyCode) => {
     const newId = `hh-${Date.now()}`;
-    const ownerCopy = { ...currentUser, role: 'owner' as const };
+    const ownerMember: Member = { ...currentUser, role: 'owner' };
     const newHousehold: Household = {
       id: newId,
       name,
       country,
-      spaceLabel: 'Shared space',
       currency,
-      members: [ownerCopy],
+      members: [ownerMember],
     };
 
-    // Starter budget plans in the chosen household currency
-    const starterLimitScale = currency === 'INR' ? 20 : 1;
+    const starterScale = currency === 'INR' ? 20 : 1;
     const starterPlans: BudgetPlan[] = [
-      { id: `bp-${Date.now()}-1`, householdId: newId, scope: 'household', category: 'Home & bills', limitAmount: 2000 * starterLimitScale },
-      { id: `bp-${Date.now()}-2`, householdId: newId, scope: 'household', category: 'Groceries', limitAmount: 800 * starterLimitScale },
-      { id: `bp-${Date.now()}-3`, householdId: newId, scope: 'household', category: 'Transport', limitAmount: 500 * starterLimitScale },
-      { id: `bp-${Date.now()}-4`, householdId: newId, scope: 'personal', ownerId: ownerCopy.id, category: 'Personal & gear', limitAmount: 400 * starterLimitScale },
+      { id: `bp-${Date.now()}-1`, householdId: newId, scope: 'household', category: 'Home & bills', limitAmount: 2000 * starterScale },
+      { id: `bp-${Date.now()}-2`, householdId: newId, scope: 'household', category: 'Groceries', limitAmount: 800 * starterScale },
+      { id: `bp-${Date.now()}-3`, householdId: newId, scope: 'household', category: 'Transport', limitAmount: 500 * starterScale },
     ];
 
     setHouseholds((prev) => [...prev, newHousehold]);
     setBudgetPlans((prev) => [...prev, ...starterPlans]);
     setActiveHouseholdId(newId);
-    setActiveMemberId(ownerCopy.id);
+    setSpace('household');
+    setActivePage('overview');
+  };
+
+  const handleJoinHouseholdByCode = (code: string): string | null => {
+    const normalized = code.toLowerCase();
+    const target = households.find(
+      (h) =>
+        normalized.includes(h.id.toLowerCase()) ||
+        h.name.toLowerCase() === normalized.trim()
+    );
+    if (!target) {
+      return 'No matching household found. Try "hh-patel" or "Sharma family".';
+    }
+
+    setHouseholds((prev) =>
+      prev.map((h) => {
+        if (h.id !== target.id) return h;
+        if (h.members.some((m) => m.id === currentUser.id)) return h;
+        return { ...h, members: [...h.members, { ...currentUser, role: 'member' }] };
+      })
+    );
+    setActiveHouseholdId(target.id);
+    setSpace('household');
+    setActivePage('overview');
+    return null;
   };
 
   const visibleTransactions = useMemo(
     () =>
-      getVisibleTransactions(
+      getVisibleTransactions({
         transactions,
-        activeHousehold.id,
-        selectedMonth,
-        viewMode,
-        currentUser.id
-      ),
-    [transactions, activeHousehold.id, selectedMonth, viewMode, currentUser.id]
+        space,
+        householdId: activeHousehold?.id,
+        monthKey: selectedMonth,
+        currentUserId: currentUser.id,
+      }),
+    [transactions, space, activeHousehold?.id, selectedMonth, currentUser.id]
   );
 
   const allScopedMonthsTransactions = useMemo(
     () =>
-      transactions
-        .filter((tx) => tx.householdId === activeHousehold.id)
-        .filter((tx) =>
-          viewMode === 'household' ? tx.visibility === 'shared' : tx.payerId === currentUser.id
-        ),
-    [transactions, activeHousehold.id, viewMode, currentUser.id]
+      transactions.filter((tx) => {
+        if (space === 'personal') return tx.payerId === currentUser.id;
+        return tx.visibility === 'shared' && tx.householdId === activeHousehold?.id;
+      }),
+    [transactions, space, currentUser.id, activeHousehold?.id]
   );
 
   const metrics = useMemo(
@@ -169,43 +225,50 @@ export function App() {
         transactions,
         budgetPlans,
         goals,
-        householdId: activeHousehold.id,
+        space,
+        householdId: activeHousehold?.id,
         monthKey: selectedMonth,
-        viewMode,
         currentUserId: currentUser.id,
       }),
-    [transactions, budgetPlans, goals, activeHousehold.id, selectedMonth, viewMode, currentUser.id]
+    [transactions, budgetPlans, goals, space, activeHousehold?.id, selectedMonth, currentUser.id]
   );
 
   const cashFlowSeries = useMemo(
     () =>
       buildReactiveCashFlow({
-        baseSeries: BASE_CASH_FLOW[viewMode],
+        baseSeries: BASE_CASH_FLOW[space],
         period,
         currentMonthIncome: metrics.income,
         currentMonthExpenses: metrics.spent,
       }),
-    [viewMode, period, metrics.income, metrics.spent]
+    [space, period, metrics.income, metrics.spent]
   );
 
   const scopedGoals = useMemo(
     () =>
       goals.filter((g) => {
-        if (g.householdId !== activeHousehold.id || g.scope !== viewMode) return false;
-        if (viewMode === 'personal') return g.ownerId === currentUser.id;
-        return true;
+        if (g.scope !== space) return false;
+        if (space === 'personal') return g.ownerId === currentUser.id;
+        return g.householdId === activeHousehold?.id;
       }),
-    [goals, activeHousehold.id, viewMode, currentUser.id]
+    [goals, space, currentUser.id, activeHousehold?.id]
   );
 
-  const householdNotifications = useMemo(
-    () => notifications.filter((n) => n.householdId === activeHousehold.id),
-    [notifications, activeHousehold.id]
+  const scopedNotifications = useMemo(
+    () =>
+      notifications.filter((n) => {
+        if (space === 'personal') return n.scope === 'personal';
+        return n.scope === 'household' && n.householdId === activeHousehold?.id;
+      }),
+    [notifications, space, activeHousehold?.id]
   );
 
   const householdInvitations = useMemo(
-    () => invitations.filter((i) => i.householdId === activeHousehold.id && i.status === 'pending'),
-    [invitations, activeHousehold.id]
+    () =>
+      activeHousehold
+        ? invitations.filter((i) => i.householdId === activeHousehold.id && i.status === 'pending')
+        : [],
+    [invitations, activeHousehold]
   );
 
   const handleSaveTransaction = (draft: Omit<Transaction, 'id'>, existingId?: string) => {
@@ -219,12 +282,9 @@ export function App() {
       return;
     }
 
-    const newTx: Transaction = {
-      ...draft,
-      id: `tx-${Date.now()}`,
-    };
+    const newTx: Transaction = { ...draft, id: `tx-${Date.now()}` };
     setTransactions((prev) => [newTx, ...prev]);
-    void persistTransactionToSupabase(newTx, activeHousehold.currency);
+    void persistTransactionToSupabase(newTx, activeCurrency);
   };
 
   const handleDeleteTransaction = (txId: string) => {
@@ -234,17 +294,24 @@ export function App() {
   };
 
   const handleToggleVisibility = (txId: string) => {
+    const fallbackHouseholdId = activeHousehold?.id ?? memberHouseholds[0]?.id;
     setTransactions((prev) =>
       prev.map((tx) => {
         if (tx.id !== txId || tx.payerId !== currentUser.id) return tx;
-        const nextVisibility = tx.visibility === 'shared' ? 'private' : 'shared';
+        if (tx.visibility === 'personal' && !fallbackHouseholdId) return tx;
+        const nextVisibility = tx.visibility === 'shared' ? 'personal' : 'shared';
         void updateTransactionVisibilityInSupabase(tx.id, nextVisibility);
-        return { ...tx, visibility: nextVisibility };
+        return {
+          ...tx,
+          visibility: nextVisibility,
+          householdId: nextVisibility === 'shared' ? fallbackHouseholdId : undefined,
+        };
       })
     );
   };
 
   const handleSendInvite = (email: string, role: 'member' | 'owner') => {
+    if (!activeHousehold) return;
     const inv: Invitation = {
       id: `inv-${Date.now()}`,
       householdId: activeHousehold.id,
@@ -294,7 +361,6 @@ export function App() {
               initials: initials || 'NM',
               role: target.role,
               email: target.email,
-              accountLabel: 'Household member',
               language: 'en',
             },
           ],
@@ -304,7 +370,7 @@ export function App() {
   };
 
   const handleRemoveMember = (memberId: string) => {
-    if (currentUser.role !== 'owner' || memberId === currentUser.id) return;
+    if (!activeHousehold || !canChangeCurrency || memberId === currentUser.id) return;
     setHouseholds((prev) =>
       prev.map((h) =>
         h.id === activeHousehold.id
@@ -314,10 +380,32 @@ export function App() {
     );
   };
 
+  const handleAddBudgetCategory = (category: string, limitAmount: number) => {
+    setBudgetPlans((prev) => [
+      ...prev,
+      {
+        id: `bp-${Date.now()}`,
+        householdId: space === 'household' ? activeHousehold?.id : undefined,
+        ownerId: space === 'personal' ? currentUser.id : undefined,
+        scope: space,
+        category,
+        limitAmount,
+      },
+    ]);
+  };
+
+  const handleAdjustBudgetLimit = (budgetId: string, delta: number) => {
+    setBudgetPlans((prev) =>
+      prev.map((b) =>
+        b.id === budgetId ? { ...b, limitAmount: Math.max(100, b.limitAmount + delta) } : b
+      )
+    );
+  };
+
   const handleAddGoal = (draft: Omit<SavingsGoal, 'id'>) => {
     const newGoal: SavingsGoal = { ...draft, id: `sg-${Date.now()}` };
     setGoals((prev) => [newGoal, ...prev]);
-    void createGoalInSupabase(activeHousehold.id, newGoal, activeHousehold.currency);
+    void createGoalInSupabase(activeHousehold?.id, newGoal, activeCurrency);
   };
 
   const handleAddGoalContribution = (goalId: string, amount: number, note?: string) => {
@@ -343,15 +431,8 @@ export function App() {
     );
   };
 
-  const handleAdjustBudgetLimit = (budgetId: string, delta: number) => {
-    setBudgetPlans((prev) =>
-      prev.map((b) =>
-        b.id === budgetId ? { ...b, limitAmount: Math.max(100, b.limitAmount + delta) } : b
-      )
-    );
-  };
-
   const handleCreateGroup = (name: string, currency: CurrencyCode, memberNames: string[]) => {
+    if (!activeHousehold) return;
     const newId = `grp-${Date.now()}`;
     const others = memberNames.map((n, idx) => ({
       id: `gm-${Date.now()}-${idx}`,
@@ -365,10 +446,14 @@ export function App() {
     }));
     const newGroup: ExpenseGroup = {
       id: newId,
+      householdId: activeHousehold.id,
       name,
       description: `Independent ${currency} expense group`,
       currency,
-      members: [{ id: currentUser.id, name: currentUser.name, initials: currentUser.initials }, ...others],
+      members: [
+        { id: currentUser.id, name: currentUser.name, initials: currentUser.initials },
+        ...others,
+      ],
       expenses: [],
       settlements: [],
     };
@@ -434,20 +519,30 @@ export function App() {
     void persistGroupSettlementInSupabase(settlement);
   };
 
+  const householdGroups = useMemo(
+    () =>
+      activeHousehold
+        ? expenseGroups.filter((g) => g.householdId === activeHousehold.id)
+        : expenseGroups,
+    [expenseGroups, activeHousehold]
+  );
+
   return (
     <div className={styles.shell}>
       <Sidebar
-        households={households}
+        space={space}
+        onSelectSpace={handleSelectSpace}
+        households={memberHouseholds}
         activeHousehold={activeHousehold}
-        onSelectHousehold={handleSelectHousehold}
-        onOpenCreateHousehold={() => setCreateHouseholdOpen(true)}
+        onOpenHouseholdAction={() => setHouseholdActionOpen(true)}
         activePage={activePage}
         onSelectPage={setActivePage}
         currentUser={currentUser}
-        onSwitchMember={setActiveMemberId}
-        onChangeMemberLanguage={handleChangeMemberLanguage}
-        currency={activeHousehold.currency}
-        onChangeCurrency={handleChangeHouseholdCurrency}
+        allUsers={users}
+        onSwitchUser={handleSwitchUser}
+        onChangeLanguage={handleChangeLanguage}
+        currency={activeCurrency}
+        onChangeCurrency={handleChangeCurrency}
         onOpenInviteModal={() => setInviteOpen(true)}
         pendingInviteCount={householdInvitations.length}
         mobileOpen={mobileSidebarOpen}
@@ -456,17 +551,19 @@ export function App() {
 
       <div className={styles.mainColumn}>
         <TopBar
+          space={space}
+          householdName={activeHousehold?.name}
           activePage={activePage}
           selectedMonth={selectedMonth}
           onChangeMonth={setSelectedMonth}
-          currency={activeHousehold.currency}
-          onChangeCurrency={handleChangeHouseholdCurrency}
-          canChangeCurrency={currentUser.role === 'owner'}
+          currency={activeCurrency}
+          onChangeCurrency={handleChangeCurrency}
+          canChangeCurrency={canChangeCurrency}
           language={currentUser.language}
-          notifications={householdNotifications}
+          notifications={scopedNotifications}
           onMarkAllRead={() =>
             setNotifications((prev) =>
-              prev.map((n) => (n.householdId === activeHousehold.id ? { ...n, unread: false } : n))
+              prev.map((n) => (n.scope === space ? { ...n, unread: false } : n))
             )
           }
           onOpenAddTransaction={() => {
@@ -479,19 +576,23 @@ export function App() {
         <main className={styles.content}>
           {activePage === 'overview' && (
             <OverviewPage
-              viewMode={viewMode}
-              onChangeViewMode={setViewMode}
+              space={space}
+              activeHousehold={activeHousehold}
+              households={memberHouseholds}
+              onSwitchToHousehold={(hhId) => handleSelectSpace('household', hhId)}
+              onOpenCreateOrJoinHousehold={() => setHouseholdActionOpen(true)}
               period={period}
               onChangePeriod={setPeriod}
-              currency={activeHousehold.currency}
-              country={activeHousehold.country}
+              currency={activeCurrency}
+              country={activeCountry}
               language={currentUser.language}
+              currentUserName={currentUser.firstName}
+              currentUserId={currentUser.id}
               metrics={metrics}
               cashFlow={cashFlowSeries}
               visibleTransactions={visibleTransactions}
               savingsGoals={scopedGoals}
-              expenseGroups={expenseGroups}
-              currentUserId={currentUser.id}
+              expenseGroups={householdGroups}
               onNavigate={setActivePage}
               onOpenNewGoal={() => setNewGoalOpen(true)}
               onToggleVisibility={handleToggleVisibility}
@@ -504,15 +605,15 @@ export function App() {
 
           {activePage === 'transactions' && (
             <TransactionsPage
+              space={space}
+              householdName={activeHousehold?.name}
               transactions={visibleTransactions}
               allScopedMonthsTransactions={allScopedMonthsTransactions}
               selectedMonth={selectedMonth}
               onSelectMonth={setSelectedMonth}
-              currency={activeHousehold.currency}
-              country={activeHousehold.country}
+              currency={activeCurrency}
+              country={activeCountry}
               language={currentUser.language}
-              viewMode={viewMode}
-              onChangeViewMode={setViewMode}
               currentUserId={currentUser.id}
               onToggleVisibility={handleToggleVisibility}
               onEditTransaction={(tx) => {
@@ -524,33 +625,42 @@ export function App() {
                 setEditingTx(null);
                 setTxModalOpen(true);
               }}
-              onBackToOverview={() => setActivePage('overview')}
             />
           )}
 
           {activePage === 'budgets' && (
-            <BudgetsGoalsPage
-              viewMode={viewMode}
-              onChangeViewMode={setViewMode}
-              currency={activeHousehold.currency}
-              country={activeHousehold.country}
+            <BudgetsPage
+              space={space}
+              householdName={activeHousehold?.name}
+              currency={activeCurrency}
+              language={currentUser.language}
+              metrics={metrics}
+              onAdjustBudgetLimit={handleAdjustBudgetLimit}
+              onAddBudgetCategory={handleAddBudgetCategory}
+            />
+          )}
+
+          {activePage === 'goals' && (
+            <GoalsPage
+              space={space}
+              householdName={activeHousehold?.name}
+              currency={activeCurrency}
+              country={activeCountry}
               language={currentUser.language}
               currentUser={currentUser}
-              metrics={metrics}
               goals={scopedGoals}
-              onAdjustBudgetLimit={handleAdjustBudgetLimit}
               onAddContribution={handleAddGoalContribution}
               onOpenNewGoal={() => setNewGoalOpen(true)}
             />
           )}
 
-          {activePage === 'splits' && (
+          {activePage === 'splits' && space === 'household' && (
             <SplitExpensesPage
-              groups={expenseGroups}
+              groups={householdGroups}
               activeGroupId={activeGroupId}
               onSelectGroup={setActiveGroupId}
               currentUserId={currentUser.id}
-              country={activeHousehold.country}
+              country={activeCountry}
               language={currentUser.language}
               onCreateGroup={handleCreateGroup}
               onAddGroupExpense={handleAddGroupExpense}
@@ -560,16 +670,15 @@ export function App() {
 
           {activePage === 'reports' && (
             <ReportsPage
-              viewMode={viewMode}
-              onChangeViewMode={setViewMode}
+              space={space}
+              householdName={activeHousehold?.name}
               period={period}
               onChangePeriod={setPeriod}
-              currency={activeHousehold.currency}
+              currency={activeCurrency}
               language={currentUser.language}
               metrics={metrics}
               cashFlow={cashFlowSeries}
               visibleTransactions={visibleTransactions}
-              onNavigateBudgets={() => setActivePage('budgets')}
             />
           )}
         </main>
@@ -583,40 +692,45 @@ export function App() {
             setTxModalOpen(false);
             setEditingTx(null);
           }}
-          household={activeHousehold}
+          space={space}
+          households={memberHouseholds}
+          activeHousehold={activeHousehold}
           currentUser={currentUser}
-          currency={activeHousehold.currency}
+          currency={activeCurrency}
           selectedMonth={selectedMonth}
           editingTx={editingTx}
           onSave={handleSaveTransaction}
         />
       )}
 
-      <CreateHouseholdModal
-        open={createHouseholdOpen}
-        onClose={() => setCreateHouseholdOpen(false)}
+      <HouseholdActionModal
+        open={householdActionOpen}
+        onClose={() => setHouseholdActionOpen(false)}
         onCreate={handleCreateHousehold}
+        onJoinByCode={handleJoinHouseholdByCode}
       />
 
-      <InviteMemberModal
-        open={inviteOpen}
-        onClose={() => setInviteOpen(false)}
-        household={activeHousehold}
-        currentUser={currentUser}
-        invitations={householdInvitations}
-        onSendInvite={handleSendInvite}
-        onAcceptInvite={handleAcceptInvite}
-        onRemoveMember={handleRemoveMember}
-      />
+      {activeHousehold && (
+        <InviteMemberModal
+          open={inviteOpen}
+          onClose={() => setInviteOpen(false)}
+          household={activeHousehold}
+          currentUser={currentUser}
+          invitations={householdInvitations}
+          onSendInvite={handleSendInvite}
+          onAcceptInvite={handleAcceptInvite}
+          onRemoveMember={handleRemoveMember}
+        />
+      )}
 
       {newGoalOpen && (
         <NewGoalModal
           open={newGoalOpen}
           onClose={() => setNewGoalOpen(false)}
-          householdId={activeHousehold.id}
+          space={space}
+          householdId={activeHousehold?.id}
           currentUser={currentUser}
-          currency={activeHousehold.currency}
-          viewMode={viewMode}
+          currency={activeCurrency}
           onAddGoal={handleAddGoal}
         />
       )}

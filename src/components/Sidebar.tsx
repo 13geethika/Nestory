@@ -2,33 +2,44 @@ import { useState } from 'react';
 import {
   ArrowLeftRight,
   ArrowUpRight,
+  BarChart3,
   Check,
   ChevronDown,
-  Clock,
-  FileSpreadsheet,
   Globe,
   Home,
   LayoutGrid,
+  ListOrdered,
   MoreHorizontal,
+  PiggyBank,
   Plus,
   UserPlus,
   Users,
+  Wallet,
   X,
 } from 'lucide-react';
 import { getTranslations, LANGUAGE_OPTIONS } from '../lib/i18n';
-import type { CurrencyCode, Household, LanguageCode, Member, NavPage } from '../types/finance';
+import type {
+  CurrencyCode,
+  Household,
+  LanguageCode,
+  Member,
+  NavPage,
+  SpaceKind,
+} from '../types/finance';
 import styles from './Sidebar.module.css';
 
 interface SidebarProps {
+  space: SpaceKind;
+  onSelectSpace: (space: SpaceKind, householdId?: string) => void;
   households: Household[];
-  activeHousehold: Household;
-  onSelectHousehold: (id: string) => void;
-  onOpenCreateHousehold: () => void;
+  activeHousehold: Household | null;
+  onOpenHouseholdAction: () => void;
   activePage: NavPage;
   onSelectPage: (page: NavPage) => void;
   currentUser: Member;
-  onSwitchMember: (memberId: string) => void;
-  onChangeMemberLanguage: (language: LanguageCode) => void;
+  allUsers: Member[];
+  onSwitchUser: (userId: string) => void;
+  onChangeLanguage: (language: LanguageCode) => void;
   currency: CurrencyCode;
   onChangeCurrency: (currency: CurrencyCode) => void;
   onOpenInviteModal: () => void;
@@ -38,15 +49,17 @@ interface SidebarProps {
 }
 
 export function Sidebar({
+  space,
+  onSelectSpace,
   households,
   activeHousehold,
-  onSelectHousehold,
-  onOpenCreateHousehold,
+  onOpenHouseholdAction,
   activePage,
   onSelectPage,
   currentUser,
-  onSwitchMember,
-  onChangeMemberLanguage,
+  allUsers,
+  onSwitchUser,
+  onChangeLanguage,
   currency,
   onChangeCurrency,
   onOpenInviteModal,
@@ -54,17 +67,28 @@ export function Sidebar({
   mobileOpen,
   onCloseMobile,
 }: SidebarProps) {
-  const [householdMenuOpen, setHouseholdMenuOpen] = useState(false);
+  const [spaceMenuOpen, setSpaceMenuOpen] = useState(false);
   const [profileMenuOpen, setProfileMenuOpen] = useState(false);
 
   const t = getTranslations(currentUser.language);
 
-  const navItems: { id: NavPage; label: string; icon: typeof LayoutGrid }[] = [
-    { id: 'overview', label: t.navOverview, icon: LayoutGrid },
-    { id: 'budgets', label: t.navBudgets, icon: FileSpreadsheet },
-    { id: 'splits', label: t.navSplits, icon: ArrowLeftRight },
-    { id: 'reports', label: t.navReports, icon: Clock },
-  ];
+  const navItems: { id: NavPage; label: string; icon: typeof LayoutGrid }[] =
+    space === 'personal'
+      ? [
+          { id: 'overview', label: t.navOverview, icon: LayoutGrid },
+          { id: 'transactions', label: t.navTransactions, icon: ListOrdered },
+          { id: 'budgets', label: t.navBudgets, icon: Wallet },
+          { id: 'goals', label: t.navGoals, icon: PiggyBank },
+          { id: 'reports', label: t.navReports, icon: BarChart3 },
+        ]
+      : [
+          { id: 'overview', label: t.navOverview, icon: LayoutGrid },
+          { id: 'transactions', label: t.navTransactions, icon: ListOrdered },
+          { id: 'budgets', label: t.navBudgets, icon: Wallet },
+          { id: 'goals', label: t.navGoals, icon: PiggyBank },
+          { id: 'splits', label: t.navSplits, icon: ArrowLeftRight },
+          { id: 'reports', label: t.navReports, icon: BarChart3 },
+        ];
 
   return (
     <>
@@ -91,75 +115,129 @@ export function Sidebar({
             </button>
           </div>
 
+          {/* Space Switcher: Personal space (default) vs optional Households */}
           <div className={styles.householdWrapper}>
             <button
               type="button"
               className={styles.householdBtn}
-              onClick={() => setHouseholdMenuOpen((prev) => !prev)}
-              aria-expanded={householdMenuOpen}
+              onClick={() => setSpaceMenuOpen((prev) => !prev)}
+              aria-expanded={spaceMenuOpen}
             >
               <span className={styles.householdLeft}>
-                <span className={styles.householdDot} aria-hidden="true" />
+                <span
+                  className={styles.householdDot}
+                  style={{
+                    background: space === 'personal' ? '#1F5744' : '#C7983E',
+                    boxShadow:
+                      space === 'personal' ? '0 0 0 3px #E8F1EC' : '0 0 0 3px #F7F1E2',
+                  }}
+                  aria-hidden="true"
+                />
                 <span>
                   <span className={styles.householdName} style={{ display: 'block' }}>
-                    {activeHousehold.name}
+                    {space === 'personal' ? t.personalSpace : activeHousehold?.name}
                   </span>
                   <span className={styles.householdSub} style={{ display: 'block' }}>
-                    {activeHousehold.country === 'IN' ? 'India' : 'Canada'} · {activeHousehold.currency} ·{' '}
-                    {activeHousehold.members.length} members
+                    {space === 'personal'
+                      ? `${currentUser.firstName} · Private`
+                      : `${activeHousehold?.currency ?? 'CAD'} · ${
+                          activeHousehold?.members.length ?? 0
+                        } members`}
                   </span>
                 </span>
               </span>
               <ChevronDown size={15} color="#56655E" />
             </button>
 
-            {householdMenuOpen && (
+            {spaceMenuOpen && (
               <div className={styles.householdMenu} role="menu">
-                {households.map((hh) => {
-                  const active = hh.id === activeHousehold.id;
-                  return (
-                    <button
-                      key={hh.id}
-                      type="button"
-                      className={`${styles.householdOption} ${active ? styles.householdOptionActive : ''}`}
-                      onClick={() => {
-                        onSelectHousehold(hh.id);
-                        setHouseholdMenuOpen(false);
+                <button
+                  type="button"
+                  className={`${styles.householdOption} ${
+                    space === 'personal' ? styles.householdOptionActive : ''
+                  }`}
+                  onClick={() => {
+                    onSelectSpace('personal');
+                    setSpaceMenuOpen(false);
+                  }}
+                >
+                  <span>
+                    <strong style={{ display: 'block', fontWeight: 600, color: '#1A2922' }}>
+                      {t.personalSpace}
+                    </strong>
+                    <span style={{ fontSize: '11.5px', color: '#7D8B84' }}>
+                      Private to {currentUser.firstName}
+                    </span>
+                  </span>
+                  {space === 'personal' && <Check size={14} color="#1F5744" />}
+                </button>
+
+                {households.length > 0 && (
+                  <>
+                    <div
+                      style={{
+                        fontSize: '10.5px',
+                        fontWeight: 600,
+                        color: '#7D8B84',
+                        padding: '8px 10px 4px',
+                        textTransform: 'uppercase',
+                        letterSpacing: '0.06em',
                       }}
                     >
-                      <span>
-                        <strong style={{ display: 'block', fontWeight: 600, color: '#1A2922' }}>
-                          {hh.name}
-                        </strong>
-                        <span style={{ fontSize: '11.5px', color: '#7D8B84' }}>
-                          {hh.country === 'IN' ? 'India' : 'Canada'} · {hh.currency}
-                        </span>
-                      </span>
-                      {active && <Check size={14} color="#1F5744" />}
-                    </button>
-                  );
-                })}
+                      Households
+                    </div>
+                    {households.map((hh) => {
+                      const active = space === 'household' && activeHousehold?.id === hh.id;
+                      return (
+                        <button
+                          key={hh.id}
+                          type="button"
+                          className={`${styles.householdOption} ${
+                            active ? styles.householdOptionActive : ''
+                          }`}
+                          onClick={() => {
+                            onSelectSpace('household', hh.id);
+                            setSpaceMenuOpen(false);
+                          }}
+                        >
+                          <span>
+                            <strong style={{ display: 'block', fontWeight: 600, color: '#1A2922' }}>
+                              {hh.name}
+                            </strong>
+                            <span style={{ fontSize: '11.5px', color: '#7D8B84' }}>
+                              Shared space · {hh.currency}
+                            </span>
+                          </span>
+                          {active && <Check size={14} color="#1F5744" />}
+                        </button>
+                      );
+                    })}
+                  </>
+                )}
+
                 <div style={{ height: 1, background: '#EEECE6', margin: '6px 4px' }} />
                 <button
                   type="button"
                   className={styles.householdOption}
                   style={{ color: '#1F5744', fontWeight: 600 }}
                   onClick={() => {
-                    setHouseholdMenuOpen(false);
-                    onOpenCreateHousehold();
+                    setSpaceMenuOpen(false);
+                    onOpenHouseholdAction();
                   }}
                 >
                   <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
                     <Plus size={14} />
-                    <span>{t.createHousehold}</span>
+                    <span>{t.createOrJoinHousehold}</span>
                   </span>
                 </button>
               </div>
             )}
           </div>
 
-          <div className={styles.sectionLabel}>{t.workspace}</div>
-          <nav className={styles.navList} aria-label="Workspace navigation">
+          <div className={styles.sectionLabel}>
+            {space === 'personal' ? t.personalSpace : t.householdSpace}
+          </div>
+          <nav className={styles.navList} aria-label="Space navigation">
             {navItems.map((item) => {
               const Icon = item.icon;
               const isActive = activePage === item.id;
@@ -182,27 +260,50 @@ export function Sidebar({
         </div>
 
         <div className={styles.bottomGroup}>
-          <section className={styles.inviteCard} aria-label="Household invitation">
-            <h2 className={styles.inviteTitle}>{t.inviteTitle}</h2>
-            <p className={styles.inviteDesc}>
-              {t.inviteDesc}
-              {pendingInviteCount > 0 ? ` (${pendingInviteCount} pending)` : ''}
-            </p>
-            <button
-              type="button"
-              className={styles.inviteButton}
-              onClick={() => {
-                onOpenInviteModal();
-                onCloseMobile();
-              }}
-            >
-              <span style={{ display: 'inline-flex', alignItems: 'center', gap: 7 }}>
-                <UserPlus size={14} strokeWidth={2} />
-                <span>{t.inviteMember}</span>
-              </span>
-              <ArrowUpRight size={14} strokeWidth={2} />
-            </button>
-          </section>
+          {space === 'personal' ? (
+            <section className={styles.inviteCard} aria-label="Optional household sharing">
+              <h2 className={styles.inviteTitle}>Sharing is optional</h2>
+              <p className={styles.inviteDesc}>
+                Keep your finances private, or open a shared household space when ready.
+              </p>
+              <button
+                type="button"
+                className={styles.inviteButton}
+                onClick={() => {
+                  onOpenHouseholdAction();
+                  onCloseMobile();
+                }}
+              >
+                <span style={{ display: 'inline-flex', alignItems: 'center', gap: 7 }}>
+                  <Users size={14} strokeWidth={2} />
+                  <span>{t.createOrJoinHousehold}</span>
+                </span>
+                <ArrowUpRight size={14} strokeWidth={2} />
+              </button>
+            </section>
+          ) : (
+            <section className={styles.inviteCard} aria-label="Household invitation">
+              <h2 className={styles.inviteTitle}>Household members</h2>
+              <p className={styles.inviteDesc}>
+                Only entries marked Shared appear here.
+                {pendingInviteCount > 0 ? ` (${pendingInviteCount} pending)` : ''}
+              </p>
+              <button
+                type="button"
+                className={styles.inviteButton}
+                onClick={() => {
+                  onOpenInviteModal();
+                  onCloseMobile();
+                }}
+              >
+                <span style={{ display: 'inline-flex', alignItems: 'center', gap: 7 }}>
+                  <UserPlus size={14} strokeWidth={2} />
+                  <span>{t.inviteMember}</span>
+                </span>
+                <ArrowUpRight size={14} strokeWidth={2} />
+              </button>
+            </section>
+          )}
 
           <div className={styles.profileRow}>
             <div className={styles.profileInfo}>
@@ -210,15 +311,15 @@ export function Sidebar({
               <div style={{ minWidth: 0 }}>
                 <div className={styles.profileName}>{currentUser.name}</div>
                 <div className={styles.profileSub}>
-                  {currentUser.role === 'owner' ? 'Owner' : 'Member'} ·{' '}
-                  {LANGUAGE_OPTIONS.find((l) => l.code === currentUser.language)?.nativeLabel}
+                  {LANGUAGE_OPTIONS.find((l) => l.code === currentUser.language)?.nativeLabel} ·{' '}
+                  {currency}
                 </div>
               </div>
             </div>
             <button
               type="button"
               className={styles.moreBtn}
-              aria-label="Member, language, and currency settings"
+              aria-label="Account, language, and currency settings"
               onClick={() => setProfileMenuOpen((prev) => !prev)}
             >
               <MoreHorizontal size={16} />
@@ -240,22 +341,20 @@ export function Sidebar({
                   }}
                 >
                   <Users size={11} />
-                  <span>Preview as member</span>
+                  <span>Preview user</span>
                 </div>
-                {activeHousehold.members.map((m) => (
+                {allUsers.map((u) => (
                   <button
-                    key={m.id}
+                    key={u.id}
                     type="button"
                     className={styles.profileMenuItem}
                     onClick={() => {
-                      onSwitchMember(m.id);
+                      onSwitchUser(u.id);
                       setProfileMenuOpen(false);
                     }}
                   >
-                    <span>
-                      {m.name} ({m.role})
-                    </span>
-                    {m.id === currentUser.id && <Check size={14} color="#1F5744" />}
+                    <span>{u.name}</span>
+                    {u.id === currentUser.id && <Check size={14} color="#1F5744" />}
                   </button>
                 ))}
 
@@ -282,7 +381,7 @@ export function Sidebar({
                     type="button"
                     className={styles.profileMenuItem}
                     onClick={() => {
-                      onChangeMemberLanguage(lang.code);
+                      onChangeLanguage(lang.code);
                       setProfileMenuOpen(false);
                     }}
                   >
@@ -291,45 +390,41 @@ export function Sidebar({
                   </button>
                 ))}
 
-                {currentUser.role === 'owner' && (
-                  <>
-                    <div style={{ height: 1, background: '#EEECE6', margin: '6px 4px' }} />
-                    <div
-                      style={{
-                        fontSize: '10.5px',
-                        fontWeight: 600,
-                        color: '#7D8B84',
-                        padding: '4px 10px 4px',
-                        textTransform: 'uppercase',
-                        letterSpacing: '0.06em',
-                      }}
-                    >
-                      Household currency
-                    </div>
-                    <button
-                      type="button"
-                      className={styles.profileMenuItem}
-                      onClick={() => {
-                        onChangeCurrency('CAD');
-                        setProfileMenuOpen(false);
-                      }}
-                    >
-                      <span>Canadian Dollar (CA$)</span>
-                      {currency === 'CAD' && <Check size={14} color="#1F5744" />}
-                    </button>
-                    <button
-                      type="button"
-                      className={styles.profileMenuItem}
-                      onClick={() => {
-                        onChangeCurrency('INR');
-                        setProfileMenuOpen(false);
-                      }}
-                    >
-                      <span>Indian Rupee (₹)</span>
-                      {currency === 'INR' && <Check size={14} color="#1F5744" />}
-                    </button>
-                  </>
-                )}
+                <div style={{ height: 1, background: '#EEECE6', margin: '6px 4px' }} />
+                <div
+                  style={{
+                    fontSize: '10.5px',
+                    fontWeight: 600,
+                    color: '#7D8B84',
+                    padding: '4px 10px 4px',
+                    textTransform: 'uppercase',
+                    letterSpacing: '0.06em',
+                  }}
+                >
+                  Currency
+                </div>
+                <button
+                  type="button"
+                  className={styles.profileMenuItem}
+                  onClick={() => {
+                    onChangeCurrency('CAD');
+                    setProfileMenuOpen(false);
+                  }}
+                >
+                  <span>Canadian Dollar (CA$)</span>
+                  {currency === 'CAD' && <Check size={14} color="#1F5744" />}
+                </button>
+                <button
+                  type="button"
+                  className={styles.profileMenuItem}
+                  onClick={() => {
+                    onChangeCurrency('INR');
+                    setProfileMenuOpen(false);
+                  }}
+                >
+                  <span>Indian Rupee (₹)</span>
+                  {currency === 'INR' && <Check size={14} color="#1F5744" />}
+                </button>
               </div>
             )}
           </div>

@@ -4,15 +4,15 @@ export type CountryCode = 'CA' | 'IN';
 
 export type LanguageCode = 'en' | 'hi' | 'te' | 'fr';
 
-export type ViewMode = 'household' | 'personal';
+export type SpaceKind = 'personal' | 'household';
 
-export type NavPage = 'overview' | 'transactions' | 'budgets' | 'splits' | 'reports';
+export type NavPage = 'overview' | 'transactions' | 'budgets' | 'goals' | 'reports' | 'splits';
 
 export type PeriodGranularity = 'weekly' | 'monthly' | 'yearly';
 
 export type CashFlowMeasure = 'income' | 'expenses';
 
-export type Visibility = 'private' | 'shared';
+export type Visibility = 'personal' | 'shared';
 
 export type TransactionKind = 'income' | 'expense';
 
@@ -37,7 +37,6 @@ export interface Member {
   initials: string;
   role: 'owner' | 'member';
   email: string;
-  accountLabel: string;
   language: LanguageCode;
 }
 
@@ -45,14 +44,13 @@ export interface Household {
   id: string;
   name: string;
   country: CountryCode;
-  spaceLabel: string;
   currency: CurrencyCode;
   members: Member[];
 }
 
 export interface Transaction {
   id: string;
-  householdId: string;
+  householdId?: string;
   monthKey: MonthKey;
   occurredOn: string;
   title: string;
@@ -68,9 +66,9 @@ export interface Transaction {
 
 export interface BudgetPlan {
   id: string;
-  householdId: string;
+  householdId?: string;
   ownerId?: string;
-  scope: ViewMode;
+  scope: SpaceKind;
   category: string;
   limitAmount: number;
 }
@@ -81,7 +79,7 @@ export interface BudgetCategory {
   spentCad: number;
   limitCad: number;
   tone: BudgetTone;
-  scope: ViewMode;
+  scope: SpaceKind;
   featuredOnOverview?: boolean;
 }
 
@@ -96,9 +94,9 @@ export interface GoalContribution {
 
 export interface SavingsGoal {
   id: string;
-  householdId: string;
+  householdId?: string;
   ownerId: string;
-  scope: ViewMode;
+  scope: SpaceKind;
   title: string;
   targetAmount: number;
   targetDate: string;
@@ -142,6 +140,7 @@ export interface GroupSettlement {
 
 export interface ExpenseGroup {
   id: string;
+  householdId: string;
   name: string;
   description: string;
   currency: CurrencyCode;
@@ -159,7 +158,8 @@ export interface CashFlowPoint {
 
 export interface NotificationItem {
   id: string;
-  householdId: string;
+  scope: SpaceKind;
+  householdId?: string;
   title: string;
   detail: string;
   timeLabel: string;

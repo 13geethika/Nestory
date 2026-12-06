@@ -4,61 +4,54 @@ import type {
   ExpenseGroup,
   Household,
   Invitation,
+  Member,
   MonthKey,
   NotificationItem,
   PeriodGranularity,
   SavingsGoal,
+  SpaceKind,
   Transaction,
-  ViewMode,
 } from '../types/finance';
 
-export const HOUSEHOLDS: Household[] = [
+export const PERSONAL_USERS: Member[] = [
+  {
+    id: 'arjun',
+    name: 'Arjun Patel',
+    firstName: 'Arjun',
+    initials: 'AP',
+    role: 'owner',
+    email: 'arjun.patel@nestwise.example',
+    language: 'en',
+  },
+  {
+    id: 'maya',
+    name: 'Maya Patel',
+    firstName: 'Maya',
+    initials: 'MP',
+    role: 'member',
+    email: 'maya.patel@nestwise.example',
+    language: 'en',
+  },
+];
+
+export const INITIAL_HOUSEHOLDS: Household[] = [
   {
     id: 'hh-patel',
     name: 'Patel household',
     country: 'CA',
-    spaceLabel: 'Shared space',
     currency: 'CAD',
     members: [
-      {
-        id: 'arjun',
-        name: 'Arjun Patel',
-        firstName: 'Arjun',
-        initials: 'AP',
-        role: 'owner',
-        email: 'arjun.patel@nestwise.example',
-        accountLabel: 'Household owner',
-        language: 'en',
-      },
-      {
-        id: 'maya',
-        name: 'Maya Patel',
-        firstName: 'Maya',
-        initials: 'MP',
-        role: 'member',
-        email: 'maya.patel@nestwise.example',
-        accountLabel: 'Household member',
-        language: 'en',
-      },
+      { ...PERSONAL_USERS[0], role: 'owner' },
+      { ...PERSONAL_USERS[1], role: 'member' },
     ],
   },
   {
     id: 'hh-bengaluru',
     name: 'Sharma family',
     country: 'IN',
-    spaceLabel: 'Family space',
     currency: 'INR',
     members: [
-      {
-        id: 'arjun',
-        name: 'Arjun Patel',
-        firstName: 'Arjun',
-        initials: 'AP',
-        role: 'owner',
-        email: 'arjun.patel@nestwise.example',
-        accountLabel: 'Household owner',
-        language: 'en',
-      },
+      { ...PERSONAL_USERS[0], role: 'owner' },
       {
         id: 'priya',
         name: 'Priya Sharma',
@@ -66,7 +59,6 @@ export const HOUSEHOLDS: Household[] = [
         initials: 'PS',
         role: 'member',
         email: 'priya.sharma@nestwise.example',
-        accountLabel: 'Household member',
         language: 'hi',
       },
     ],
@@ -79,32 +71,7 @@ export const MONTH_OPTIONS: { key: MonthKey; label: string }[] = [
   { key: '2026-09', label: 'September 2026' },
 ];
 
-export const BASE_CASH_FLOW: Record<ViewMode, Record<PeriodGranularity, CashFlowPoint[]>> = {
-  household: {
-    weekly: [
-      { label: 'Oct 19', periodTitle: 'Week of Oct 19', income: 1840, expenses: 1120 },
-      { label: 'Oct 26', periodTitle: 'Week of Oct 26', income: 2150, expenses: 1290 },
-      { label: 'Nov 02', periodTitle: 'Week of Nov 02', income: 1960, expenses: 1410 },
-      { label: 'Nov 09', periodTitle: 'Week of Nov 09', income: 2080, expenses: 1085 },
-      { label: 'Nov 16', periodTitle: 'Week of Nov 16', income: 2040, expenses: 1140 },
-      { label: 'Nov 23', periodTitle: 'Week of Nov 23', income: 2160, expenses: 1050 },
-    ],
-    monthly: [
-      { label: 'Jun', periodTitle: 'June 2026', income: 6900, expenses: 4720 },
-      { label: 'Jul', periodTitle: 'July 2026', income: 7340, expenses: 5180 },
-      { label: 'Aug', periodTitle: 'August 2026', income: 7260, expenses: 4920 },
-      { label: 'Sep', periodTitle: 'September 2026', income: 7780, expenses: 5120 },
-      { label: 'Oct', periodTitle: 'October 2026', income: 7960, expenses: 5090 },
-      { label: 'Nov', periodTitle: 'November 2026', income: 8240, expenses: 4685 },
-    ],
-    yearly: [
-      { label: '2022', periodTitle: '2022 full year', income: 78400, expenses: 56200 },
-      { label: '2023', periodTitle: '2023 full year', income: 84200, expenses: 58900 },
-      { label: '2024', periodTitle: '2024 full year', income: 89600, expenses: 60400 },
-      { label: '2025', periodTitle: '2025 full year', income: 93800, expenses: 61100 },
-      { label: '2026', periodTitle: '2026 YTD (11 mo)', income: 91450, expenses: 54920 },
-    ],
-  },
+export const BASE_CASH_FLOW: Record<SpaceKind, Record<PeriodGranularity, CashFlowPoint[]>> = {
   personal: {
     weekly: [
       { label: 'Oct 19', periodTitle: 'Week of Oct 19', income: 1150, expenses: 540 },
@@ -130,10 +97,47 @@ export const BASE_CASH_FLOW: Record<ViewMode, Record<PeriodGranularity, CashFlow
       { label: '2026', periodTitle: '2026 YTD (11 mo)', income: 58400, expenses: 28980 },
     ],
   },
+  household: {
+    weekly: [
+      { label: 'Oct 19', periodTitle: 'Week of Oct 19', income: 1840, expenses: 1120 },
+      { label: 'Oct 26', periodTitle: 'Week of Oct 26', income: 2150, expenses: 1290 },
+      { label: 'Nov 02', periodTitle: 'Week of Nov 02', income: 1960, expenses: 1410 },
+      { label: 'Nov 09', periodTitle: 'Week of Nov 09', income: 2080, expenses: 1085 },
+      { label: 'Nov 16', periodTitle: 'Week of Nov 16', income: 2040, expenses: 1140 },
+      { label: 'Nov 23', periodTitle: 'Week of Nov 23', income: 2160, expenses: 1050 },
+    ],
+    monthly: [
+      { label: 'Jun', periodTitle: 'June 2026', income: 6900, expenses: 4720 },
+      { label: 'Jul', periodTitle: 'July 2026', income: 7340, expenses: 5180 },
+      { label: 'Aug', periodTitle: 'August 2026', income: 7260, expenses: 4920 },
+      { label: 'Sep', periodTitle: 'September 2026', income: 7780, expenses: 5120 },
+      { label: 'Oct', periodTitle: 'October 2026', income: 7960, expenses: 5090 },
+      { label: 'Nov', periodTitle: 'November 2026', income: 8240, expenses: 4685 },
+    ],
+    yearly: [
+      { label: '2022', periodTitle: '2022 full year', income: 78400, expenses: 56200 },
+      { label: '2023', periodTitle: '2023 full year', income: 84200, expenses: 58900 },
+      { label: '2024', periodTitle: '2024 full year', income: 89600, expenses: 60400 },
+      { label: '2025', periodTitle: '2025 full year', income: 93800, expenses: 61100 },
+      { label: '2026', periodTitle: '2026 YTD (11 mo)', income: 91450, expenses: 54920 },
+    ],
+  },
 };
 
 export const INITIAL_BUDGET_PLANS: BudgetPlan[] = [
-  // Patel household (CAD)
+  // Arjun Personal (CAD) — completely private
+  { id: 'bpp-home', ownerId: 'arjun', scope: 'personal', category: 'Home & bills', limitAmount: 2000 },
+  { id: 'bpp-groceries', ownerId: 'arjun', scope: 'personal', category: 'Groceries', limitAmount: 550 },
+  { id: 'bpp-transport', ownerId: 'arjun', scope: 'personal', category: 'Transport', limitAmount: 450 },
+  { id: 'bpp-personal', ownerId: 'arjun', scope: 'personal', category: 'Personal & gear', limitAmount: 300 },
+
+  // Maya Personal (CAD) — completely private
+  { id: 'bpm-subs', ownerId: 'maya', scope: 'personal', category: 'Subscriptions & utilities', limitAmount: 700 },
+  { id: 'bpm-wellness', ownerId: 'maya', scope: 'personal', category: 'Household & wellness', limitAmount: 950 },
+  { id: 'bpm-eating', ownerId: 'maya', scope: 'personal', category: 'Eating out', limitAmount: 400 },
+  { id: 'bpm-personal', ownerId: 'maya', scope: 'personal', category: 'Personal & gear', limitAmount: 250 },
+
+  // Patel household (CAD) — shared space
   { id: 'bp-home', householdId: 'hh-patel', scope: 'household', category: 'Home & bills', limitAmount: 2400 },
   { id: 'bp-wellness', householdId: 'hh-patel', scope: 'household', category: 'Household & wellness', limitAmount: 1100 },
   { id: 'bp-groceries', householdId: 'hh-patel', scope: 'household', category: 'Groceries', limitAmount: 900 },
@@ -141,19 +145,7 @@ export const INITIAL_BUDGET_PLANS: BudgetPlan[] = [
   { id: 'bp-transport', householdId: 'hh-patel', scope: 'household', category: 'Transport', limitAmount: 600 },
   { id: 'bp-eating', householdId: 'hh-patel', scope: 'household', category: 'Eating out', limitAmount: 350 },
 
-  // Arjun Personal (CAD)
-  { id: 'bpp-home', householdId: 'hh-patel', ownerId: 'arjun', scope: 'personal', category: 'Home & bills', limitAmount: 2000 },
-  { id: 'bpp-groceries', householdId: 'hh-patel', ownerId: 'arjun', scope: 'personal', category: 'Groceries', limitAmount: 550 },
-  { id: 'bpp-transport', householdId: 'hh-patel', ownerId: 'arjun', scope: 'personal', category: 'Transport', limitAmount: 450 },
-  { id: 'bpp-personal', householdId: 'hh-patel', ownerId: 'arjun', scope: 'personal', category: 'Personal & gear', limitAmount: 300 },
-
-  // Maya Personal (CAD)
-  { id: 'bpm-subs', householdId: 'hh-patel', ownerId: 'maya', scope: 'personal', category: 'Subscriptions & utilities', limitAmount: 700 },
-  { id: 'bpm-wellness', householdId: 'hh-patel', ownerId: 'maya', scope: 'personal', category: 'Household & wellness', limitAmount: 950 },
-  { id: 'bpm-eating', householdId: 'hh-patel', ownerId: 'maya', scope: 'personal', category: 'Eating out', limitAmount: 400 },
-  { id: 'bpm-personal', householdId: 'hh-patel', ownerId: 'maya', scope: 'personal', category: 'Personal & gear', limitAmount: 250 },
-
-  // Sharma family (INR)
+  // Sharma family (INR) — shared space
   { id: 'bi-home', householdId: 'hh-bengaluru', scope: 'household', category: 'Home & bills', limitAmount: 42000 },
   { id: 'bi-groceries', householdId: 'hh-bengaluru', scope: 'household', category: 'Groceries', limitAmount: 18000 },
   { id: 'bi-transport', householdId: 'hh-bengaluru', scope: 'household', category: 'Transport', limitAmount: 10000 },
@@ -161,7 +153,21 @@ export const INITIAL_BUDGET_PLANS: BudgetPlan[] = [
 ];
 
 export const INITIAL_TRANSACTIONS: Transaction[] = [
-  // Patel household Nov 2026 — Shared income = 4600 + 3640 = CA$8,240
+  // Arjun's Personal & Shared items (Nov 2026)
+  {
+    id: 'tx-4',
+    monthKey: '2026-11',
+    occurredOn: '2026-11-29',
+    title: 'Weekend freelance consulting',
+    category: 'Freelance',
+    kind: 'income',
+    visibility: 'personal',
+    payerId: 'arjun',
+    payerName: 'Arjun',
+    amount: 850,
+    paymentMethod: 'Interac e-Transfer',
+    note: 'Private side income',
+  },
   {
     id: 'tx-1',
     householdId: 'hh-patel',
@@ -175,7 +181,7 @@ export const INITIAL_TRANSACTIONS: Transaction[] = [
     payerName: 'Arjun',
     amount: 420,
     paymentMethod: 'Debit or credit card',
-    note: 'Produce, pantry & dairy',
+    note: 'Shared in Patel household',
   },
   {
     id: 'tx-2',
@@ -190,37 +196,20 @@ export const INITIAL_TRANSACTIONS: Transaction[] = [
     payerName: 'Maya',
     amount: 600,
     paymentMethod: 'Bank transfer',
-    note: 'Monthly electricity, heating & internet',
   },
   {
     id: 'tx-3',
     householdId: 'hh-patel',
     monthKey: '2026-11',
     occurredOn: '2026-11-25',
-    title: 'Arjun household salary share',
-    category: 'Income',
+    title: 'Monthly salary contribution',
+    category: 'Salary',
     kind: 'income',
     visibility: 'shared',
     payerId: 'arjun',
     payerName: 'Arjun',
     amount: 4600,
     paymentMethod: 'Bank transfer',
-    note: 'Shared monthly payroll contribution',
-  },
-  {
-    id: 'tx-4',
-    householdId: 'hh-patel',
-    monthKey: '2026-11',
-    occurredOn: '2026-11-24',
-    title: 'Weekend freelance consulting',
-    category: 'Income',
-    kind: 'income',
-    visibility: 'private',
-    payerId: 'arjun',
-    payerName: 'Arjun',
-    amount: 850,
-    paymentMethod: 'Interac e-Transfer',
-    note: 'Private side income (not shared with household)',
   },
   {
     id: 'tx-5',
@@ -252,28 +241,25 @@ export const INITIAL_TRANSACTIONS: Transaction[] = [
   },
   {
     id: 'tx-7',
-    householdId: 'hh-patel',
     monthKey: '2026-11',
     occurredOn: '2026-11-18',
     title: 'Running shoes & climbing pass',
     category: 'Personal & gear',
     kind: 'expense',
-    visibility: 'private',
+    visibility: 'personal',
     payerId: 'arjun',
     payerName: 'Arjun',
     amount: 185,
     paymentMethod: 'Debit or credit card',
-    note: 'Private personal purchase',
   },
   {
     id: 'tx-8',
-    householdId: 'hh-patel',
     monthKey: '2026-11',
     occurredOn: '2026-11-16',
     title: 'Specialty coffee & books',
     category: 'Personal & gear',
     kind: 'expense',
-    visibility: 'private',
+    visibility: 'personal',
     payerId: 'arjun',
     payerName: 'Arjun',
     amount: 65,
@@ -285,14 +271,13 @@ export const INITIAL_TRANSACTIONS: Transaction[] = [
     monthKey: '2026-11',
     occurredOn: '2026-11-15',
     title: 'Maya consulting transfer',
-    category: 'Income',
+    category: 'Consulting',
     kind: 'income',
     visibility: 'shared',
     payerId: 'maya',
     payerName: 'Maya',
     amount: 3640,
     paymentMethod: 'Interac e-Transfer',
-    note: 'Shared household contribution',
   },
   {
     id: 'tx-10',
@@ -336,45 +321,42 @@ export const INITIAL_TRANSACTIONS: Transaction[] = [
     amount: 1820,
     paymentMethod: 'Bank transfer',
   },
-  // Maya's private items (invisible when Arjun is active!)
+  // Maya's private items (invisible to Arjun and invisible in Household space)
   {
     id: 'tx-maya-priv-1',
-    householdId: 'hh-patel',
     monthKey: '2026-11',
     occurredOn: '2026-11-21',
     title: 'Design workshop honorarium',
-    category: 'Income',
+    category: 'Freelance',
     kind: 'income',
-    visibility: 'private',
+    visibility: 'personal',
     payerId: 'maya',
     payerName: 'Maya',
     amount: 520,
     paymentMethod: 'Interac e-Transfer',
-    note: 'Private income visible only to Maya',
   },
   {
     id: 'tx-maya-priv-2',
-    householdId: 'hh-patel',
     monthKey: '2026-11',
     occurredOn: '2026-11-14',
     title: 'Studio art supplies',
     category: 'Personal & gear',
     kind: 'expense',
-    visibility: 'private',
+    visibility: 'personal',
     payerId: 'maya',
     payerName: 'Maya',
     amount: 140,
     paymentMethod: 'Debit or credit card',
   },
 
-  // October 2026 Patel household
+  // October 2026
   {
     id: 'tx-oct-1',
     householdId: 'hh-patel',
     monthKey: '2026-10',
     occurredOn: '2026-10-25',
-    title: 'Arjun household salary share',
-    category: 'Income',
+    title: 'October salary contribution',
+    category: 'Salary',
     kind: 'income',
     visibility: 'shared',
     payerId: 'arjun',
@@ -384,11 +366,24 @@ export const INITIAL_TRANSACTIONS: Transaction[] = [
   },
   {
     id: 'tx-oct-2',
+    monthKey: '2026-10',
+    occurredOn: '2026-10-20',
+    title: 'Personal autumn jacket',
+    category: 'Personal & gear',
+    kind: 'expense',
+    visibility: 'personal',
+    payerId: 'arjun',
+    payerName: 'Arjun',
+    amount: 220,
+    paymentMethod: 'Debit or credit card',
+  },
+  {
+    id: 'tx-oct-3',
     householdId: 'hh-patel',
     monthKey: '2026-10',
     occurredOn: '2026-10-16',
     title: 'Maya consulting transfer',
-    category: 'Income',
+    category: 'Consulting',
     kind: 'income',
     visibility: 'shared',
     payerId: 'maya',
@@ -397,7 +392,7 @@ export const INITIAL_TRANSACTIONS: Transaction[] = [
     paymentMethod: 'Interac e-Transfer',
   },
   {
-    id: 'tx-oct-3',
+    id: 'tx-oct-4',
     householdId: 'hh-patel',
     monthKey: '2026-10',
     occurredOn: '2026-10-03',
@@ -410,29 +405,15 @@ export const INITIAL_TRANSACTIONS: Transaction[] = [
     amount: 1820,
     paymentMethod: 'Bank transfer',
   },
-  {
-    id: 'tx-oct-4',
-    householdId: 'hh-patel',
-    monthKey: '2026-10',
-    occurredOn: '2026-10-20',
-    title: 'Costco & groceries',
-    category: 'Groceries',
-    kind: 'expense',
-    visibility: 'shared',
-    payerId: 'maya',
-    payerName: 'Maya',
-    amount: 840,
-    paymentMethod: 'Debit or credit card',
-  },
 
-  // September 2026 Patel household
+  // September 2026
   {
     id: 'tx-sep-1',
     householdId: 'hh-patel',
     monthKey: '2026-09',
     occurredOn: '2026-09-24',
-    title: 'Arjun household salary share',
-    category: 'Income',
+    title: 'September salary contribution',
+    category: 'Salary',
     kind: 'income',
     visibility: 'shared',
     payerId: 'arjun',
@@ -442,20 +423,6 @@ export const INITIAL_TRANSACTIONS: Transaction[] = [
   },
   {
     id: 'tx-sep-2',
-    householdId: 'hh-patel',
-    monthKey: '2026-09',
-    occurredOn: '2026-09-15',
-    title: 'Maya consulting transfer',
-    category: 'Income',
-    kind: 'income',
-    visibility: 'shared',
-    payerId: 'maya',
-    payerName: 'Maya',
-    amount: 3280,
-    paymentMethod: 'Interac e-Transfer',
-  },
-  {
-    id: 'tx-sep-3',
     householdId: 'hh-patel',
     monthKey: '2026-09',
     occurredOn: '2026-09-03',
@@ -468,67 +435,64 @@ export const INITIAL_TRANSACTIONS: Transaction[] = [
     amount: 1820,
     paymentMethod: 'Bank transfer',
   },
-
-  // Sharma family (India · INR)
-  {
-    id: 'tx-in-1',
-    householdId: 'hh-bengaluru',
-    monthKey: '2026-11',
-    occurredOn: '2026-11-26',
-    title: 'Shared family pool contribution',
-    category: 'Income',
-    kind: 'income',
-    visibility: 'shared',
-    payerId: 'arjun',
-    payerName: 'Arjun',
-    amount: 75000,
-    paymentMethod: 'Bank transfer',
-  },
-  {
-    id: 'tx-in-2',
-    householdId: 'hh-bengaluru',
-    monthKey: '2026-11',
-    occurredOn: '2026-11-22',
-    title: 'Priya household contribution',
-    category: 'Income',
-    kind: 'income',
-    visibility: 'shared',
-    payerId: 'priya',
-    payerName: 'Priya',
-    amount: 65000,
-    paymentMethod: 'UPI',
-  },
-  {
-    id: 'tx-in-3',
-    householdId: 'hh-bengaluru',
-    monthKey: '2026-11',
-    occurredOn: '2026-11-18',
-    title: 'Apartment maintenance & electricity',
-    category: 'Home & bills',
-    kind: 'expense',
-    visibility: 'shared',
-    payerId: 'priya',
-    payerName: 'Priya',
-    amount: 36500,
-    paymentMethod: 'UPI',
-  },
-  {
-    id: 'tx-in-4',
-    householdId: 'hh-bengaluru',
-    monthKey: '2026-11',
-    occurredOn: '2026-11-15',
-    title: 'BigBasket & fresh produce',
-    category: 'Groceries',
-    kind: 'expense',
-    visibility: 'shared',
-    payerId: 'arjun',
-    payerName: 'Arjun',
-    amount: 14200,
-    paymentMethod: 'UPI',
-  },
 ];
 
 export const INITIAL_SAVINGS_GOALS: SavingsGoal[] = [
+  // Personal goals
+  {
+    id: 'sg-personal-travel',
+    ownerId: 'arjun',
+    scope: 'personal',
+    title: 'Kyoto autumn trip',
+    targetAmount: 2800,
+    targetDate: '2027-10-01',
+    contributions: [
+      {
+        id: 'gc-5',
+        memberId: 'arjun',
+        memberName: 'Arjun',
+        amount: 1840,
+        dateIso: '2026-11-05',
+      },
+    ],
+  },
+  {
+    id: 'sg-personal-buffer',
+    ownerId: 'arjun',
+    scope: 'personal',
+    title: 'Personal rainy-day buffer',
+    targetAmount: 3500,
+    targetDate: '2027-06-30',
+    contributions: [
+      {
+        id: 'gc-6',
+        memberId: 'arjun',
+        memberName: 'Arjun',
+        amount: 2100,
+        dateIso: '2026-11-18',
+        note: 'Monthly transfer',
+      },
+    ],
+  },
+  {
+    id: 'sg-maya-personal',
+    ownerId: 'maya',
+    scope: 'personal',
+    title: 'Design studio upgrade',
+    targetAmount: 2000,
+    targetDate: '2027-05-01',
+    contributions: [
+      {
+        id: 'gc-7',
+        memberId: 'maya',
+        memberName: 'Maya',
+        amount: 1200,
+        dateIso: '2026-11-10',
+      },
+    ],
+  },
+
+  // Household goals
   {
     id: 'sg-emergency',
     householdId: 'hh-patel',
@@ -581,54 +545,12 @@ export const INITIAL_SAVINGS_GOALS: SavingsGoal[] = [
       },
     ],
   },
-  {
-    id: 'sg-personal-travel',
-    householdId: 'hh-patel',
-    ownerId: 'arjun',
-    scope: 'personal',
-    title: 'Kyoto autumn trip',
-    targetAmount: 2800,
-    targetDate: '2027-10-01',
-    contributions: [
-      {
-        id: 'gc-5',
-        memberId: 'arjun',
-        memberName: 'Arjun',
-        amount: 1840,
-        dateIso: '2026-11-05',
-      },
-    ],
-  },
-  {
-    id: 'sg-in-festive',
-    householdId: 'hh-bengaluru',
-    ownerId: 'arjun',
-    scope: 'household',
-    title: 'Family medical & travel fund',
-    targetAmount: 250000,
-    targetDate: '2027-06-30',
-    contributions: [
-      {
-        id: 'gc-6',
-        memberId: 'arjun',
-        memberName: 'Arjun',
-        amount: 95000,
-        dateIso: '2026-11-02',
-      },
-      {
-        id: 'gc-7',
-        memberId: 'priya',
-        memberName: 'Priya',
-        amount: 70000,
-        dateIso: '2026-11-14',
-      },
-    ],
-  },
 ];
 
 export const INITIAL_EXPENSE_GROUPS: ExpenseGroup[] = [
   {
     id: 'grp-cottage',
+    householdId: 'hh-patel',
     name: 'Muskoka Cottage Weekend',
     description: 'Shared cabin, groceries, and fuel split with friends',
     currency: 'CAD',
@@ -683,6 +605,7 @@ export const INITIAL_EXPENSE_GROUPS: ExpenseGroup[] = [
   },
   {
     id: 'grp-goa',
+    householdId: 'hh-patel',
     name: 'Goa Family Reunion',
     description: 'Separate INR trip group (no automatic currency conversion)',
     currency: 'INR',
@@ -714,7 +637,16 @@ export const INITIAL_EXPENSE_GROUPS: ExpenseGroup[] = [
 
 export const INITIAL_NOTIFICATIONS: NotificationItem[] = [
   {
-    id: 'n-1',
+    id: 'n-p1',
+    scope: 'personal',
+    title: 'Personal & gear budget at 83%',
+    detail: 'CA$250 of CA$300 used for November 2026.',
+    timeLabel: '4h ago',
+    unread: true,
+  },
+  {
+    id: 'n-h1',
+    scope: 'household',
     householdId: 'hh-patel',
     title: 'Maya added a shared utility bill',
     detail: 'Toronto Hydro, gas & fiber is visible in Patel household.',
@@ -722,19 +654,12 @@ export const INITIAL_NOTIFICATIONS: NotificationItem[] = [
     unread: true,
   },
   {
-    id: 'n-2',
+    id: 'n-h2',
+    scope: 'household',
     householdId: 'hh-patel',
     title: 'Eating out budget approaching limit',
-    detail: '89% of your CA$350 monthly limit is used.',
+    detail: '89% of your CA$350 household limit is used.',
     timeLabel: '1d ago',
-    unread: true,
-  },
-  {
-    id: 'n-3',
-    householdId: 'hh-patel',
-    title: 'Emergency fund milestone',
-    detail: 'Household reached 68% of the CA$5,000 target.',
-    timeLabel: '3d ago',
     unread: false,
   },
 ];

@@ -1,4 +1,4 @@
-import type { BudgetCategory, Transaction, TransactionKind, ViewMode } from '../types/finance';
+import type { BudgetCategory, SpaceKind, Transaction, TransactionKind } from '../types/finance';
 
 export interface PieSlice {
   name: string;
@@ -49,7 +49,7 @@ function sliceFromSorted(
 
 export function buildCategoryPieSlices(
   budgets: BudgetCategory[],
-  viewMode: ViewMode,
+  space: SpaceKind,
   periodIncome: number,
   options?: { scale?: number; maxPrimary?: number }
 ): { slices: PieSlice[]; totalExpenses: number } {
@@ -57,7 +57,7 @@ export function buildCategoryPieSlices(
   const maxPrimary = options?.maxPrimary ?? 4;
 
   const scoped = budgets
-    .filter((b) => b.scope === viewMode && b.spentCad > 0)
+    .filter((b) => b.scope === space && b.spentCad > 0)
     .map((b) => ({
       category: b.category,
       amount: Math.round(b.spentCad * scale),

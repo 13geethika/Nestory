@@ -57,12 +57,12 @@ export async function persistTransactionToSupabase(
   if (!userId) return;
 
   await supabase.from('transactions').insert({
-    household_id: tx.householdId,
+    household_id: tx.householdId ?? null,
     payer_id: userId,
     title: tx.title,
     category: tx.category,
     kind: tx.kind,
-    visibility: tx.visibility === 'private' ? 'personal' : 'shared',
+    visibility: tx.visibility,
     amount_cents: Math.round(tx.amount * 100),
     currency,
     occurred_on: tx.occurredOn,
@@ -78,10 +78,7 @@ export async function updateTransactionVisibilityInSupabase(
   const { data: sessionData } = await supabase.auth.getSession();
   if (!sessionData.session) return;
 
-  await supabase
-    .from('transactions')
-    .update({ visibility: visibility === 'private' ? 'personal' : 'shared' })
-    .eq('id', txId);
+  await supabase.from('transactions').update({ visibility }).eq('id', txId);
 }
 
 export async function createInvitationInSupabase(
@@ -103,7 +100,7 @@ export async function createInvitationInSupabase(
 }
 
 export async function createGoalInSupabase(
-  householdId: string,
+  householdId: string | undefined,
   goal: SavingsGoal,
   currency: CurrencyCode
 ): Promise<void> {
@@ -115,7 +112,7 @@ export async function createGoalInSupabase(
   const currentTotal = goal.contributions.reduce((s, c) => s + c.amount, 0);
 
   await supabase.from('savings_goals').insert({
-    household_id: householdId,
+    household_id: householdId ?? null,
     owner_id: userId,
     scope: goal.scope,
     title: goal.title,
