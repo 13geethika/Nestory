@@ -27,7 +27,9 @@ export type CashFlowMeasure = 'income' | 'expenses';
 
 export type Visibility = 'personal' | 'shared';
 
-export type TransactionKind = 'income' | 'expense' | 'savings';
+export type TransactionKind = 'income' | 'expense' | 'transfer' | 'goal_contribution';
+
+export type GoalTimeframe = 'monthly' | 'yearly' | 'target_date';
 
 export type CategoryIconId =
   | 'home'
@@ -43,6 +45,7 @@ export type CategoryIconId =
   | 'book'
   | 'coffee'
   | 'plane'
+  | 'transfer'
   | 'wallet';
 
 export interface UserCategory {
@@ -129,6 +132,7 @@ export interface BudgetPlan {
   scope: SpaceKind;
   category: string;
   limitAmount: number;
+  alertThresholds?: number[];
 }
 
 export interface BudgetCategory {
@@ -139,6 +143,7 @@ export interface BudgetCategory {
   tone: BudgetTone;
   scope: SpaceKind;
   featuredOnOverview?: boolean;
+  alertThresholds: number[];
 }
 
 export interface GoalContribution {
@@ -158,7 +163,8 @@ export interface SavingsGoal {
   scope: SpaceKind;
   title: string;
   targetAmount: number;
-  targetDate: string;
+  timeframe: GoalTimeframe;
+  targetDate?: string;
   contributions: GoalContribution[];
 }
 

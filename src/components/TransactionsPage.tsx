@@ -20,6 +20,7 @@ import type {
   CountryCode,
   CurrencyCode,
   LanguageCode,
+  SavingsGoal,
   SpaceKind,
   Transaction,
   TransactionKind,
@@ -42,6 +43,7 @@ interface TransactionsPageProps {
   space: SpaceKind;
   householdName?: string;
   transactions: Transaction[];
+  goals?: SavingsGoal[];
   customCategories: UserCategory[];
   dateRange: TxDateRangeFilter;
   onChangeDateRange: (next: TxDateRangeFilter) => void;
@@ -79,6 +81,7 @@ export function TransactionsPage({
   space,
   householdName,
   transactions,
+  goals = [],
   customCategories,
   dateRange,
   onChangeDateRange,
@@ -169,8 +172,7 @@ export function TransactionsPage({
     if (!isSingleDaySelection) return null;
     const income = filtered.filter((i) => i.kind === 'income').reduce((s, i) => s + i.amount, 0);
     const expenses = filtered.filter((i) => i.kind === 'expense').reduce((s, i) => s + i.amount, 0);
-    const savings = filtered.filter((i) => i.kind === 'savings').reduce((s, i) => s + i.amount, 0);
-    return { income, expenses, savings };
+    return { income, expenses, savings: income - expenses };
   }, [isSingleDaySelection, filtered]);
 
   const pageSize = 10;
@@ -407,7 +409,7 @@ export function TransactionsPage({
               <option value="all">All types</option>
               <option value="expense">Expenses</option>
               <option value="income">Income</option>
-              <option value="savings">Savings</option>
+              <option value="goal_contribution">Savings</option>
             </select>
 
             <select
@@ -485,11 +487,12 @@ export function TransactionsPage({
               <span style={{ color: '#A75848' }}>
                 Expenses {formatMoney(singleDayTotals.expenses, currency)}
               </span>
-              {singleDayTotals.savings > 0 && (
-                <span style={{ color: '#2B8073' }}>
-                  Savings {formatMoney(singleDayTotals.savings, currency)}
-                </span>
-              )}
+              <span style={{ color: singleDayTotals.savings < 0 ? '#A75848' : '#1F5744' }}>
+                Savings{' '}
+                {singleDayTotals.savings < 0
+                  ? `-${formatMoney(Math.abs(singleDayTotals.savings), currency)}`
+                  : formatMoney(singleDayTotals.savings, currency)}
+              </span>
             </div>
           </div>
         )}
@@ -528,8 +531,14 @@ export function TransactionsPage({
                 {items.map((tx) => {
                   const isOwn = tx.payerId === currentUserId;
                   const isIncome = tx.kind === 'income';
-                  const isSavings = tx.kind === 'savings';
+                  const isGoalContribution = tx.kind === 'goal_contribution';
+                  const isTransfer = tx.kind === 'transfer';
                   const confirming = confirmDeleteId === tx.id;
+                  const linkedGoal =
+                    isGoalContribution && tx.linkedGoalId
+                      ? goals.find((g) => g.id === tx.linkedGoalId)
+                      : undefined;
+                  const goalLabel = linkedGoal?.title ?? tx.title;
                   const visual = resolveCategoryVisual(tx.category, customCategories);
                   const CatIcon = getIconComponent(visual.icon);
 
@@ -547,7 +556,7 @@ export function TransactionsPage({
                           title={isOwn ? 'Click to view or edit entry' : undefined}
                         >
                           <div style={{ fontSize: 13.5, fontWeight: 600, color: '#1A2922' }}>
-                            {tx.title}
+                            {isGoalContribution ? `Savings · ${goalLabel}` : tx.title}
                           </div>
                         </button>
                         <div style={{ fontSize: 12, color: '#56655E', marginTop: 1 }}>
@@ -556,15 +565,18 @@ export function TransactionsPage({
                               includeYear: true,
                             })}
                           </span>
+                          {isTransfer && <span> · Account transfer (excluded from Income/Expenses)</span>}
                           {space === 'household' && (
                             <span>
                               {' '}
                               ·{' '}
                               {isIncome
                                 ? `Added by ${tx.payerName}`
-                                : isSavings
-                                  ? `Goal contribution · ${tx.payerName}`
-                                  : `Household expense · Paid by ${tx.payerName}`}
+                                : isGoalContribution
+                                  ? `Savings · ${tx.payerName}`
+                                  : isTransfer
+                                    ? `Transfer · ${tx.payerName}`
+                                    : `Household expense · Paid by ${tx.payerName}`}
                             </span>
                           )}
                           {tx.note ? <span> · {tx.note}</span> : null}
@@ -592,12 +604,12 @@ export function TransactionsPage({
                           alignItems: 'center',
                           gap: 7,
                           fontSize: 12.5,
-                          color: '#1A2922',
-                          fontWeight: 500,
+                          color: isGoalContribution ? '#2B8073' : '#1A2922',
+                          fontWeight: isGoalContribution ? 600 : 500,
                         }}
                       >
                         <CatIcon size={14} color={visual.color} style={{ flexShrink: 0 }} />
-                        <span>{tx.category}</span>
+                        <span>{isGoalContribution ? 'Savings' : tx.category}</span>
                       </div>
 
                       <div style={{ fontSize: 12.5, color: '#7D8B84' }}>
@@ -641,14 +653,16 @@ export function TransactionsPage({
                           fontWeight: 600,
                           color: isIncome
                             ? '#1F5744'
-                            : isSavings
+                            : isGoalContribution
                               ? '#2B8073'
-                              : '#1A2922',
+                              : isTransfer
+                                ? '#356E8E'
+                                : '#1A2922',
                           whiteSpace: 'nowrap',
                           minWidth: 82,
                         }}
                       >
-                        {isSavings
+                        {isGoalContribution || isTransfer
                           ? formatMoney(tx.amount, currency)
                           : formatMoney(tx.amount, currency, {
                               signed: true,

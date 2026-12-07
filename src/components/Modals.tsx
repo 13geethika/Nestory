@@ -20,14 +20,13 @@ import {
   CATEGORY_COLOR_SWATCHES,
   CATEGORY_ICON_OPTIONS,
   getIconComponent,
-  SAVINGS_CATEGORY_NAME,
+  GOAL_CONTRIBUTION_CATEGORY_NAME,
 } from '../lib/categoryRegistry';
 import { formatMoney, getCurrencyPrefix, getTodayLocalIso } from '../lib/currency';
 import type {
   CategoryIconId,
   CountryCode,
   CurrencyCode,
-  GoalContribution,
   Household,
   Invitation,
   Member,
@@ -72,8 +71,11 @@ interface TransactionModalProps {
   currency: CurrencyCode;
   selectedMonth: MonthKey;
   editingTx: Transaction | null;
+  initialKind?: TransactionKind;
+  initialGoalId?: string;
   customCategories: UserCategory[];
   scopedGoals: SavingsGoal[];
+  onCreateQuickGoal?: (draft: { title: string; targetAmount: number; targetDate?: string }) => SavingsGoal;
   onSaveCustomCategory: (
     draft: Omit<UserCategory, 'id'>,
     existingId?: string
@@ -92,8 +94,11 @@ export function TransactionModal({
   currency,
   selectedMonth,
   editingTx,
+  initialKind,
+  initialGoalId,
   customCategories,
   scopedGoals,
+  onCreateQuickGoal,
   onSaveCustomCategory,
   onArchiveCustomCategory,
   onSave,
@@ -103,12 +108,14 @@ export function TransactionModal({
   const defaultVisibility: Visibility =
     editingTx?.visibility ?? (space === 'household' && activeHousehold ? 'shared' : 'personal');
 
+  const resolvedInitialKind: TransactionKind = editingTx?.kind ?? initialKind ?? 'expense';
+
   const [title, setTitle] = useState(editingTx?.title ?? '');
   const [amount, setAmount] = useState(editingTx ? String(editingTx.amount) : '');
-  const [kind, setKind] = useState<TransactionKind>(editingTx?.kind ?? 'expense');
+  const [kind, setKind] = useState<TransactionKind>(resolvedInitialKind);
   const [category, setCategory] = useState(editingTx ? editingTx.category : 'Groceries');
   const [linkedGoalId, setLinkedGoalId] = useState(
-    editingTx?.linkedGoalId ?? scopedGoals[0]?.id ?? ''
+    editingTx?.linkedGoalId ?? initialGoalId ?? scopedGoals[0]?.id ?? ''
   );
   const [occurredOn, setOccurredOn] = useState(editingTx?.occurredOn ?? defaultDate);
   const [paymentMethod, setPaymentMethod] = useState<PaymentMethod>(
@@ -123,6 +130,13 @@ export function TransactionModal({
   const [note, setNote] = useState(editingTx?.note ?? '');
   const [error, setError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
+
+  // Quick inline "Create a goal" inside Savings tab
+  const [quickGoalOpen, setQuickGoalOpen] = useState(scopedGoals.length === 0);
+  const [quickGoalName, setQuickGoalName] = useState('');
+  const [quickGoalTarget, setQuickGoalTarget] = useState('');
+  const [quickGoalDate, setQuickGoalDate] = useState('');
+  const [quickGoalError, setQuickGoalError] = useState<string | null>(null);
 
   // Custom category inline form state
   const [catFormOpen, setCatFormOpen] = useState(false);
@@ -194,21 +208,80 @@ export function TransactionModal({
     setCatError(null);
   };
 
+  const handleCreateInlineGoal = () => {
+    const trimmed = quickGoalName.trim();
+    const targetNum = Number(quickGoalTarget);
+    if (!trimmed) {
+      setQuickGoalError('Enter a goal name.');
+      return;
+    }
+    if (!targetNum || targetNum <= 0) {
+      setQuickGoalError('Enter a target amount greater than 0.');
+      return;
+    }
+    if (onCreateQuickGoal) {
+      const created = onCreateQuickGoal({
+        title: trimmed,
+        targetAmount: Math.round(targetNum),
+        targetDate: quickGoalDate.trim() || undefined,
+      });
+      setLinkedGoalId(created.id);
+      setQuickGoalOpen(false);
+      setQuickGoalName('');
+      setQuickGoalTarget('');
+      setQuickGoalDate('');
+      setQuickGoalError(null);
+      setError(null);
+    }
+  };
+
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
     if (submitting) return;
     const num = Number(amount);
-    const resolvedTitle =
-      kind === 'savings' && !title.trim() && linkedGoalId
-        ? scopedGoals.find((g) => g.id === linkedGoalId)?.title ?? 'Goal contribution'
-        : title.trim();
 
-    if (!resolvedTitle) {
-      setError('Please enter a title or description.');
-      return;
-    }
     if (!num || num <= 0) {
       setError('Please enter an amount greater than 0.');
+      return;
+    }
+
+    if (kind === 'goal_contribution') {
+      const selectedGoal = scopedGoals.find((g) => g.id === linkedGoalId);
+      if (!selectedGoal) {
+        setError('Please select or create a goal.');
+        return;
+      }
+      const savingsVisibility: Visibility =
+        editingTx?.visibility ?? (space === 'household' && activeHousehold ? 'shared' : 'personal');
+      setSubmitting(true);
+      onSave(
+        {
+          householdId: savingsVisibility === 'shared' ? activeHousehold?.id : undefined,
+          monthKey: inferMonthKey(occurredOn, selectedMonth),
+          occurredOn,
+          title: selectedGoal.title,
+          category: GOAL_CONTRIBUTION_CATEGORY_NAME,
+          kind: 'goal_contribution',
+          visibility: savingsVisibility,
+          payerId: editingTx ? editingTx.payerId : currentUser.id,
+          payerName: editingTx ? editingTx.payerName : currentUser.firstName,
+          amount: Math.round(num),
+          paymentMethod: currency === 'INR' ? 'UPI' : 'Bank transfer',
+          recurring: 'none',
+          note: note.trim() || undefined,
+          linkedGoalId: selectedGoal.id,
+          linkedContributionId: editingTx?.linkedContributionId,
+        },
+        editingTx?.id
+      );
+      setSubmitting(false);
+      onClose();
+      return;
+    }
+
+    const resolvedTitle = title.trim();
+    if (!resolvedTitle) {
+      setError('Please enter a title or description.');
       return;
     }
     if (visibility === 'shared' && !targetHousehold) {
@@ -223,7 +296,7 @@ export function TransactionModal({
         monthKey: inferMonthKey(occurredOn, selectedMonth),
         occurredOn,
         title: resolvedTitle,
-        category: kind === 'savings' ? SAVINGS_CATEGORY_NAME : category,
+        category,
         kind,
         visibility,
         payerId: editingTx ? editingTx.payerId : currentUser.id,
@@ -232,9 +305,6 @@ export function TransactionModal({
         paymentMethod,
         recurring,
         note: note.trim() || undefined,
-        linkedGoalId: kind === 'savings' && linkedGoalId ? linkedGoalId : undefined,
-        linkedContributionId:
-          kind === 'savings' ? editingTx?.linkedContributionId : undefined,
       },
       editingTx?.id
     );
@@ -251,7 +321,7 @@ export function TransactionModal({
               {editingTx ? 'Edit transaction' : 'Add transaction'}
             </h2>
             <p className={styles.subtitle}>
-              Personal by default. Share with a household only when you choose.
+              Record an expense, income, or savings for a goal.
             </p>
           </div>
           <button type="button" className={styles.closeBtn} onClick={onClose} aria-label="Close">
@@ -263,7 +333,7 @@ export function TransactionModal({
           style={{
             display: 'grid',
             gridTemplateColumns: 'repeat(3, 1fr)',
-            gap: 6,
+            gap: 4,
             background: '#F4F3EE',
             padding: 4,
             borderRadius: 10,
@@ -276,11 +346,12 @@ export function TransactionModal({
               setKind('expense');
               setCategory('Groceries');
               setCatFormOpen(false);
+              setError(null);
             }}
             style={{
               padding: '7px 8px',
               borderRadius: 7.5,
-              fontSize: 13,
+              fontSize: 12.5,
               fontWeight: 600,
               background: kind === 'expense' ? '#FFFFFF' : 'transparent',
               color: kind === 'expense' ? '#A75848' : '#56655E',
@@ -295,11 +366,12 @@ export function TransactionModal({
               setKind('income');
               setCategory('Salary');
               setCatFormOpen(false);
+              setError(null);
             }}
             style={{
               padding: '7px 8px',
               borderRadius: 7.5,
-              fontSize: 13,
+              fontSize: 12.5,
               fontWeight: 600,
               background: kind === 'income' ? '#FFFFFF' : 'transparent',
               color: kind === 'income' ? '#1F5744' : '#56655E',
@@ -311,18 +383,22 @@ export function TransactionModal({
           <button
             type="button"
             onClick={() => {
-              setKind('savings');
-              setCategory(SAVINGS_CATEGORY_NAME);
+              setKind('goal_contribution');
+              setCategory(GOAL_CONTRIBUTION_CATEGORY_NAME);
               setCatFormOpen(false);
+              setError(null);
+              if (!linkedGoalId && scopedGoals[0]) {
+                setLinkedGoalId(scopedGoals[0].id);
+              }
             }}
             style={{
               padding: '7px 8px',
               borderRadius: 7.5,
-              fontSize: 13,
+              fontSize: 12.5,
               fontWeight: 600,
-              background: kind === 'savings' ? '#FFFFFF' : 'transparent',
-              color: kind === 'savings' ? '#2B8073' : '#56655E',
-              boxShadow: kind === 'savings' ? '0 1px 2px rgba(26,41,34,0.06)' : 'none',
+              background: kind === 'goal_contribution' ? '#FFFFFF' : 'transparent',
+              color: kind === 'goal_contribution' ? '#2B8073' : '#56655E',
+              boxShadow: kind === 'goal_contribution' ? '0 1px 2px rgba(26,41,34,0.06)' : 'none',
             }}
           >
             Savings
@@ -330,101 +406,218 @@ export function TransactionModal({
         </div>
 
         <form className={styles.form} onSubmit={handleSubmit}>
-          <div className={styles.twoCol}>
-            <div className={styles.field}>
-              <label className={styles.label} htmlFor="tx-date">
-                Date
-              </label>
-              <input
-                id="tx-date"
-                className={styles.input}
-                type="date"
-                required
-                value={occurredOn}
-                onChange={(e) => setOccurredOn(e.target.value)}
-              />
-            </div>
+          {kind === 'goal_contribution' ? (
+            <>
+              <div className={styles.twoCol}>
+                <div className={styles.field}>
+                  <label className={styles.label} htmlFor="tx-amount">
+                    1. Amount ({getCurrencyPrefix(currency)})
+                  </label>
+                  <input
+                    id="tx-amount"
+                    className={styles.input}
+                    type="number"
+                    min={1}
+                    required
+                    value={amount}
+                    onChange={(e) => setAmount(e.target.value)}
+                    placeholder="0"
+                  />
+                </div>
 
-            <div className={styles.field}>
-              <label className={styles.label} htmlFor="tx-amount">
-                Amount ({getCurrencyPrefix(currency)})
-              </label>
-              <input
-                id="tx-amount"
-                className={styles.input}
-                type="number"
-                min={1}
-                required
-                value={amount}
-                onChange={(e) => setAmount(e.target.value)}
-                placeholder="0.00"
-              />
-            </div>
-          </div>
-
-          {kind === 'savings' ? (
-            <div className={styles.field}>
-              <span className={styles.label}>Category</span>
-              <div
-                style={{
-                  display: 'flex',
-                  alignItems: 'center',
-                  justifyContent: 'space-between',
-                  gap: 10,
-                  padding: '9px 11px',
-                  borderRadius: 8,
-                  border: '1px solid #1F5744',
-                  background: '#E8F1EC',
-                  color: '#1F5744',
-                  fontSize: 12.5,
-                  fontWeight: 600,
-                }}
-              >
-                <span style={{ display: 'inline-flex', alignItems: 'center', gap: 8 }}>
-                  {(() => {
-                    const SavingsIcon = getIconComponent('piggy');
-                    return <SavingsIcon size={15} color="#1F5744" />;
-                  })()}
-                  <span>{SAVINGS_CATEGORY_NAME}</span>
-                </span>
-                <span style={{ fontSize: 11.5, fontWeight: 500, color: '#1F5744' }}>
-                  Counted in Savings (not Expenses)
-                </span>
+                <div className={styles.field}>
+                  <label className={styles.label} htmlFor="tx-date">
+                    3. Date
+                  </label>
+                  <input
+                    id="tx-date"
+                    className={styles.input}
+                    type="date"
+                    required
+                    value={occurredOn}
+                    onChange={(e) => setOccurredOn(e.target.value)}
+                  />
+                </div>
               </div>
 
-              {scopedGoals.length > 0 && (
-                <div style={{ marginTop: 8 }}>
+              <div className={styles.field}>
+                <div
+                  style={{
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'space-between',
+                    gap: 8,
+                  }}
+                >
                   <label className={styles.label} htmlFor="tx-goal">
-                    Link to savings goal (optional)
+                    2. Goal
                   </label>
+                  {onCreateQuickGoal && (
+                    <button
+                      type="button"
+                      onClick={() => setQuickGoalOpen((prev) => !prev)}
+                      style={{
+                        display: 'inline-flex',
+                        alignItems: 'center',
+                        gap: 4,
+                        fontSize: 12,
+                        fontWeight: 600,
+                        color: '#1F5744',
+                        padding: '2px 7px',
+                        borderRadius: 6,
+                        background: '#E8F1EC',
+                      }}
+                    >
+                      <Plus size={12} />
+                      <span>{quickGoalOpen ? 'Cancel' : 'Create a goal'}</span>
+                    </button>
+                  )}
+                </div>
+
+                {scopedGoals.length > 0 ? (
                   <select
                     id="tx-goal"
                     className={styles.select}
                     value={linkedGoalId}
                     onChange={(e) => setLinkedGoalId(e.target.value)}
                   >
-                    <option value="">General savings entry</option>
                     {scopedGoals.map((g) => (
                       <option key={g.id} value={g.id}>
                         {g.title}
                       </option>
                     ))}
                   </select>
-                </div>
-              )}
-            </div>
+                ) : (
+                  <div style={{ fontSize: 12.5, color: '#56655E' }}>
+                    No goals yet. Create one below to set money aside.
+                  </div>
+                )}
+
+                {quickGoalOpen && onCreateQuickGoal && (
+                  <div
+                    style={{
+                      marginTop: 8,
+                      padding: 12,
+                      borderRadius: 10,
+                      background: '#F4F3EE',
+                      border: '1px solid #D5D2C8',
+                      display: 'flex',
+                      flexDirection: 'column',
+                      gap: 8,
+                    }}
+                  >
+                    <div style={{ fontSize: 12.5, fontWeight: 700, color: '#1A2922' }}>
+                      Create a goal
+                    </div>
+                    <input
+                      className={styles.input}
+                      type="text"
+                      value={quickGoalName}
+                      onChange={(e) => {
+                        setQuickGoalName(e.target.value);
+                        setQuickGoalError(null);
+                      }}
+                      placeholder="Goal name (e.g. Emergency fund, Japan trip, Laptop)"
+                      aria-label="New goal name"
+                    />
+                    <div className={styles.twoCol}>
+                      <input
+                        className={styles.input}
+                        type="number"
+                        min={1}
+                        value={quickGoalTarget}
+                        onChange={(e) => {
+                          setQuickGoalTarget(e.target.value);
+                          setQuickGoalError(null);
+                        }}
+                        placeholder={`Target (${getCurrencyPrefix(currency)})`}
+                        aria-label="New goal target amount"
+                      />
+                      <input
+                        className={styles.input}
+                        type="date"
+                        value={quickGoalDate}
+                        onChange={(e) => setQuickGoalDate(e.target.value)}
+                        aria-label="Optional target date"
+                        title="Target date (optional)"
+                      />
+                    </div>
+                    {quickGoalError && (
+                      <div style={{ fontSize: 12, color: '#A75848' }}>{quickGoalError}</div>
+                    )}
+                    <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8 }}>
+                      <button
+                        type="button"
+                        className={shared.primaryBtn}
+                        onClick={handleCreateInlineGoal}
+                        style={{ padding: '6px 12px', fontSize: 12 }}
+                      >
+                        Save goal
+                      </button>
+                    </div>
+                  </div>
+                )}
+              </div>
+
+              <div className={styles.field}>
+                <label className={styles.label} htmlFor="tx-note">
+                  4. Note (optional)
+                </label>
+                <input
+                  id="tx-note"
+                  className={styles.input}
+                  type="text"
+                  value={note}
+                  onChange={(e) => setNote(e.target.value)}
+                  placeholder="Optional note"
+                />
+              </div>
+            </>
           ) : (
-            <div className={styles.field}>
-              <div
-                style={{
-                  display: 'flex',
-                  alignItems: 'center',
-                  justifyContent: 'space-between',
-                  gap: 8,
-                }}
-              >
-                <span className={styles.label}>Category</span>
-                <button
+            <>
+              <div className={styles.twoCol}>
+                <div className={styles.field}>
+                  <label className={styles.label} htmlFor="tx-date">
+                    Date
+                  </label>
+                  <input
+                    id="tx-date"
+                    className={styles.input}
+                    type="date"
+                    required
+                    value={occurredOn}
+                    onChange={(e) => setOccurredOn(e.target.value)}
+                  />
+                </div>
+
+                <div className={styles.field}>
+                  <label className={styles.label} htmlFor="tx-amount">
+                    Amount ({getCurrencyPrefix(currency)})
+                  </label>
+                  <input
+                    id="tx-amount"
+                    className={styles.input}
+                    type="number"
+                    min={1}
+                    required
+                    value={amount}
+                    onChange={(e) => setAmount(e.target.value)}
+                    placeholder="0.00"
+                  />
+                </div>
+              </div>
+
+              <div className={styles.field}>
+                <div
+                  style={{
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'space-between',
+                    gap: 8,
+                  }}
+                >
+                  <span className={styles.label}>Category</span>
+                  <button
                   type="button"
                   onClick={() => (catFormOpen ? setCatFormOpen(false) : openAddCategoryForm())}
                   style={{
@@ -718,7 +911,6 @@ export function TransactionModal({
                 </div>
               )}
             </div>
-          )}
 
           <div className={styles.twoCol}>
             <div className={styles.field}>
@@ -869,6 +1061,8 @@ export function TransactionModal({
               placeholder="Optional note"
             />
           </div>
+            </>
+          )}
 
           {error && <div style={{ fontSize: 12.5, color: '#A75848' }}>{error}</div>}
 
@@ -1299,30 +1493,14 @@ export function NewGoalModal({
 }: NewGoalModalProps) {
   const [title, setTitle] = useState('');
   const [target, setTarget] = useState('');
-  const [initialAmount, setInitialAmount] = useState('0');
-  const [targetDate, setTargetDate] = useState('2027-06-30');
+  const [targetDate, setTargetDate] = useState('');
 
   if (!open) return null;
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
     const targetNum = Number(target);
-    const startNum = Number(initialAmount) || 0;
     if (!title.trim() || !targetNum || targetNum <= 0) return;
-
-    const contributions: GoalContribution[] =
-      startNum > 0
-        ? [
-            {
-              id: `gc-${Date.now()}`,
-              memberId: currentUser.id,
-              memberName: currentUser.firstName,
-              amount: Math.round(startNum),
-              dateIso: '2026-11-29',
-              note: 'Initial contribution',
-            },
-          ]
-        : [];
 
     onAddGoal({
       householdId: space === 'household' ? householdId : undefined,
@@ -1330,25 +1508,26 @@ export function NewGoalModal({
       scope: space,
       title: title.trim(),
       targetAmount: Math.round(targetNum),
-      targetDate,
-      contributions,
+      timeframe: 'target_date',
+      targetDate: targetDate.trim() || undefined,
+      contributions: [],
     });
 
     setTitle('');
     setTarget('');
-    setInitialAmount('0');
+    setTargetDate('');
     onClose();
   };
 
   return (
-    <div className={styles.overlay} role="dialog" aria-modal="true" aria-label="New savings goal">
+    <div className={styles.overlay} role="dialog" aria-modal="true" aria-label="Create a goal">
       <div className={styles.dialog}>
         <div className={styles.header}>
           <div>
-            <h2 className={styles.title}>New savings goal</h2>
+            <h2 className={styles.title}>Create a goal</h2>
             <p className={styles.subtitle}>
               {space === 'personal'
-                ? `Private goal in ${currency}. Only visible to you.`
+                ? `Private goal in ${currency}. Set money aside via Add transaction → Savings.`
                 : `Shared household goal in ${currency}.`}
             </p>
           </div>
@@ -1369,14 +1548,14 @@ export function NewGoalModal({
               required
               value={title}
               onChange={(e) => setTitle(e.target.value)}
-              placeholder="e.g. Emergency reserve"
+              placeholder="e.g. Emergency fund, Japan trip, Laptop"
             />
           </div>
 
           <div className={styles.twoCol}>
             <div className={styles.field}>
               <label className={styles.label} htmlFor="goal-target">
-                Target ({getCurrencyPrefix(currency)})
+                Target amount ({getCurrencyPrefix(currency)})
               </label>
               <input
                 id="goal-target"
@@ -1386,37 +1565,22 @@ export function NewGoalModal({
                 required
                 value={target}
                 onChange={(e) => setTarget(e.target.value)}
-                placeholder="4000"
+                placeholder="3500"
               />
             </div>
 
             <div className={styles.field}>
-              <label className={styles.label} htmlFor="goal-current">
-                Starting amount ({getCurrencyPrefix(currency)})
+              <label className={styles.label} htmlFor="goal-date">
+                Target date (optional)
               </label>
               <input
-                id="goal-current"
+                id="goal-date"
                 className={styles.input}
-                type="number"
-                min={0}
-                value={initialAmount}
-                onChange={(e) => setInitialAmount(e.target.value)}
+                type="date"
+                value={targetDate}
+                onChange={(e) => setTargetDate(e.target.value)}
               />
             </div>
-          </div>
-
-          <div className={styles.field}>
-            <label className={styles.label} htmlFor="goal-date">
-              Target date
-            </label>
-            <input
-              id="goal-date"
-              className={styles.input}
-              type="date"
-              required
-              value={targetDate}
-              onChange={(e) => setTargetDate(e.target.value)}
-            />
           </div>
 
           <div className={styles.footer}>
@@ -1439,12 +1603,12 @@ const WIDGET_LABELS: Record<OverviewWidgetId, { title: string; desc: string }> =
     desc: 'Income, expenses, and savings for the selected period',
   },
   expense_pie: {
-    title: 'Expense breakdown',
-    desc: 'Compact category donut chart with top categories',
+    title: 'Money out and set aside',
+    desc: 'Expenses by category and savings set aside for goals',
   },
   recent_tx: {
-    title: 'Recent expenses',
-    desc: 'Latest expenses for the period, or filtered by clicked pie category',
+    title: 'Recent expenses & savings',
+    desc: 'Latest entries for the period, or filtered by clicked pie slice',
   },
   budget_preview: {
     title: 'Budget snapshot',

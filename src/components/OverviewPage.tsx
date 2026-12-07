@@ -9,8 +9,12 @@ import {
 } from 'lucide-react';
 import { buildSplitExpensePieSlices, type PieSlice } from '../lib/categoryPie';
 import { getIconComponent, resolveCategoryVisual } from '../lib/categoryRegistry';
-import { formatLocalizedDate, formatMoney } from '../lib/currency';
-import { computeGroupBalances, type DerivedMetrics } from '../lib/financeSelectors';
+import { formatLocalizedDate, formatMoney, getTodayLocalIso } from '../lib/currency';
+import {
+  computeGoalProgressForPeriod,
+  computeGroupBalances,
+  type DerivedMetrics,
+} from '../lib/financeSelectors';
 import { getTranslations } from '../lib/i18n';
 import { formatShortDate } from '../lib/periodUtils';
 import type {
@@ -49,7 +53,6 @@ interface OverviewPageProps {
   periodIncome: number;
   periodIncomeContributors: number;
   periodSpent: number;
-  periodSavings: number;
   periodPieSlices: PieSlice[];
   periodPieTotal: number;
   metrics: DerivedMetrics;
@@ -85,7 +88,6 @@ export function OverviewPage({
   periodIncome,
   periodIncomeContributors,
   periodSpent,
-  periodSavings,
   periodPieSlices,
   periodPieTotal,
   metrics,
@@ -126,15 +128,26 @@ export function OverviewPage({
     [periodTransactions]
   );
 
+  const periodExpensesAndGoals = useMemo(
+    () =>
+      periodTransactions.filter(
+        (tx) => tx.kind === 'expense' || tx.kind === 'goal_contribution'
+      ),
+    [periodTransactions]
+  );
+
   const categoryFilteredTransactions = useMemo(() => {
     if (!activeSelectedSlice) return null;
+    if (activeSelectedSlice.isGoalSlice) {
+      return periodTransactions.filter((tx) => tx.kind === 'goal_contribution');
+    }
     const matchedCategories = new Set(
       activeSelectedSlice.groupedNames && activeSelectedSlice.groupedNames.length > 0
         ? [activeSelectedSlice.name, ...activeSelectedSlice.groupedNames]
         : [activeSelectedSlice.name]
     );
     return periodExpensesOnly.filter((tx) => matchedCategories.has(tx.category));
-  }, [activeSelectedSlice, periodExpensesOnly]);
+  }, [activeSelectedSlice, periodExpensesOnly, periodTransactions]);
 
   const categoryTotal = useMemo(
     () =>
@@ -165,7 +178,7 @@ export function OverviewPage({
   const isCategoryFiltered = categoryFilteredTransactions !== null;
   const displaySourceTransactions = isCategoryFiltered
     ? categoryFilteredTransactions
-    : periodExpensesOnly.slice(0, 4);
+    : periodExpensesAndGoals.slice(0, 4);
   const totalTxPages = Math.max(1, Math.ceil(displaySourceTransactions.length / pageSize));
   const safeTxPage = Math.min(txPage, totalTxPages);
   const pagedTransactions = displaySourceTransactions.slice(
@@ -174,10 +187,14 @@ export function OverviewPage({
   );
 
   const topTwoBudgets = metrics.categoryBudgets.slice(0, 2);
+  const todayIso = getTodayLocalIso();
   const activeGoal = savingsGoals[0];
-  const activeGoalRecorded = activeGoal
-    ? activeGoal.contributions.reduce((sum, c) => sum + c.amount, 0)
-    : 0;
+  const activeGoalProgress = activeGoal
+    ? computeGoalProgressForPeriod(activeGoal, todayIso)
+    : null;
+
+  const computedSavings = periodIncome - periodSpent;
+  const isOverspent = computedSavings < 0;
 
   const isOverBudget = period === 'monthly' && metrics.budgetRemaining < 0;
   const isApproachingBudget =
@@ -186,16 +203,9 @@ export function OverviewPage({
     metrics.totalBudgetLimit > 0 &&
     metrics.spent / metrics.totalBudgetLimit >= 0.8;
 
-  const savingsSupportingText =
-    period === 'daily'
-      ? `Added to goals · ${activePeriodLabel}`
-      : period === 'weekly'
-        ? 'Added to goals this week'
-        : period === 'monthly'
-          ? 'Added to goals this month'
-          : period === 'yearly'
-            ? `Added to goals in ${activePeriodLabel}`
-            : `Added to goals · ${activePeriodLabel}`;
+  const savingsSupportingText = isOverspent
+    ? `Overspent · Income − expenses · ${activePeriodLabel}`
+    : `Income − expenses · ${activePeriodLabel}`;
 
   const enabledWidgets = widgets.filter(
     (w) => w.enabled && (space === 'household' || w.id !== 'splits_preview')
@@ -215,12 +225,12 @@ export function OverviewPage({
                 <h2 className={shared.cardTitle}>
                   {showSplitsPie
                     ? `Split expenses · ${activePeriodLabel}`
-                    : `${activePeriodLabel} spending`}
+                    : `Money out and set aside · ${activePeriodLabel}`}
                 </h2>
                 <p className={shared.cardSubtitle}>
                   {showSplitsPie
                     ? `Shared group expenses in ${activeHousehold?.currency ?? currency}`
-                    : `Category breakdown for ${activePeriodLabel}`}
+                    : `Expenses and goal savings for ${activePeriodLabel}`}
                 </p>
               </div>
 
@@ -264,7 +274,7 @@ export function OverviewPage({
               slices={activePieSlices}
               totalExpenses={activePieTotal}
               currency={currency}
-              measureLabel={showSplitsPie ? 'split expenses' : 'expenses'}
+              measureLabel={showSplitsPie ? 'split expenses' : 'money out and set aside'}
               compact={false}
               customCategories={customCategories}
               selectedSliceName={activeSelectedSlice?.name ?? null}
@@ -283,7 +293,7 @@ export function OverviewPage({
             <span>
               {showSplitsPie
                 ? 'Small split groups grouped under Other'
-                : 'Click a slice to inspect its expenses'}
+                : 'Click a slice to inspect its transactions'}
             </span>
             <button
               type="button"
@@ -326,18 +336,26 @@ export function OverviewPage({
                   )}
                   <span>
                     {activeSelectedSlice
-                      ? `${activeSelectedSlice.name} expenses`
+                      ? activeSelectedSlice.isGoalSlice
+                        ? 'Goals savings'
+                        : `${activeSelectedSlice.name} expenses`
                       : space === 'personal'
-                        ? 'Recent expenses'
-                        : 'Household expenses'}
+                        ? 'Recent expenses & savings'
+                        : 'Household expenses & savings'}
                   </span>
                 </h2>
                 <p className={`${shared.cardSubtitle} tabular-nums`}>
                   {activeSelectedSlice
                     ? `${displaySourceTransactions.length} ${
-                        displaySourceTransactions.length === 1 ? 'expense' : 'expenses'
+                        activeSelectedSlice.isGoalSlice
+                          ? displaySourceTransactions.length === 1
+                            ? 'contribution'
+                            : 'contributions'
+                          : displaySourceTransactions.length === 1
+                            ? 'expense'
+                            : 'expenses'
                       } · ${formatMoney(categoryTotal, currency)} (${activePeriodLabel})`
-                    : `Latest ${Math.min(4, periodExpensesOnly.length)} expenses · ${activePeriodLabel}`}
+                    : `Latest ${Math.min(4, periodExpensesAndGoals.length)} entries · ${activePeriodLabel}`}
                 </p>
               </div>
 
@@ -387,6 +405,11 @@ export function OverviewPage({
                 </div>
               ) : (
                 pagedTransactions.map((tx) => {
+                  const isGoalContribution = tx.kind === 'goal_contribution';
+                  const linkedGoal =
+                    isGoalContribution && tx.linkedGoalId
+                      ? savingsGoals.find((g) => g.id === tx.linkedGoalId)
+                      : undefined;
                   const visual = resolveCategoryVisual(tx.category, customCategories);
                   const Icon = getIconComponent(visual.icon);
                   const isOwn = tx.payerId === currentUserId;
@@ -408,24 +431,33 @@ export function OverviewPage({
                             title={isOwn ? 'Click to edit entry' : undefined}
                           >
                             <span className={styles.activityTitle} style={{ display: 'block' }}>
-                              {tx.title}
+                              {isGoalContribution
+                                ? `Savings · ${linkedGoal?.title ?? tx.title}`
+                                : tx.title}
                             </span>
                           </button>
                           <div className={styles.activityMetaRow}>
                             <span>
                               {formatShortDate(tx.occurredOn)}
-                              {activeSelectedSlice?.groupedNames?.length ? ` · ${tx.category}` : ''}
+                              {!isGoalContribution && activeSelectedSlice?.groupedNames?.length
+                                ? ` · ${tx.category}`
+                                : ''}
                               {space === 'household' ? ` · ${tx.payerName}` : ''}
                             </span>
                           </div>
                         </div>
                       </div>
 
-                      <div className={`${styles.activityAmount} tabular-nums`}>
-                        {formatMoney(tx.amount, currency, {
-                          signed: true,
-                          positive: false,
-                        })}
+                      <div
+                        className={`${styles.activityAmount} tabular-nums`}
+                        style={isGoalContribution ? { color: '#2B8073' } : undefined}
+                      >
+                        {isGoalContribution
+                          ? formatMoney(tx.amount, currency)
+                          : formatMoney(tx.amount, currency, {
+                              signed: true,
+                              positive: false,
+                            })}
                       </div>
                     </div>
                   );
@@ -515,7 +547,7 @@ export function OverviewPage({
             </button>
           </div>
 
-          {activeGoal ? (
+          {activeGoal && activeGoalProgress ? (
             <div className={styles.goalRow}>
               <div style={{ display: 'flex', alignItems: 'center', gap: 11, minWidth: 0, flex: 1 }}>
                 <div className={styles.goalIcon}>
@@ -529,19 +561,18 @@ export function OverviewPage({
                     className="tabular-nums"
                     style={{ fontSize: '12px', color: '#7D8B84', marginTop: 1 }}
                   >
-                    Target {formatMoney(activeGoal.targetAmount, currency)} · due{' '}
-                    {formatLocalizedDate(activeGoal.targetDate, language, country, {
-                      includeYear: true,
-                    })}
+                    Target {formatMoney(activeGoal.targetAmount, currency)}
+                    {activeGoal.targetDate
+                      ? ` · due ${formatLocalizedDate(activeGoal.targetDate, language, country, {
+                          includeYear: true,
+                        })}`
+                      : ''}
                   </div>
                   <div className={shared.progressTrack} style={{ marginTop: 8, height: 6 }}>
                     <div
                       className={shared.progressFillForest}
                       style={{
-                        width: `${Math.min(
-                          100,
-                          Math.round((activeGoalRecorded / activeGoal.targetAmount) * 100)
-                        )}%`,
+                        width: `${activeGoalProgress.pct}%`,
                       }}
                     />
                   </div>
@@ -552,7 +583,7 @@ export function OverviewPage({
                 className="tabular-nums"
                 style={{ fontSize: '14px', fontWeight: 700, color: '#1A2922', flexShrink: 0 }}
               >
-                {formatMoney(activeGoalRecorded, currency)}
+                {formatMoney(activeGoalProgress.savedInPeriod, currency)}
               </div>
             </div>
           ) : (
@@ -762,12 +793,19 @@ export function OverviewPage({
                     fontWeight: 700,
                     letterSpacing: '-0.02em',
                     lineHeight: 1.25,
-                    color: '#2B8073',
+                    color: isOverspent ? '#A75848' : '#1F5744',
                   }}
                 >
-                  {formatMoney(periodSavings, currency)}
+                  {isOverspent
+                    ? `-${formatMoney(Math.abs(computedSavings), currency)}`
+                    : formatMoney(computedSavings, currency)}
                 </span>
-                <span className={styles.summaryMeta}>{savingsSupportingText}</span>
+                <span
+                  className={styles.summaryMeta}
+                  style={{ color: isOverspent ? '#A75848' : undefined }}
+                >
+                  {savingsSupportingText}
+                </span>
               </div>
             </section>
           ) : (

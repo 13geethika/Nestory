@@ -156,7 +156,7 @@ export function buildPeriodTrendSeries(params: {
       if (tx.occurredOn >= startIso && tx.occurredOn <= endIso) {
         if (tx.kind === 'income') income += tx.amount;
         else if (tx.kind === 'expense') expenses += tx.amount;
-        else if (tx.kind === 'savings') savings += tx.amount;
+        else if (tx.kind === 'goal_contribution') savings += tx.amount;
       }
     }
     return { income, expenses, savings };
@@ -329,7 +329,7 @@ export function buildPeriodComparisonPoints(params: {
       if (tx.occurredOn >= startIso && tx.occurredOn <= endIso) {
         if (tx.kind === 'income') income += tx.amount;
         else if (tx.kind === 'expense') expenses += tx.amount;
-        else if (tx.kind === 'savings') savings += tx.amount;
+        else if (tx.kind === 'goal_contribution') savings += tx.amount;
       }
     }
     return { income, expenses, savings };
@@ -478,7 +478,7 @@ export function computeScopeMetrics(params: {
 
   const incomeTx = scopedTx.filter((t) => t.kind === 'income');
   const expenseTx = scopedTx.filter((t) => t.kind === 'expense');
-  const savingsTx = scopedTx.filter((t) => t.kind === 'savings');
+  const savingsTx = scopedTx.filter((t) => t.kind === 'goal_contribution');
 
   const income = incomeTx.reduce((sum, t) => sum + t.amount, 0);
   const spent = expenseTx.reduce((sum, t) => sum + t.amount, 0);
@@ -508,6 +508,7 @@ export function computeScopeMetrics(params: {
       tone: getToneForUsage(catSpent, bp.limitAmount),
       scope: bp.scope,
       featuredOnOverview: true,
+      alertThresholds: bp.alertThresholds ?? [80, 90, 100],
     };
   });
 
@@ -521,6 +522,7 @@ export function computeScopeMetrics(params: {
         tone: 'ochre',
         scope: space,
         featuredOnOverview: false,
+        alertThresholds: [],
       });
     }
   }
@@ -547,7 +549,7 @@ export function computeScopeMetrics(params: {
     incomeContributorCount,
     spent,
     savingsThisPeriod,
-    availableToPlan: Math.max(0, income - spent - savingsThisPeriod),
+    availableToPlan: income - spent,
     totalBudgetLimit,
     budgetRemaining,
     savingsRecordedThisScope,
@@ -710,4 +712,37 @@ export function calculateSplitAllocations(params: {
     shareAmount: customAmounts[id] ?? 0,
   }));
   return { allocations, error: null };
+}
+
+export interface GoalPeriodProgress {
+  periodKey: string;
+  periodLabel: string;
+  savedInPeriod: number;
+  lifetimeSaved: number;
+  targetAmount: number;
+  remaining: number;
+  pct: number;
+  isReached: boolean;
+}
+
+export function computeGoalProgressForPeriod(
+  goal: SavingsGoal,
+  _todayIso: string
+): GoalPeriodProgress {
+  const lifetimeSaved = goal.contributions.reduce((s, c) => s + c.amount, 0);
+  const savedInPeriod = lifetimeSaved;
+  const remaining = Math.max(0, goal.targetAmount - savedInPeriod);
+  const pct =
+    goal.targetAmount > 0 ? Math.min(100, Math.round((savedInPeriod / goal.targetAmount) * 100)) : 0;
+
+  return {
+    periodKey: 'cumulative',
+    periodLabel: goal.targetDate ? 'Target date' : 'Savings goal',
+    savedInPeriod,
+    lifetimeSaved,
+    targetAmount: goal.targetAmount,
+    remaining,
+    pct,
+    isReached: goal.targetAmount > 0 && savedInPeriod >= goal.targetAmount,
+  };
 }

@@ -41,7 +41,7 @@ function CategoryPieTooltip({ active, payload, currency, measureLabel }: PieTool
             flexShrink: 0,
           }}
         />
-        <span>{slice.name}</span>
+        <span>{slice.legendTitle ?? slice.name}</span>
       </div>
       <div className="tabular-nums" style={{ fontWeight: 700, fontSize: '13.5px', marginTop: 4, color: '#1A2922' }}>
         {formatMoney(slice.value, currency)}
@@ -291,7 +291,7 @@ export function CategorySpendingPie({
                             textOverflow: 'ellipsis',
                           }}
                         >
-                          {slice.name}
+                          {slice.legendTitle ?? slice.name}
                         </div>
                         {slice.groupedNames && slice.groupedNames.length > 0 && (
                           <div

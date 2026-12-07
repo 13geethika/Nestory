@@ -1,4 +1,5 @@
 import {
+  ArrowLeftRight,
   BookOpen,
   Briefcase,
   Coffee,
@@ -34,6 +35,7 @@ export const CATEGORY_ICON_OPTIONS: {
   { id: 'briefcase', label: 'Work', Icon: Briefcase },
   { id: 'gift', label: 'Gift', Icon: Gift },
   { id: 'piggy', label: 'Savings', Icon: PiggyBank },
+  { id: 'transfer', label: 'Transfer', Icon: ArrowLeftRight },
   { id: 'wallet', label: 'General', Icon: Wallet },
 ];
 
@@ -75,7 +77,8 @@ export const BUILTIN_INCOME_CATEGORIES: Array<{
   { name: 'Other', icon: 'wallet', color: '#6E7570' },
 ];
 
-export const SAVINGS_CATEGORY_NAME = 'Goals / Savings';
+export const GOAL_CONTRIBUTION_CATEGORY_NAME = 'Goal contribution';
+export const TRANSFER_CATEGORY_NAME = 'Transfer';
 
 export function getIconComponent(iconId: CategoryIconId) {
   return CATEGORY_ICON_OPTIONS.find((item) => item.id === iconId)?.Icon ?? Wallet;
@@ -85,8 +88,15 @@ export function resolveCategoryVisual(
   categoryName: string,
   customCategories: UserCategory[] = []
 ): { icon: CategoryIconId; color: string } {
-  if (categoryName === SAVINGS_CATEGORY_NAME) {
-    return { icon: 'piggy', color: '#1F5744' };
+  if (
+    categoryName === GOAL_CONTRIBUTION_CATEGORY_NAME ||
+    categoryName === 'Goals' ||
+    categoryName === 'Goals / Savings'
+  ) {
+    return { icon: 'piggy', color: '#2B8073' };
+  }
+  if (categoryName === TRANSFER_CATEGORY_NAME) {
+    return { icon: 'transfer', color: '#356E8E' };
   }
 
   const customMatch = customCategories.find(

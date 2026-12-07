@@ -2,6 +2,7 @@ import type {
   BudgetCategory,
   CurrencyCode,
   ExpenseGroup,
+  SavingsGoal,
   SpaceKind,
   Transaction,
   TransactionKind,
@@ -12,10 +13,12 @@ import { resolveCategoryVisual } from './categoryRegistry';
 
 export interface PieSlice {
   name: string;
+  legendTitle?: string;
   value: number;
   pctOfExpenses: number;
   pctOfIncome: number;
   color: string;
+  isGoalSlice?: boolean;
   groupedNames?: string[];
 }
 
@@ -266,6 +269,78 @@ export function buildTransactionPieSlices(
     .sort((a, b) => b.amount - a.amount);
 
   return sliceFromSorted(sorted, periodIncome, maxPrimary, options?.customCategories);
+}
+
+export function buildMoneyOutAndSetAsidePieSlices(
+  transactions: Transaction[],
+  goals: SavingsGoal[],
+  periodIncome: number,
+  options?: { maxPrimary?: number; customCategories?: UserCategory[] }
+): {
+  slices: PieSlice[];
+  totalOutAndSetAside: number;
+  totalExpenses: number;
+  totalSetAside: number;
+} {
+  const maxPrimary = options?.maxPrimary ?? 4;
+  const expenseGrouped = new Map<string, number>();
+  const goalGrouped = new Map<string, number>();
+
+  for (const tx of transactions) {
+    if (tx.kind === 'expense') {
+      expenseGrouped.set(tx.category, (expenseGrouped.get(tx.category) ?? 0) + tx.amount);
+    } else if (tx.kind === 'goal_contribution') {
+      const linkedGoal = tx.linkedGoalId ? goals.find((g) => g.id === tx.linkedGoalId) : undefined;
+      const goalName = linkedGoal?.title ?? (tx.title || 'Savings goal');
+      goalGrouped.set(goalName, (goalGrouped.get(goalName) ?? 0) + tx.amount);
+    }
+  }
+
+  const sortedExpenses = Array.from(expenseGrouped.entries())
+    .map(([category, amount]) => ({ category, amount }))
+    .sort((a, b) => b.amount - a.amount);
+
+  const expenseResult = sliceFromSorted(
+    sortedExpenses,
+    periodIncome,
+    maxPrimary,
+    options?.customCategories
+  );
+
+  const totalExpenses = expenseResult.totalExpenses;
+  const sortedGoals = Array.from(goalGrouped.entries())
+    .map(([name, amount]) => ({ name, amount }))
+    .sort((a, b) => b.amount - a.amount);
+  const totalSetAside = sortedGoals.reduce((s, g) => s + g.amount, 0);
+  const totalOutAndSetAside = totalExpenses + totalSetAside;
+  const safeCombined = totalOutAndSetAside || 1;
+  const safeIncome = periodIncome || 1;
+
+  const slices: PieSlice[] = expenseResult.slices.map((s) => ({
+    ...s,
+    pctOfExpenses: Math.round((s.value / safeCombined) * 100),
+    pctOfIncome: Math.round((s.value / safeIncome) * 100),
+  }));
+
+  if (totalSetAside > 0) {
+    const goalNames = sortedGoals.map((g) => g.name);
+    const legendTitle =
+      goalNames.length === 1 ? `Goals · ${goalNames[0]}` : 'Goals';
+    slices.push({
+      name: 'Goals',
+      legendTitle,
+      value: totalSetAside,
+      pctOfExpenses: Math.round((totalSetAside / safeCombined) * 100),
+      pctOfIncome: Math.round((totalSetAside / safeIncome) * 100),
+      color: '#2B8073',
+      isGoalSlice: true,
+      groupedNames: goalNames.length > 1 ? goalNames : undefined,
+    });
+  }
+
+  slices.sort((a, b) => b.value - a.value);
+
+  return { slices, totalOutAndSetAside, totalExpenses, totalSetAside };
 }
 
 export function buildSplitExpensePieSlices(

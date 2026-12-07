@@ -140,16 +140,12 @@ export function ReportsPage({
 
   const comparisonData = useMemo(
     () =>
-      comparisonSeries.map((pt) => {
-        const savings = pt.savings ?? 0;
-        return {
-          label: pt.label,
-          Income: pt.income,
-          Expenses: pt.expenses,
-          Savings: savings,
-          Unallocated: Math.max(0, pt.income - pt.expenses - savings),
-        };
-      }),
+      comparisonSeries.map((pt) => ({
+        label: pt.label,
+        Income: pt.income,
+        Expenses: pt.expenses,
+        Savings: pt.income - pt.expenses,
+      })),
     [comparisonSeries]
   );
 
@@ -258,10 +254,15 @@ export function ReportsPage({
         <section className={shared.card} style={{ padding: '18px 20px' }}>
           <div className={shared.cardHeader} style={{ marginBottom: 10 }}>
             <div>
-              <h2 className={shared.cardTitle}>Category breakdown · {activePeriodLabel}</h2>
+              <h2 className={shared.cardTitle}>
+                {pieMeasure === 'income'
+                  ? `Income breakdown · ${activePeriodLabel}`
+                  : `Money out and set aside · ${activePeriodLabel}`}
+              </h2>
               <p style={{ fontSize: 12.5, color: '#56655E', marginTop: 2 }}>
-                {pieMeasure === 'income' ? 'Income sources' : 'Spending share'} (small categories
-                grouped under Other)
+                {pieMeasure === 'income'
+                  ? 'Income sources'
+                  : 'Expenses by category and savings set aside for goals (small categories grouped under Other)'}
               </p>
             </div>
 
@@ -300,7 +301,7 @@ export function ReportsPage({
             slices={activePieSlices}
             totalExpenses={activePieTotal}
             currency={currency}
-            measureLabel={pieMeasure === 'income' ? 'income' : 'expenses'}
+            measureLabel={pieMeasure === 'income' ? 'income' : 'money out and set aside'}
             compact
             customCategories={customCategories}
           />
@@ -358,64 +359,57 @@ export function ReportsPage({
                   <th style={{ padding: '6px 6px', textAlign: 'right' }}>Income</th>
                   <th style={{ padding: '6px 6px', textAlign: 'right' }}>Expenses</th>
                   <th style={{ padding: '6px 6px', textAlign: 'right' }}>Savings</th>
-                  <th style={{ padding: '6px 6px', textAlign: 'right' }}>Unallocated</th>
                 </tr>
               </thead>
               <tbody>
-                {comparisonData.map((row) => (
-                  <tr key={row.label} style={{ borderBottom: '1px solid #EFEDE7' }}>
-                    <td style={{ padding: '8px 6px', fontSize: 12.5, fontWeight: 600 }}>
-                      {row.label}
-                    </td>
-                    <td
-                      className="tabular-nums"
-                      style={{
-                        padding: '8px 6px',
-                        textAlign: 'right',
-                        fontSize: 12.5,
-                        color: '#1F5744',
-                        fontWeight: 600,
-                      }}
-                    >
-                      {formatMoney(row.Income, currency)}
-                    </td>
-                    <td
-                      className="tabular-nums"
-                      style={{
-                        padding: '8px 6px',
-                        textAlign: 'right',
-                        fontSize: 12.5,
-                        color: '#A75848',
-                        fontWeight: 600,
-                      }}
-                    >
-                      {formatMoney(row.Expenses, currency)}
-                    </td>
-                    <td
-                      className="tabular-nums"
-                      style={{
-                        padding: '8px 6px',
-                        textAlign: 'right',
-                        fontSize: 12.5,
-                        color: '#2B8073',
-                        fontWeight: 600,
-                      }}
-                    >
-                      {formatMoney(row.Savings, currency)}
-                    </td>
-                    <td
-                      className="tabular-nums"
-                      style={{
-                        padding: '8px 6px',
-                        textAlign: 'right',
-                        fontSize: 12.5,
-                        fontWeight: 700,
-                      }}
-                    >
-                      {formatMoney(row.Unallocated, currency)}
-                    </td>
-                  </tr>
-                ))}
+                {comparisonData.map((row) => {
+                  const overspent = row.Savings < 0;
+                  return (
+                    <tr key={row.label} style={{ borderBottom: '1px solid #EFEDE7' }}>
+                      <td style={{ padding: '8px 6px', fontSize: 12.5, fontWeight: 600 }}>
+                        {row.label}
+                      </td>
+                      <td
+                        className="tabular-nums"
+                        style={{
+                          padding: '8px 6px',
+                          textAlign: 'right',
+                          fontSize: 12.5,
+                          color: '#1F5744',
+                          fontWeight: 600,
+                        }}
+                      >
+                        {formatMoney(row.Income, currency)}
+                      </td>
+                      <td
+                        className="tabular-nums"
+                        style={{
+                          padding: '8px 6px',
+                          textAlign: 'right',
+                          fontSize: 12.5,
+                          color: '#A75848',
+                          fontWeight: 600,
+                        }}
+                      >
+                        {formatMoney(row.Expenses, currency)}
+                      </td>
+                      <td
+                        className="tabular-nums"
+                        style={{
+                          padding: '8px 6px',
+                          textAlign: 'right',
+                          fontSize: 12.5,
+                          fontWeight: 700,
+                          color: overspent ? '#A75848' : '#1F5744',
+                        }}
+                      >
+                        {overspent
+                          ? `-${formatMoney(Math.abs(row.Savings), currency)}`
+                          : formatMoney(row.Savings, currency)}
+                      </td>
+                    </tr>
+                  );
+                })}
               </tbody>
             </table>
           </div>

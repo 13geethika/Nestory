@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Calendar, Pencil, Plus } from 'lucide-react';
+import { Bell, Calendar, Pencil, Plus } from 'lucide-react';
 import { MONTH_OPTIONS } from '../data/sampleData';
 import {
   BUILTIN_EXPENSE_CATEGORIES,
@@ -30,8 +30,8 @@ interface BudgetsPageProps {
   currentUserId: string;
   customCategories: UserCategory[];
   metrics: DerivedMetrics;
-  onSetBudgetLimit: (budgetId: string, limitAmount: number) => void;
-  onAddBudgetCategory: (category: string, limitAmount: number) => void;
+  onSetBudgetLimit: (budgetId: string, limitAmount: number, alertThresholds?: number[]) => void;
+  onAddBudgetCategory: (category: string, limitAmount: number, alertThresholds?: number[]) => void;
 }
 
 interface BudgetRingGaugeProps {
@@ -107,7 +107,10 @@ export function BudgetsPage({
   const [newLimit, setNewLimit] = useState('');
   const [editingId, setEditingId] = useState<string | null>(null);
   const [editingValue, setEditingValue] = useState('');
+  const [editingAlerts, setEditingAlerts] = useState<number[]>([80, 90, 100]);
   const [page, setPage] = useState(1);
+
+  const ALERT_PRESETS = [75, 80, 90, 100];
 
   const pageSize = 10;
   const totalPages = Math.max(1, Math.ceil(metrics.categoryBudgets.length / pageSize));
@@ -135,7 +138,7 @@ export function BudgetsPage({
     e.preventDefault();
     const num = Number(newLimit);
     if (!newCategory.trim() || !num || num <= 0) return;
-    onAddBudgetCategory(newCategory.trim(), Math.round(num));
+    onAddBudgetCategory(newCategory.trim(), Math.round(num), [80, 90, 100]);
     setNewCategory('');
     setNewLimit('');
     setAdding(false);
@@ -527,70 +530,131 @@ export function BudgetsPage({
                       const nextVal = Number(editingValue);
                       if (nextVal > 0) {
                         if (isAdhoc) {
-                          onAddBudgetCategory(b.category, Math.round(nextVal));
+                          onAddBudgetCategory(b.category, Math.round(nextVal), editingAlerts);
                         } else {
-                          onSetBudgetLimit(b.id, Math.round(nextVal));
+                          onSetBudgetLimit(b.id, Math.round(nextVal), editingAlerts);
                         }
                       }
                       setEditingId(null);
                     }}
                     style={{
                       display: 'flex',
-                      alignItems: 'center',
-                      gap: 6,
+                      flexDirection: 'column',
+                      gap: 8,
                       width: '100%',
                     }}
                   >
-                    <input
-                      type="number"
-                      min={1}
-                      required
-                      value={editingValue}
-                      onChange={(e) => setEditingValue(e.target.value)}
-                      aria-label={`New limit for ${b.category}`}
+                    <div style={{ display: 'flex', alignItems: 'center', gap: 6, width: '100%' }}>
+                      <input
+                        type="number"
+                        min={1}
+                        required
+                        value={editingValue}
+                        onChange={(e) => setEditingValue(e.target.value)}
+                        aria-label={`New limit for ${b.category}`}
+                        style={{
+                          flex: 1,
+                          minWidth: 70,
+                          padding: '5px 8px',
+                          borderRadius: 6,
+                          border: '1px solid #1F5744',
+                          background: '#FFFFFF',
+                          fontSize: 12.5,
+                        }}
+                      />
+                      <button
+                        type="submit"
+                        style={{
+                          padding: '5px 10px',
+                          borderRadius: 6,
+                          background: '#1F5744',
+                          color: '#FFFFFF',
+                          fontSize: 12,
+                          fontWeight: 600,
+                        }}
+                      >
+                        Save
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setEditingId(null)}
+                        style={{ fontSize: 12, color: '#56655E', padding: '5px 6px' }}
+                      >
+                        Cancel
+                      </button>
+                    </div>
+
+                    <div
                       style={{
-                        flex: 1,
-                        minWidth: 70,
-                        padding: '5px 8px',
-                        borderRadius: 6,
-                        border: '1px solid #1F5744',
-                        background: '#FFFFFF',
-                        fontSize: 12.5,
-                      }}
-                    />
-                    <button
-                      type="submit"
-                      style={{
-                        padding: '5px 10px',
-                        borderRadius: 6,
-                        background: '#1F5744',
-                        color: '#FFFFFF',
-                        fontSize: 12,
-                        fontWeight: 600,
+                        display: 'flex',
+                        alignItems: 'center',
+                        justifyContent: 'space-between',
+                        gap: 6,
+                        flexWrap: 'wrap',
                       }}
                     >
-                      Save
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => setEditingId(null)}
-                      style={{ fontSize: 12, color: '#56655E', padding: '5px 6px' }}
-                    >
-                      Cancel
-                    </button>
+                      <span style={{ fontSize: 11, color: '#56655E', fontWeight: 600 }}>
+                        Alert at:
+                      </span>
+                      <div style={{ display: 'inline-flex', gap: 4, flexWrap: 'wrap' }}>
+                        {ALERT_PRESETS.map((pt) => {
+                          const enabled = editingAlerts.includes(pt);
+                          return (
+                            <button
+                              key={pt}
+                              type="button"
+                              aria-pressed={enabled}
+                              onClick={() =>
+                                setEditingAlerts((prev) =>
+                                  prev.includes(pt)
+                                    ? prev.filter((x) => x !== pt)
+                                    : [...prev, pt].sort((a, b) => a - b)
+                                )
+                              }
+                              style={{
+                                padding: '2px 7px',
+                                borderRadius: 6,
+                                fontSize: 11,
+                                fontWeight: 600,
+                                border: enabled ? '1px solid #1F5744' : '1px solid #D5D2C8',
+                                background: enabled ? '#E8F1EC' : '#FFFFFF',
+                                color: enabled ? '#1F5744' : '#7D8B84',
+                              }}
+                            >
+                              {pt}%
+                            </button>
+                          );
+                        })}
+                      </div>
+                    </div>
                   </form>
                 ) : (
                   <>
-                    <span className="tabular-nums" style={{ fontSize: 11.5, color: '#7D8B84' }}>
-                      {remaining < 0
-                        ? `Exceeded by ${Math.max(1, rawPct - 100)}%`
-                        : `${Math.max(0, 100 - rawPct)}% headroom`}
+                    <span
+                      className="tabular-nums"
+                      style={{
+                        display: 'inline-flex',
+                        alignItems: 'center',
+                        gap: 5,
+                        fontSize: 11.5,
+                        color: '#7D8B84',
+                      }}
+                    >
+                      <Bell size={11.5} />
+                      <span>
+                        {b.alertThresholds.length > 0
+                          ? `Alerts: ${b.alertThresholds.join('%, ')}%`
+                          : 'Alerts off'}
+                      </span>
                     </span>
                     <button
                       type="button"
                       onClick={() => {
                         setEditingId(b.id);
                         setEditingValue(String(b.limitCad));
+                        setEditingAlerts(
+                          b.alertThresholds.length > 0 ? b.alertThresholds : [80, 90, 100]
+                        );
                       }}
                       style={{
                         display: 'inline-flex',
