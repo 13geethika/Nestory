@@ -1,7 +1,8 @@
 import { Cell, Pie, PieChart, ResponsiveContainer, Tooltip } from 'recharts';
 import type { PieSlice } from '../lib/categoryPie';
+import { getIconComponent, resolveCategoryVisual } from '../lib/categoryRegistry';
 import { formatMoney } from '../lib/currency';
-import type { CurrencyCode } from '../types/finance';
+import type { CurrencyCode, UserCategory } from '../types/finance';
 import styles from './CategorySpendingPie.module.css';
 
 const RADIAN = Math.PI / 180;
@@ -127,6 +128,7 @@ interface CategorySpendingPieProps {
   currency: CurrencyCode;
   measureLabel?: string;
   compact?: boolean;
+  customCategories?: UserCategory[];
   selectedSliceName?: string | null;
   onSelectSlice?: (slice: PieSlice) => void;
 }
@@ -137,6 +139,7 @@ export function CategorySpendingPie({
   currency,
   measureLabel = 'expenses',
   compact = false,
+  customCategories = [],
   selectedSliceName = null,
   onSelectSlice,
 }: CategorySpendingPieProps) {
@@ -235,6 +238,8 @@ export function CategorySpendingPie({
             {slices.map((slice, index) => {
               const isSelected = selectedSliceName === slice.name;
               const isDimmed = selectedSliceName !== null && !isSelected;
+              const visual = resolveCategoryVisual(slice.name, customCategories);
+              const SliceIcon = getIconComponent(visual.icon);
 
               return (
                 <li
@@ -262,18 +267,19 @@ export function CategorySpendingPie({
                       textAlign: 'left',
                     }}
                   >
-                    <div style={{ display: 'flex', alignItems: 'center', gap: 9, minWidth: 0 }}>
+                    <div style={{ display: 'flex', alignItems: 'center', gap: 8, minWidth: 0 }}>
                       <span
                         aria-hidden="true"
                         style={{
-                          width: 11,
-                          height: 11,
+                          width: 10,
+                          height: 10,
                           borderRadius: 3,
                           backgroundColor: slice.color,
                           border: '1px solid rgba(26, 41, 34, 0.14)',
                           flexShrink: 0,
                         }}
                       />
+                      <SliceIcon size={13.5} color={slice.color} style={{ flexShrink: 0 }} />
                       <div style={{ minWidth: 0 }}>
                         <div
                           style={{

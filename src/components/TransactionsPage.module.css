@@ -1,0 +1,15 @@
+.txRow {
+  display: grid;
+  grid-template-columns: minmax(0, 1.35fr) minmax(135px, 0.85fr) minmax(110px, 0.7fr) auto auto auto auto;
+  align-items: center;
+  gap: 12px;
+  padding: 11px 4px;
+  border-bottom: 1px solid var(--border-divider);
+}
+
+@media (max-width: 960px) {
+  .txRow {
+    grid-template-columns: minmax(0, 1fr) auto auto;
+    row-gap: 6px;
+  }
+}

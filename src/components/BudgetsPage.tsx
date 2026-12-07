@@ -1,11 +1,22 @@
 import { useState } from 'react';
-import { AlertTriangle, Calendar, Pencil, Plus } from 'lucide-react';
+import { Calendar, Pencil, Plus } from 'lucide-react';
 import { MONTH_OPTIONS } from '../data/sampleData';
+import {
+  BUILTIN_EXPENSE_CATEGORIES,
+  getIconComponent,
+  resolveCategoryVisual,
+} from '../lib/categoryRegistry';
 import { formatMoney, getCurrencyPrefix } from '../lib/currency';
 import type { DerivedMetrics } from '../lib/financeSelectors';
 import { getTranslations } from '../lib/i18n';
 import { formatShortMonthYear } from '../lib/periodUtils';
-import type { CurrencyCode, LanguageCode, MonthKey, SpaceKind } from '../types/finance';
+import type {
+  CurrencyCode,
+  LanguageCode,
+  MonthKey,
+  SpaceKind,
+  UserCategory,
+} from '../types/finance';
 import { Pagination } from './Pagination';
 import shared from './SharedStyles.module.css';
 
@@ -16,9 +27,66 @@ interface BudgetsPageProps {
   onChangeMonth: (month: MonthKey) => void;
   currency: CurrencyCode;
   language: LanguageCode;
+  currentUserId: string;
+  customCategories: UserCategory[];
   metrics: DerivedMetrics;
   onSetBudgetLimit: (budgetId: string, limitAmount: number) => void;
   onAddBudgetCategory: (category: string, limitAmount: number) => void;
+}
+
+interface BudgetRingGaugeProps {
+  pct: number;
+  rawPct: number;
+  strokeColor: string;
+  trackColor: string;
+}
+
+function BudgetRingGauge({ pct, rawPct, strokeColor, trackColor }: BudgetRingGaugeProps) {
+  const size = 66;
+  const strokeWidth = 6.5;
+  const radius = (size - strokeWidth) / 2;
+  const circumference = 2 * Math.PI * radius;
+  const offset = circumference - (Math.min(100, Math.max(0, pct)) / 100) * circumference;
+
+  return (
+    <div style={{ position: 'relative', width: size, height: size, flexShrink: 0 }}>
+      <svg width={size} height={size} style={{ transform: 'rotate(-90deg)' }} aria-hidden="true">
+        <circle
+          cx={size / 2}
+          cy={size / 2}
+          r={radius}
+          fill="none"
+          stroke={trackColor}
+          strokeWidth={strokeWidth}
+        />
+        <circle
+          cx={size / 2}
+          cy={size / 2}
+          r={radius}
+          fill="none"
+          stroke={strokeColor}
+          strokeWidth={strokeWidth}
+          strokeDasharray={circumference}
+          strokeDashoffset={offset}
+          strokeLinecap="round"
+        />
+      </svg>
+      <span
+        className="tabular-nums"
+        style={{
+          position: 'absolute',
+          inset: 0,
+          display: 'grid',
+          placeItems: 'center',
+          fontSize: 12.5,
+          fontWeight: 700,
+          color: '#1A2922',
+        }}
+      >
+        {rawPct}%
+      </span>
+    </div>
+  );
 }
 
 export function BudgetsPage({
@@ -28,6 +96,8 @@ export function BudgetsPage({
   onChangeMonth,
   currency,
   language,
+  currentUserId,
+  customCategories,
   metrics,
   onSetBudgetLimit,
   onAddBudgetCategory,
@@ -49,8 +119,17 @@ export function BudgetsPage({
 
   const t = getTranslations(language);
   const isOver = metrics.budgetRemaining < 0;
-  const isApproaching =
-    !isOver && metrics.totalBudgetLimit > 0 && metrics.spent / metrics.totalBudgetLimit >= 0.8;
+
+  const suggestedExpenseCategories = Array.from(
+    new Set([
+      ...BUILTIN_EXPENSE_CATEGORIES.map((c) => c.name),
+      ...customCategories
+        .filter((c) => c.ownerId === currentUserId && c.kind === 'expense' && !c.archived)
+        .map((c) => c.name),
+    ])
+  ).filter(
+    (name) => !metrics.categoryBudgets.some((b) => b.category.toLowerCase() === name.toLowerCase())
+  );
 
   const handleAddSubmit = (e: React.FormEvent) => {
     e.preventDefault();
@@ -79,7 +158,7 @@ export function BudgetsPage({
           </h1>
           <p style={{ fontSize: 13.5, color: '#56655E', marginTop: 4 }}>
             {space === 'personal'
-              ? `Your private monthly spending limits for ${formatShortMonthYear(selectedMonth)} (${currency}).`
+              ? `Monthly spending limits for ${formatShortMonthYear(selectedMonth)} (${currency}).`
               : `Shared monthly budget for ${householdName ?? 'your household'} · ${formatShortMonthYear(selectedMonth)} (${currency}).`}
           </p>
         </div>
@@ -100,7 +179,10 @@ export function BudgetsPage({
             <select
               aria-label="Select budget month"
               value={selectedMonth}
-              onChange={(e) => onChangeMonth(e.target.value)}
+              onChange={(e) => {
+                setPage(1);
+                onChangeMonth(e.target.value);
+              }}
               style={{
                 border: 'none',
                 background: 'transparent',
@@ -129,6 +211,88 @@ export function BudgetsPage({
         </div>
       </div>
 
+      {/* Single compact period summary: Budgeted, Spent, Remaining */}
+      <section
+        aria-label="Budget summary"
+        style={{
+          display: 'grid',
+          gridTemplateColumns: 'repeat(auto-fit, minmax(170px, 1fr))',
+          gap: 12,
+        }}
+      >
+        <div
+          style={{
+            padding: '12px 15px',
+            background: '#FFFFFF',
+            border: '1px solid #E7E5DE',
+            borderRadius: 12,
+            boxShadow: '0 1px 2px rgba(26, 41, 34, 0.035)',
+          }}
+        >
+          <div style={{ fontSize: 11.5, color: '#56655E', fontWeight: 500 }}>Budgeted</div>
+          <div
+            className="tabular-nums"
+            style={{ fontSize: 18, fontWeight: 700, color: '#1A2922', marginTop: 3 }}
+          >
+            {formatMoney(metrics.totalBudgetLimit, currency)}
+          </div>
+          <div style={{ fontSize: 11.5, color: '#7D8B84', marginTop: 2 }}>
+            {formatShortMonthYear(selectedMonth)} plan
+          </div>
+        </div>
+
+        <div
+          style={{
+            padding: '12px 15px',
+            background: '#FFFFFF',
+            border: '1px solid #E7E5DE',
+            borderRadius: 12,
+            boxShadow: '0 1px 2px rgba(26, 41, 34, 0.035)',
+          }}
+        >
+          <div style={{ fontSize: 11.5, color: '#56655E', fontWeight: 500 }}>Spent</div>
+          <div
+            className="tabular-nums"
+            style={{ fontSize: 18, fontWeight: 700, color: '#1A2922', marginTop: 3 }}
+          >
+            {formatMoney(metrics.spent, currency)}
+          </div>
+          <div style={{ fontSize: 11.5, color: '#7D8B84', marginTop: 2 }}>
+            {metrics.totalBudgetLimit > 0
+              ? `${Math.round((metrics.spent / metrics.totalBudgetLimit) * 100)}% of budgeted`
+              : 'Tracked expenses'}
+          </div>
+        </div>
+
+        <div
+          style={{
+            padding: '12px 15px',
+            background: '#FFFFFF',
+            border: '1px solid #E7E5DE',
+            borderRadius: 12,
+            boxShadow: '0 1px 2px rgba(26, 41, 34, 0.035)',
+          }}
+        >
+          <div style={{ fontSize: 11.5, color: '#56655E', fontWeight: 500 }}>Remaining</div>
+          <div
+            className="tabular-nums"
+            style={{
+              fontSize: 18,
+              fontWeight: 700,
+              color: isOver ? '#A75848' : '#1F5744',
+              marginTop: 3,
+            }}
+          >
+            {isOver
+              ? `-${formatMoney(Math.abs(metrics.budgetRemaining), currency)}`
+              : formatMoney(metrics.budgetRemaining, currency)}
+          </div>
+          <div style={{ fontSize: 11.5, color: isOver ? '#A75848' : '#7D8B84', marginTop: 2 }}>
+            {isOver ? 'Over planned total' : 'Left in plan'}
+          </div>
+        </div>
+      </section>
+
       {adding && (
         <form
           onSubmit={handleAddSubmit}
@@ -145,9 +309,10 @@ export function BudgetsPage({
             <input
               type="text"
               required
+              list="budget-category-suggestions"
               value={newCategory}
               onChange={(e) => setNewCategory(e.target.value)}
-              placeholder="e.g. Education or Travel"
+              placeholder="e.g. Education or Childcare"
               style={{
                 padding: '8px 10px',
                 borderRadius: 8,
@@ -155,6 +320,11 @@ export function BudgetsPage({
                 background: '#FAFAF7',
               }}
             />
+            <datalist id="budget-category-suggestions">
+              {suggestedExpenseCategories.map((name) => (
+                <option key={name} value={name} />
+              ))}
+            </datalist>
           </label>
           <label style={{ display: 'flex', flexDirection: 'column', gap: 5, fontSize: 12.5 }}>
             <span style={{ fontWeight: 600, color: '#56655E' }}>
@@ -186,185 +356,271 @@ export function BudgetsPage({
         </form>
       )}
 
-      {(isOver || isApproaching) && (
-        <div
-          style={{
-            padding: '12px 16px',
-            borderRadius: 12,
-            background: isOver ? '#F8ECE8' : '#F7F1E2',
-            border: `1px solid ${isOver ? '#E8C9C0' : '#E8D9B5'}`,
-            display: 'flex',
-            alignItems: 'center',
-            gap: 10,
-            fontSize: 13,
-            color: '#1A2922',
-          }}
-        >
-          <AlertTriangle size={17} color={isOver ? '#A75848' : '#9C7222'} />
-          <span>
-            <strong>{isOver ? t.budgetExceeded : t.budgetApproaching}:</strong>{' '}
-            <span className="tabular-nums">
-              {formatMoney(metrics.spent, currency)} spent of{' '}
-              {formatMoney(metrics.totalBudgetLimit, currency)} budgeted.
-            </span>
-          </span>
-        </div>
-      )}
+      {/* Creative responsive grid of category budget cards with radial progress rings */}
+      <div
+        style={{
+          display: 'grid',
+          gridTemplateColumns: 'repeat(auto-fill, minmax(280px, 1fr))',
+          gap: 14,
+          alignItems: 'stretch',
+        }}
+      >
+        {pagedBudgets.map((b) => {
+          const rawPct = b.limitCad > 0 ? Math.round((b.spentCad / b.limitCad) * 100) : 0;
+          const pct = Math.min(100, rawPct);
+          const remaining = b.limitCad - b.spentCad;
+          const ratio = b.limitCad > 0 ? b.spentCad / b.limitCad : 0;
+          const isAdhoc = b.id.startsWith('adhoc-');
+          const status = isAdhoc
+            ? 'Unplanned'
+            : ratio >= 1
+              ? 'Over budget'
+              : ratio >= 0.8
+                ? 'Near limit'
+                : 'On track';
 
-      <section className={shared.card}>
-        <div className={shared.cardHeader}>
-          <div>
-            <h2 className={shared.cardTitle}>Category budgets</h2>
-            <p className={`${shared.cardSubtitle} tabular-nums`}>
-              Planned {formatMoney(metrics.totalBudgetLimit, currency)} · Spent{' '}
-              {formatMoney(metrics.spent, currency)} · Remaining{' '}
-              {metrics.budgetRemaining < 0 ? '-' : ''}
-              {formatMoney(Math.abs(metrics.budgetRemaining), currency)}
-            </p>
-          </div>
-        </div>
+          const strokeColor =
+            status === 'Over budget'
+              ? '#A75848'
+              : status === 'Near limit'
+                ? '#C7983E'
+                : status === 'Unplanned'
+                  ? '#7D8B84'
+                  : '#1F5744';
 
-        <div style={{ display: 'flex', flexDirection: 'column', gap: 18 }}>
-          {pagedBudgets.map((b) => {
-            const pct = Math.min(100, Math.round((b.spentCad / (b.limitCad || 1)) * 100));
-            const remaining = b.limitCad - b.spentCad;
-            const fillClass =
-              b.tone === 'ochre'
-                ? shared.progressFillOchre
-                : b.tone === 'terracotta'
-                  ? shared.progressFillTerracotta
-                  : shared.progressFillForest;
-            const isEditing = editingId === b.id;
+          const trackColor =
+            status === 'Over budget'
+              ? '#F8ECE8'
+              : status === 'Near limit'
+                ? '#F7F1E2'
+                : '#EFEDE7';
 
-            return (
-              <div key={b.id} style={{ display: 'flex', flexDirection: 'column', gap: 7 }}>
-                <div
+          const statusBadgeStyle =
+            status === 'Over budget'
+              ? { background: '#F8ECE8', color: '#A75848', border: '1px solid #E8C9C0' }
+              : status === 'Near limit'
+                ? { background: '#F7F1E2', color: '#9C7222', border: '1px solid #E8D9B5' }
+                : status === 'Unplanned'
+                  ? { background: '#F4F3EE', color: '#56655E', border: '1px solid #E7E5DE' }
+                  : { background: '#E8F1EC', color: '#1F5744', border: '1px solid #CDE0D5' };
+
+          const visual = resolveCategoryVisual(b.category, customCategories);
+          const CatIcon = getIconComponent(visual.icon);
+          const isEditing = editingId === b.id;
+
+          return (
+            <article
+              key={b.id}
+              className={shared.card}
+              style={{
+                padding: '16px 18px',
+                display: 'flex',
+                flexDirection: 'column',
+                justifyContent: 'space-between',
+                gap: 14,
+                borderTop:
+                  status === 'Over budget'
+                    ? '3px solid #A75848'
+                    : status === 'Near limit'
+                      ? '3px solid #C7983E'
+                      : '1px solid #E7E5DE',
+              }}
+            >
+              {/* Card Header: Transparent Symbol + Category Name + Status Pill */}
+              <div
+                style={{
+                  display: 'flex',
+                  alignItems: 'flex-start',
+                  justifyContent: 'space-between',
+                  gap: 8,
+                }}
+              >
+                <div style={{ display: 'flex', alignItems: 'center', gap: 9, minWidth: 0 }}>
+                  <CatIcon size={17} color={visual.color} style={{ flexShrink: 0 }} />
+                  <h2
+                    style={{
+                      fontSize: 14.5,
+                      fontWeight: 700,
+                      color: '#1A2922',
+                      lineHeight: 1.25,
+                    }}
+                  >
+                    {b.category}
+                  </h2>
+                </div>
+
+                <span
                   style={{
-                    display: 'flex',
-                    alignItems: 'center',
-                    justifyContent: 'space-between',
-                    gap: 8,
-                    flexWrap: 'wrap',
+                    padding: '2px 8px',
+                    borderRadius: 999,
+                    fontSize: 11,
+                    fontWeight: 600,
+                    whiteSpace: 'nowrap',
+                    flexShrink: 0,
+                    ...statusBadgeStyle,
                   }}
                 >
-                  <div>
-                    <span style={{ fontSize: 13.5, fontWeight: 600 }}>{b.category}</span>
-                    <span
-                      className="tabular-nums"
-                      style={{
-                        fontSize: 12,
-                        color:
-                          remaining < 0
-                            ? '#A75848'
-                            : b.tone === 'ochre'
-                              ? '#9C7222'
-                              : '#1F5744',
-                        fontWeight: 500,
-                        marginLeft: 8,
-                      }}
-                    >
-                      {remaining < 0
-                        ? `${formatMoney(Math.abs(remaining), currency)} over`
-                        : `${formatMoney(remaining, currency)} remaining`}
-                    </span>
-                  </div>
+                  {status}
+                </span>
+              </div>
 
-                  <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
-                    <span className="tabular-nums" style={{ fontSize: 12.5, color: '#56655E' }}>
-                      {formatMoney(b.spentCad, currency)} /{' '}
-                      {formatMoney(b.limitCad, currency, { bareNumber: true })}
-                    </span>
+              {/* Centerpiece: SVG Ring Gauge + Spent / Limit / Remaining */}
+              <div style={{ display: 'flex', alignItems: 'center', gap: 15 }}>
+                <BudgetRingGauge
+                  pct={pct}
+                  rawPct={rawPct}
+                  strokeColor={strokeColor}
+                  trackColor={trackColor}
+                />
 
-                    {!b.id.startsWith('adhoc-') &&
-                      (isEditing ? (
-                        <form
-                          onSubmit={(e) => {
-                            e.preventDefault();
-                            const nextVal = Number(editingValue);
-                            if (nextVal > 0) {
-                              onSetBudgetLimit(b.id, Math.round(nextVal));
-                            }
-                            setEditingId(null);
-                          }}
-                          style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}
-                        >
-                          <input
-                            type="number"
-                            min={1}
-                            required
-                            value={editingValue}
-                            onChange={(e) => setEditingValue(e.target.value)}
-                            aria-label={`New limit for ${b.category}`}
-                            style={{
-                              width: 88,
-                              padding: '4px 7px',
-                              borderRadius: 6,
-                              border: '1px solid #1F5744',
-                              background: '#FFFFFF',
-                              fontSize: 12.5,
-                            }}
-                          />
-                          <button
-                            type="submit"
-                            style={{
-                              padding: '4px 8px',
-                              borderRadius: 6,
-                              background: '#1F5744',
-                              color: '#FFFFFF',
-                              fontSize: 12,
-                              fontWeight: 600,
-                            }}
-                          >
-                            Save
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => setEditingId(null)}
-                            style={{ fontSize: 12, color: '#56655E', padding: '4px 5px' }}
-                          >
-                            Cancel
-                          </button>
-                        </form>
-                      ) : (
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setEditingId(b.id);
-                            setEditingValue(String(b.limitCad));
-                          }}
-                          style={{
-                            display: 'inline-flex',
-                            alignItems: 'center',
-                            gap: 4,
-                            padding: '4px 8px',
-                            borderRadius: 6,
-                            border: '1px solid #E7E5DE',
-                            background: '#FAFAF7',
-                            color: '#1A2922',
-                            fontSize: 12,
-                            fontWeight: 600,
-                          }}
-                        >
-                          <Pencil size={11} />
-                          <span>Edit limit</span>
-                        </button>
-                      ))}
+                <div style={{ minWidth: 0, flex: 1 }}>
+                  <div
+                    className="tabular-nums"
+                    style={{ fontSize: 18, fontWeight: 700, color: '#1A2922', lineHeight: 1.2 }}
+                  >
+                    {formatMoney(b.spentCad, currency)}
                   </div>
-                </div>
-                <div className={shared.progressTrack}>
-                  <div className={fillClass} style={{ width: `${pct}%` }} />
+                  <div
+                    className="tabular-nums"
+                    style={{ fontSize: 12, color: '#56655E', marginTop: 2 }}
+                  >
+                    {isAdhoc
+                      ? 'Spent without a set limit'
+                      : `of ${formatMoney(b.limitCad, currency)} limit`}
+                  </div>
+                  <div
+                    className="tabular-nums"
+                    style={{
+                      fontSize: 12.5,
+                      fontWeight: 600,
+                      marginTop: 5,
+                      color:
+                        remaining < 0
+                          ? '#A75848'
+                          : status === 'Near limit'
+                            ? '#9C7222'
+                            : '#1F5744',
+                    }}
+                  >
+                    {remaining < 0
+                      ? `${formatMoney(Math.abs(remaining), currency)} over limit`
+                      : `${formatMoney(remaining, currency)} remaining`}
+                  </div>
                 </div>
               </div>
-            );
-          })}
-        </div>
 
-        <Pagination
-          currentPage={safePage}
-          totalItems={metrics.categoryBudgets.length}
-          onPageChange={setPage}
-        />
-      </section>
+              {/* Footer: Headroom / Action */}
+              <div
+                style={{
+                  paddingTop: 10,
+                  borderTop: '1px solid #EFEDE7',
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'space-between',
+                  gap: 8,
+                }}
+              >
+                {isEditing ? (
+                  <form
+                    onSubmit={(e) => {
+                      e.preventDefault();
+                      const nextVal = Number(editingValue);
+                      if (nextVal > 0) {
+                        if (isAdhoc) {
+                          onAddBudgetCategory(b.category, Math.round(nextVal));
+                        } else {
+                          onSetBudgetLimit(b.id, Math.round(nextVal));
+                        }
+                      }
+                      setEditingId(null);
+                    }}
+                    style={{
+                      display: 'flex',
+                      alignItems: 'center',
+                      gap: 6,
+                      width: '100%',
+                    }}
+                  >
+                    <input
+                      type="number"
+                      min={1}
+                      required
+                      value={editingValue}
+                      onChange={(e) => setEditingValue(e.target.value)}
+                      aria-label={`New limit for ${b.category}`}
+                      style={{
+                        flex: 1,
+                        minWidth: 70,
+                        padding: '5px 8px',
+                        borderRadius: 6,
+                        border: '1px solid #1F5744',
+                        background: '#FFFFFF',
+                        fontSize: 12.5,
+                      }}
+                    />
+                    <button
+                      type="submit"
+                      style={{
+                        padding: '5px 10px',
+                        borderRadius: 6,
+                        background: '#1F5744',
+                        color: '#FFFFFF',
+                        fontSize: 12,
+                        fontWeight: 600,
+                      }}
+                    >
+                      Save
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setEditingId(null)}
+                      style={{ fontSize: 12, color: '#56655E', padding: '5px 6px' }}
+                    >
+                      Cancel
+                    </button>
+                  </form>
+                ) : (
+                  <>
+                    <span className="tabular-nums" style={{ fontSize: 11.5, color: '#7D8B84' }}>
+                      {remaining < 0
+                        ? `Exceeded by ${Math.max(1, rawPct - 100)}%`
+                        : `${Math.max(0, 100 - rawPct)}% headroom`}
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setEditingId(b.id);
+                        setEditingValue(String(b.limitCad));
+                      }}
+                      style={{
+                        display: 'inline-flex',
+                        alignItems: 'center',
+                        gap: 4,
+                        padding: '4px 9px',
+                        borderRadius: 7,
+                        border: '1px solid #E7E5DE',
+                        background: '#FAFAF7',
+                        color: '#1A2922',
+                        fontSize: 12,
+                        fontWeight: 600,
+                      }}
+                    >
+                      <Pencil size={11} />
+                      <span>{isAdhoc ? 'Set limit' : 'Edit'}</span>
+                    </button>
+                  </>
+                )}
+              </div>
+            </article>
+          );
+        })}
+      </div>
+
+      <Pagination
+        currentPage={safePage}
+        totalItems={metrics.categoryBudgets.length}
+        onPageChange={setPage}
+      />
     </div>
   );
 }

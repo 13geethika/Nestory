@@ -1,18 +1,14 @@
 import { useMemo, useState } from 'react';
 import {
   ArrowRight,
-  Home,
   Lock,
   PiggyBank,
-  ShoppingBag,
   SlidersHorizontal,
-  Train,
   Users,
-  Utensils,
-  Wallet,
   X,
 } from 'lucide-react';
 import { buildSplitExpensePieSlices, type PieSlice } from '../lib/categoryPie';
+import { getIconComponent, resolveCategoryVisual } from '../lib/categoryRegistry';
 import { formatLocalizedDate, formatMoney } from '../lib/currency';
 import { computeGroupBalances, type DerivedMetrics } from '../lib/financeSelectors';
 import { getTranslations } from '../lib/i18n';
@@ -29,6 +25,7 @@ import type {
   SavingsGoal,
   SpaceKind,
   Transaction,
+  UserCategory,
 } from '../types/finance';
 import { CategorySpendingPie } from './CategorySpendingPie';
 import { Pagination } from './Pagination';
@@ -48,9 +45,11 @@ interface OverviewPageProps {
   language: LanguageCode;
   currentUserName: string;
   currentUserId: string;
+  customCategories: UserCategory[];
   periodIncome: number;
   periodIncomeContributors: number;
   periodSpent: number;
+  periodSavings: number;
   periodPieSlices: PieSlice[];
   periodPieTotal: number;
   metrics: DerivedMetrics;
@@ -64,24 +63,10 @@ interface OverviewPageProps {
   onEditTransaction: (tx: Transaction) => void;
 }
 
-function getCategoryIcon(category: string) {
-  const lower = category.toLowerCase();
-  if (lower.includes('grocer')) return ShoppingBag;
-  if (lower.includes('home') || lower.includes('bill') || lower.includes('hous')) return Home;
-  if (lower.includes('transport') || lower.includes('transit')) return Train;
-  if (lower.includes('eat') || lower.includes('coffee') || lower.includes('din')) return Utensils;
-  return Wallet;
-}
-
 function getProgressClass(tone: 'forest' | 'ochre' | 'terracotta'): string {
   if (tone === 'ochre') return shared.progressFillOchre;
   if (tone === 'terracotta') return shared.progressFillTerracotta;
   return shared.progressFillForest;
-}
-
-function formatNet(net: number, currency: CurrencyCode): string {
-  if (net === 0) return formatMoney(0, currency);
-  return formatMoney(Math.abs(net), currency, { signed: true, positive: net > 0 });
 }
 
 export function OverviewPage({
@@ -96,9 +81,11 @@ export function OverviewPage({
   language,
   currentUserName,
   currentUserId,
+  customCategories,
   periodIncome,
   periodIncomeContributors,
   periodSpent,
+  periodSavings,
   periodPieSlices,
   periodPieTotal,
   metrics,
@@ -192,16 +179,23 @@ export function OverviewPage({
     ? activeGoal.contributions.reduce((sum, c) => sum + c.amount, 0)
     : 0;
 
-  const netChange = periodIncome - periodSpent;
-  const moneyLeft = Math.max(0, netChange);
-  const isDaily = period === 'daily';
-
   const isOverBudget = period === 'monthly' && metrics.budgetRemaining < 0;
   const isApproachingBudget =
     period === 'monthly' &&
     !isOverBudget &&
     metrics.totalBudgetLimit > 0 &&
     metrics.spent / metrics.totalBudgetLimit >= 0.8;
+
+  const savingsSupportingText =
+    period === 'daily'
+      ? `Added to goals · ${activePeriodLabel}`
+      : period === 'weekly'
+        ? 'Added to goals this week'
+        : period === 'monthly'
+          ? 'Added to goals this month'
+          : period === 'yearly'
+            ? `Added to goals in ${activePeriodLabel}`
+            : `Added to goals · ${activePeriodLabel}`;
 
   const enabledWidgets = widgets.filter(
     (w) => w.enabled && (space === 'household' || w.id !== 'splits_preview')
@@ -272,6 +266,7 @@ export function OverviewPage({
               currency={currency}
               measureLabel={showSplitsPie ? 'split expenses' : 'expenses'}
               compact={false}
+              customCategories={customCategories}
               selectedSliceName={activeSelectedSlice?.name ?? null}
               onSelectSlice={
                 showSplitsPie
@@ -392,14 +387,14 @@ export function OverviewPage({
                 </div>
               ) : (
                 pagedTransactions.map((tx) => {
-                  const Icon = getCategoryIcon(tx.category);
+                  const visual = resolveCategoryVisual(tx.category, customCategories);
+                  const Icon = getIconComponent(visual.icon);
                   const isOwn = tx.payerId === currentUserId;
-                  const isIncome = tx.kind === 'income';
                   return (
                     <div key={tx.id} className={styles.plainRow}>
                       <div className={styles.activityLeft}>
                         <div className={styles.activityIcon} aria-hidden="true">
-                          <Icon size={15} strokeWidth={1.7} />
+                          <Icon size={15} strokeWidth={1.7} color={visual.color} />
                         </div>
                         <div style={{ minWidth: 0 }}>
                           <button
@@ -426,14 +421,10 @@ export function OverviewPage({
                         </div>
                       </div>
 
-                      <div
-                        className={`${styles.activityAmount} ${
-                          isIncome ? styles.activityAmountIncome : ''
-                        } tabular-nums`}
-                      >
+                      <div className={`${styles.activityAmount} tabular-nums`}>
                         {formatMoney(tx.amount, currency, {
                           signed: true,
-                          positive: isIncome,
+                          positive: false,
                         })}
                       </div>
                     </div>
@@ -723,9 +714,7 @@ export function OverviewPage({
               aria-label="Key figures"
             >
               <div className={styles.summaryCell}>
-                <span className={styles.summaryLabel}>
-                  {space === 'personal' ? t.income : t.householdIncome}
-                </span>
+                <span className={styles.summaryLabel}>Income</span>
                 <span className={`${styles.summaryValue} ${styles.summaryValueSavings} tabular-nums`}>
                   {formatMoney(periodIncome, currency)}
                 </span>
@@ -737,7 +726,7 @@ export function OverviewPage({
               </div>
 
               <div className={styles.summaryCell}>
-                <span className={styles.summaryLabel}>{t.spending}</span>
+                <span className={styles.summaryLabel}>Expenses</span>
                 <span
                   className={`${styles.summaryValue} tabular-nums`}
                   style={{
@@ -765,9 +754,7 @@ export function OverviewPage({
               </div>
 
               <div className={styles.summaryCell}>
-                <span className={styles.summaryLabel}>
-                  {isDaily ? 'Net change' : 'Money left after spending'}
-                </span>
+                <span className={styles.summaryLabel}>Savings</span>
                 <span
                   className="tabular-nums"
                   style={{
@@ -775,22 +762,12 @@ export function OverviewPage({
                     fontWeight: 700,
                     letterSpacing: '-0.02em',
                     lineHeight: 1.25,
-                    color: isDaily
-                      ? netChange > 0
-                        ? '#1F5744'
-                        : netChange < 0
-                          ? '#A75848'
-                          : '#1A2922'
-                      : '#1A2922',
+                    color: '#2B8073',
                   }}
                 >
-                  {isDaily ? formatNet(netChange, currency) : formatMoney(moneyLeft, currency)}
+                  {formatMoney(periodSavings, currency)}
                 </span>
-                <span className={styles.summaryMeta}>
-                  {isDaily
-                    ? `Income minus spending · ${activePeriodLabel}`
-                    : 'Tracked entries, not bank balance'}
-                </span>
+                <span className={styles.summaryMeta}>{savingsSupportingText}</span>
               </div>
             </section>
           ) : (

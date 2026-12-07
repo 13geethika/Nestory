@@ -5,8 +5,10 @@ import type {
   SpaceKind,
   Transaction,
   TransactionKind,
+  UserCategory,
   YearKey,
 } from '../types/finance';
+import { resolveCategoryVisual } from './categoryRegistry';
 
 export interface PieSlice {
   name: string;
@@ -48,11 +50,23 @@ const DISTINCT_PALETTE = [
 
 const OTHER_COLOR = '#6E7570'; // Distinct neutral slate for grouped "Other"
 
-function pickDistinctColor(categoryName: string, usedColors: Set<string>): string {
+function pickDistinctColor(
+  categoryName: string,
+  usedColors: Set<string>,
+  customCategories: UserCategory[] = []
+): string {
   if (categoryName === 'Other') {
     return OTHER_COLOR;
   }
-  const preferred = CATEGORY_COLOR_MAP[categoryName];
+  const custom = customCategories.find(
+    (c) => c.name.toLowerCase() === categoryName.toLowerCase()
+  );
+  if (custom && !usedColors.has(custom.color)) {
+    usedColors.add(custom.color);
+    return custom.color;
+  }
+  const preferred =
+    CATEGORY_COLOR_MAP[categoryName] ?? resolveCategoryVisual(categoryName, customCategories).color;
   if (preferred && !usedColors.has(preferred)) {
     usedColors.add(preferred);
     return preferred;
@@ -63,7 +77,6 @@ function pickDistinctColor(categoryName: string, usedColors: Set<string>): strin
       return candidate;
     }
   }
-  // Fallback if there are more than palette size slices
   const idx = usedColors.size % DISTINCT_PALETTE.length;
   return DISTINCT_PALETTE[idx];
 }
@@ -71,7 +84,8 @@ function pickDistinctColor(categoryName: string, usedColors: Set<string>): strin
 export function sliceFromSorted(
   sorted: { category: string; amount: number }[],
   periodIncome: number,
-  maxPrimary: number
+  maxPrimary: number,
+  customCategories: UserCategory[] = []
 ): { slices: PieSlice[]; totalExpenses: number } {
   const total = sorted.reduce((sum, item) => sum + item.amount, 0);
   const safeTotal = total || 1;
@@ -101,7 +115,7 @@ export function sliceFromSorted(
     value: item.amount,
     pctOfExpenses: Math.round((item.amount / safeTotal) * 100),
     pctOfIncome: Math.round((item.amount / safeIncome) * 100),
-    color: pickDistinctColor(item.category, usedColors),
+    color: pickDistinctColor(item.category, usedColors, customCategories),
   }));
 
   if (groupedIntoOther.length > 0) {
@@ -127,7 +141,7 @@ export function buildCategoryPieSlices(
   budgets: BudgetCategory[],
   space: SpaceKind,
   periodIncome: number,
-  options?: { scale?: number; maxPrimary?: number }
+  options?: { scale?: number; maxPrimary?: number; customCategories?: UserCategory[] }
 ): { slices: PieSlice[]; totalExpenses: number } {
   const scale = options?.scale ?? 1;
   const maxPrimary = options?.maxPrimary ?? 4;
@@ -140,7 +154,7 @@ export function buildCategoryPieSlices(
     }))
     .sort((a, b) => b.amount - a.amount);
 
-  return sliceFromSorted(scoped, periodIncome, maxPrimary);
+  return sliceFromSorted(scoped, periodIncome, maxPrimary, options?.customCategories);
 }
 
 // Realistic yearly category totals for 2026 & 2025
@@ -235,7 +249,7 @@ export function buildTransactionPieSlices(
   transactions: Transaction[],
   kind: TransactionKind,
   periodIncome: number,
-  options?: { scale?: number; maxPrimary?: number }
+  options?: { scale?: number; maxPrimary?: number; customCategories?: UserCategory[] }
 ): { slices: PieSlice[]; totalExpenses: number } {
   const scale = options?.scale ?? 1;
   const maxPrimary = options?.maxPrimary ?? 4;
@@ -251,7 +265,7 @@ export function buildTransactionPieSlices(
     .map(([category, amount]) => ({ category, amount }))
     .sort((a, b) => b.amount - a.amount);
 
-  return sliceFromSorted(sorted, periodIncome, maxPrimary);
+  return sliceFromSorted(sorted, periodIncome, maxPrimary, options?.customCategories);
 }
 
 export function buildSplitExpensePieSlices(

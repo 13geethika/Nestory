@@ -32,6 +32,7 @@ export interface DerivedMetrics {
   income: number;
   incomeContributorCount: number;
   spent: number;
+  savingsThisPeriod: number;
   availableToPlan: number;
   totalBudgetLimit: number;
   budgetRemaining: number;
@@ -150,13 +151,15 @@ export function buildPeriodTrendSeries(params: {
   const sumRange = (startIso: string, endIso: string) => {
     let income = 0;
     let expenses = 0;
+    let savings = 0;
     for (const tx of scopedTransactions) {
       if (tx.occurredOn >= startIso && tx.occurredOn <= endIso) {
         if (tx.kind === 'income') income += tx.amount;
-        else expenses += tx.amount;
+        else if (tx.kind === 'expense') expenses += tx.amount;
+        else if (tx.kind === 'savings') savings += tx.amount;
       }
     }
-    return { income, expenses };
+    return { income, expenses, savings };
   };
 
   if (granularity === 'daily') {
@@ -169,6 +172,7 @@ export function buildPeriodTrendSeries(params: {
         periodTitle: formatShortDate(dayIso, { includeYear: true, includeWeekday: true }),
         income: totals.income,
         expenses: totals.expenses,
+        savings: totals.savings,
       });
     }
     return points;
@@ -185,6 +189,7 @@ export function buildPeriodTrendSeries(params: {
         periodTitle: formatShortDate(dayIso, { includeYear: true, includeWeekday: true }),
         income: totals.income,
         expenses: totals.expenses,
+        savings: totals.savings,
       });
     }
     return points;
@@ -209,6 +214,7 @@ export function buildPeriodTrendSeries(params: {
         periodTitle: formatConciseRange(rStart, rEnd),
         income: totals.income,
         expenses: totals.expenses,
+        savings: totals.savings,
       };
     });
   }
@@ -256,6 +262,7 @@ export function buildPeriodTrendSeries(params: {
         periodTitle: formatShortMonthYear(mKey),
         income,
         expenses,
+        savings: txTotals.savings,
       };
     });
   }
@@ -279,6 +286,7 @@ export function buildPeriodTrendSeries(params: {
         periodTitle: formatShortDate(dayIso, { includeYear: true, includeWeekday: true }),
         income: totals.income,
         expenses: totals.expenses,
+        savings: totals.savings,
       });
     }
     return points;
@@ -298,6 +306,7 @@ export function buildPeriodTrendSeries(params: {
       periodTitle: formatConciseRange(bStart, bEnd),
       income: totals.income,
       expenses: totals.expenses,
+      savings: totals.savings,
     });
   }
   return points;
@@ -315,13 +324,15 @@ export function buildPeriodComparisonPoints(params: {
   const sumRange = (startIso: string, endIso: string) => {
     let income = 0;
     let expenses = 0;
+    let savings = 0;
     for (const tx of scopedTransactions) {
       if (tx.occurredOn >= startIso && tx.occurredOn <= endIso) {
         if (tx.kind === 'income') income += tx.amount;
-        else expenses += tx.amount;
+        else if (tx.kind === 'expense') expenses += tx.amount;
+        else if (tx.kind === 'savings') savings += tx.amount;
       }
     }
-    return { income, expenses };
+    return { income, expenses, savings };
   };
 
   if (granularity === 'daily') {
@@ -334,6 +345,7 @@ export function buildPeriodComparisonPoints(params: {
         periodTitle: formatShortDate(dayIso, { includeYear: true }),
         income: totals.income,
         expenses: totals.expenses,
+        savings: totals.savings,
       });
     }
     return points;
@@ -350,6 +362,7 @@ export function buildPeriodComparisonPoints(params: {
         periodTitle: formatConciseRange(wStart, wEnd),
         income: totals.income,
         expenses: totals.expenses,
+        savings: totals.savings,
       });
     }
     return points;
@@ -374,6 +387,7 @@ export function buildPeriodComparisonPoints(params: {
         periodTitle: formatShortMonthYear(mKey),
         income: hasTx ? totals.income : fallback ? Math.round(fallback.income * currencyMultiplier) : 0,
         expenses: hasTx ? totals.expenses : fallback ? Math.round(fallback.expenses * currencyMultiplier) : 0,
+        savings: totals.savings,
       };
     });
   }
@@ -395,6 +409,7 @@ export function buildPeriodComparisonPoints(params: {
         expenses: baseline
           ? Math.round(baseline.expenses * currencyMultiplier)
           : totals.expenses,
+        savings: totals.savings,
       };
     });
   }
@@ -416,12 +431,14 @@ export function buildPeriodComparisonPoints(params: {
       periodTitle: `Previous ${spanDays}d (${formatConciseRange(prevStart, prevEnd)})`,
       income: prevTotals.income,
       expenses: prevTotals.expenses,
+      savings: prevTotals.savings,
     },
     {
       label: formatConciseRange(startIso, endIso),
       periodTitle: `Selected (${formatConciseRange(startIso, endIso)})`,
       income: currTotals.income,
       expenses: currTotals.expenses,
+      savings: currTotals.savings,
     },
   ];
 }
@@ -461,9 +478,11 @@ export function computeScopeMetrics(params: {
 
   const incomeTx = scopedTx.filter((t) => t.kind === 'income');
   const expenseTx = scopedTx.filter((t) => t.kind === 'expense');
+  const savingsTx = scopedTx.filter((t) => t.kind === 'savings');
 
   const income = incomeTx.reduce((sum, t) => sum + t.amount, 0);
   const spent = expenseTx.reduce((sum, t) => sum + t.amount, 0);
+  const savingsThisPeriod = savingsTx.reduce((sum, t) => sum + t.amount, 0);
   const incomeContributorCount = new Set(incomeTx.map((t) => t.payerId)).size;
 
   const scopedPlans = budgetPlans.filter((bp) => {
@@ -527,7 +546,8 @@ export function computeScopeMetrics(params: {
     income,
     incomeContributorCount,
     spent,
-    availableToPlan: Math.max(0, income - spent),
+    savingsThisPeriod,
+    availableToPlan: Math.max(0, income - spent - savingsThisPeriod),
     totalBudgetLimit,
     budgetRemaining,
     savingsRecordedThisScope,

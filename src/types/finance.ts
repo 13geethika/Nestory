@@ -27,7 +27,33 @@ export type CashFlowMeasure = 'income' | 'expenses';
 
 export type Visibility = 'personal' | 'shared';
 
-export type TransactionKind = 'income' | 'expense';
+export type TransactionKind = 'income' | 'expense' | 'savings';
+
+export type CategoryIconId =
+  | 'home'
+  | 'shopping'
+  | 'zap'
+  | 'train'
+  | 'utensils'
+  | 'heart'
+  | 'shirt'
+  | 'briefcase'
+  | 'gift'
+  | 'piggy'
+  | 'book'
+  | 'coffee'
+  | 'plane'
+  | 'wallet';
+
+export interface UserCategory {
+  id: string;
+  ownerId: string;
+  name: string;
+  kind: 'expense' | 'income';
+  icon: CategoryIconId;
+  color: string;
+  archived?: boolean;
+}
 
 export type PaymentMethod =
   | 'Debit or credit card'
@@ -92,6 +118,8 @@ export interface Transaction {
   paymentMethod?: PaymentMethod;
   recurring?: RecurringSchedule;
   note?: string;
+  linkedGoalId?: string;
+  linkedContributionId?: string;
 }
 
 export interface BudgetPlan {
@@ -120,6 +148,7 @@ export interface GoalContribution {
   amount: number;
   dateIso: string;
   note?: string;
+  linkedTransactionId?: string;
 }
 
 export interface SavingsGoal {
@@ -184,6 +213,7 @@ export interface CashFlowPoint {
   periodTitle: string;
   income: number;
   expenses: number;
+  savings?: number;
 }
 
 export interface NotificationItem {

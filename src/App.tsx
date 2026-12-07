@@ -11,6 +11,11 @@ import {
 } from './data/sampleData';
 import { getTodayLocalIso } from './lib/currency';
 import {
+  BUILTIN_EXPENSE_CATEGORIES,
+  BUILTIN_INCOME_CATEGORIES,
+  SAVINGS_CATEGORY_NAME,
+} from './lib/categoryRegistry';
+import {
   buildCategoryPieSlices,
   buildTransactionPieSlices,
   buildYearlyCategoryPieSlices,
@@ -35,6 +40,7 @@ import type {
   CountryCode,
   CurrencyCode,
   ExpenseGroup,
+  GoalContribution,
   Household,
   Invitation,
   LanguageCode,
@@ -50,6 +56,7 @@ import type {
   SpaceKind,
   SplitMethod,
   Transaction,
+  UserCategory,
 } from './types/finance';
 import { Sidebar } from './components/Sidebar';
 import { TopBar } from './components/TopBar';
@@ -120,7 +127,12 @@ export function App() {
 
   const [transactions, setTransactions] = useState<Transaction[]>(INITIAL_TRANSACTIONS);
   const [recentlyDeletedTx, setRecentlyDeletedTx] = useState<Transaction | null>(null);
+  const [recentlyDeletedContrib, setRecentlyDeletedContrib] = useState<{
+    goalId: string;
+    contribution: GoalContribution;
+  } | null>(null);
   const [pendingShareTx, setPendingShareTx] = useState<Transaction | null>(null);
+  const [customCategories, setCustomCategories] = useState<UserCategory[]>([]);
 
   const [budgetPlans, setBudgetPlans] = useState<BudgetPlan[]>(INITIAL_BUDGET_PLANS);
   const [goals, setGoals] = useState<SavingsGoal[]>(INITIAL_SAVINGS_GOALS);
@@ -341,6 +353,10 @@ export function App() {
   );
 
   const overviewSummary = useMemo(() => {
+    const savingsTotal = overviewTransactions
+      .filter((t) => t.kind === 'savings')
+      .reduce((s, t) => s + t.amount, 0);
+
     if (overviewPeriod.granularity === 'yearly') {
       const yearly = buildYearlyCategoryPieSlices({
         space,
@@ -353,6 +369,7 @@ export function App() {
         income: yearly.totalIncome,
         incomeContributors: space === 'household' ? activeHousehold?.members.length ?? 2 : 1,
         spent: yearly.totalExpenses,
+        savings: savingsTotal,
         pieSlices: yearly.slices,
         pieTotal: yearly.totalExpenses,
       };
@@ -363,12 +380,13 @@ export function App() {
         overviewMonthlyMetrics.categoryBudgets,
         space,
         overviewMonthlyMetrics.income,
-        { maxPrimary: 3 }
+        { maxPrimary: 3, customCategories }
       );
       return {
         income: overviewMonthlyMetrics.income,
         incomeContributors: overviewMonthlyMetrics.incomeContributorCount,
         spent: overviewMonthlyMetrics.spent,
+        savings: overviewMonthlyMetrics.savingsThisPeriod,
         pieSlices: pie.slices,
         pieTotal: pie.totalExpenses,
       };
@@ -380,11 +398,13 @@ export function App() {
     const spent = expTx.reduce((s, t) => s + t.amount, 0);
     const pie = buildTransactionPieSlices(overviewTransactions, 'expense', income, {
       maxPrimary: 3,
+      customCategories,
     });
     return {
       income,
       incomeContributors: new Set(incTx.map((t) => t.payerId)).size,
       spent,
+      savings: savingsTotal,
       pieSlices: pie.slices,
       pieTotal: pie.totalExpenses,
     };
@@ -396,6 +416,7 @@ export function App() {
     overviewTransactions,
     activeHousehold?.members.length,
     overviewMonthlyMetrics,
+    customCategories,
   ]);
 
   // Reports derived data (follows reportsPeriod only)
@@ -455,7 +476,7 @@ export function App() {
         reportsMonthlyMetrics.categoryBudgets,
         space,
         reportsMonthlyMetrics.income,
-        { maxPrimary: 4 }
+        { maxPrimary: 4, customCategories }
       );
       return {
         income: reportsMonthlyMetrics.income,
@@ -471,6 +492,7 @@ export function App() {
     const spent = expTx.reduce((s, t) => s + t.amount, 0);
     const pie = buildTransactionPieSlices(reportsTransactions, 'expense', income, {
       maxPrimary: 4,
+      customCategories,
     });
     return {
       income,
@@ -485,6 +507,7 @@ export function App() {
     currencyMultiplier,
     reportsTransactions,
     reportsMonthlyMetrics,
+    customCategories,
   ]);
 
   const trendSeries = useMemo(
@@ -573,19 +596,154 @@ export function App() {
     setBudgetsMonth(monthKey);
   };
 
+  const handleSaveCustomCategory = (
+    draft: Omit<UserCategory, 'id'>,
+    existingId?: string
+  ): { error?: string; saved?: UserCategory } => {
+    const normalized = draft.name.trim().toLowerCase();
+    if (!normalized) {
+      return { error: 'Category name cannot be blank.' };
+    }
+    if (normalized === SAVINGS_CATEGORY_NAME.toLowerCase()) {
+      return { error: 'Goals / Savings is a built-in savings category.' };
+    }
+
+    const builtinNames = (
+      draft.kind === 'income' ? BUILTIN_INCOME_CATEGORIES : BUILTIN_EXPENSE_CATEGORIES
+    ).map((c) => c.name.toLowerCase());
+
+    if (builtinNames.includes(normalized)) {
+      return { error: `"${draft.name.trim()}" already exists as a built-in category.` };
+    }
+
+    const duplicateCustom = customCategories.find(
+      (c) =>
+        c.id !== existingId &&
+        c.ownerId === draft.ownerId &&
+        c.kind === draft.kind &&
+        !c.archived &&
+        c.name.toLowerCase() === normalized
+    );
+    if (duplicateCustom) {
+      return { error: `You already have a "${duplicateCustom.name}" category.` };
+    }
+
+    if (existingId) {
+      const existing = customCategories.find(
+        (c) => c.id === existingId && c.ownerId === draft.ownerId
+      );
+      if (!existing) return { error: 'Category not found.' };
+      const updated: UserCategory = { ...draft, id: existingId, name: draft.name.trim() };
+      setCustomCategories((prev) => prev.map((c) => (c.id === existingId ? updated : c)));
+      if (existing.name !== updated.name) {
+        setTransactions((prev) =>
+          prev.map((tx) =>
+            tx.payerId === draft.ownerId && tx.category === existing.name
+              ? { ...tx, category: updated.name }
+              : tx
+          )
+        );
+        setBudgetPlans((prev) =>
+          prev.map((bp) =>
+            bp.ownerId === draft.ownerId && bp.category === existing.name
+              ? { ...bp, category: updated.name }
+              : bp
+          )
+        );
+      }
+      return { saved: updated };
+    }
+
+    const created: UserCategory = {
+      ...draft,
+      id: `cat-${Date.now()}`,
+      name: draft.name.trim(),
+    };
+    setCustomCategories((prev) => [...prev, created]);
+    return { saved: created };
+  };
+
+  const handleArchiveCustomCategory = (categoryId: string) => {
+    setCustomCategories((prev) =>
+      prev.map((c) =>
+        c.id === categoryId && c.ownerId === currentUser.id ? { ...c, archived: true } : c
+      )
+    );
+  };
+
   const handleSaveTransaction = (draft: Omit<Transaction, 'id'>, existingId?: string) => {
     if (existingId) {
+      const prevTx = transactions.find((tx) => tx.id === existingId && tx.payerId === currentUser.id);
       setTransactions((prev) =>
         prev.map((tx) => {
           if (tx.id !== existingId || tx.payerId !== currentUser.id) return tx;
           return { ...draft, id: existingId };
         })
       );
+      if (prevTx?.linkedGoalId && prevTx.linkedContributionId) {
+        if (draft.kind === 'savings') {
+          setGoals((prev) =>
+            prev.map((g) =>
+              g.id === prevTx.linkedGoalId
+                ? {
+                    ...g,
+                    contributions: g.contributions.map((c) =>
+                      c.id === prevTx.linkedContributionId
+                        ? { ...c, amount: draft.amount, dateIso: draft.occurredOn }
+                        : c
+                    ),
+                  }
+                : g
+            )
+          );
+        } else {
+          // If type changed away from savings, detach contribution cleanly
+          setGoals((prev) =>
+            prev.map((g) =>
+              g.id === prevTx.linkedGoalId
+                ? {
+                    ...g,
+                    contributions: g.contributions.filter(
+                      (c) => c.id !== prevTx.linkedContributionId
+                    ),
+                  }
+                : g
+            )
+          );
+        }
+      }
       syncPeriodsToDate(draft.occurredOn, draft.monthKey);
       return;
     }
 
-    const newTx: Transaction = { ...draft, id: `tx-${Date.now()}` };
+    const txId = `tx-${Date.now()}`;
+    let contribId: string | undefined;
+
+    if (draft.kind === 'savings' && draft.linkedGoalId) {
+      contribId = `gc-${Date.now()}`;
+      const linkedContrib: GoalContribution = {
+        id: contribId,
+        memberId: currentUser.id,
+        memberName: currentUser.firstName,
+        amount: draft.amount,
+        dateIso: draft.occurredOn,
+        note: draft.note,
+        linkedTransactionId: txId,
+      };
+      setGoals((prev) =>
+        prev.map((g) =>
+          g.id === draft.linkedGoalId
+            ? { ...g, contributions: [...g.contributions, linkedContrib] }
+            : g
+        )
+      );
+    }
+
+    const newTx: Transaction = {
+      ...draft,
+      id: txId,
+      linkedContributionId: contribId,
+    };
     setTransactions((prev) => [newTx, ...prev]);
     syncPeriodsToDate(newTx.occurredOn, newTx.monthKey);
     void persistTransactionToSupabase(newTx, activeCurrency);
@@ -595,13 +753,55 @@ export function App() {
     const target = transactions.find((t) => t.id === txId && t.payerId === currentUser.id);
     if (!target) return;
     setRecentlyDeletedTx(target);
+    if (target.linkedGoalId && target.linkedContributionId) {
+      const targetGoal = goals.find((g) => g.id === target.linkedGoalId);
+      const targetContrib = targetGoal?.contributions.find(
+        (c) => c.id === target.linkedContributionId
+      );
+      if (targetContrib) {
+        setRecentlyDeletedContrib({ goalId: target.linkedGoalId, contribution: targetContrib });
+      }
+      setGoals((prev) =>
+        prev.map((g) =>
+          g.id === target.linkedGoalId
+            ? {
+                ...g,
+                contributions: g.contributions.filter(
+                  (c) => c.id !== target.linkedContributionId
+                ),
+              }
+            : g
+        )
+      );
+    } else {
+      setRecentlyDeletedContrib(null);
+    }
     setTransactions((prev) => prev.filter((tx) => tx.id !== txId));
   };
 
   const handleUndoDelete = () => {
     if (!recentlyDeletedTx) return;
-    setTransactions((prev) => [recentlyDeletedTx, ...prev]);
+    setTransactions((prev) =>
+      prev.some((t) => t.id === recentlyDeletedTx.id) ? prev : [recentlyDeletedTx, ...prev]
+    );
+    if (recentlyDeletedContrib) {
+      setGoals((prev) =>
+        prev.map((g) =>
+          g.id === recentlyDeletedContrib.goalId
+            ? {
+                ...g,
+                contributions: g.contributions.some(
+                  (c) => c.id === recentlyDeletedContrib.contribution.id
+                )
+                  ? g.contributions
+                  : [...g.contributions, recentlyDeletedContrib.contribution],
+              }
+            : g
+        )
+      );
+    }
     setRecentlyDeletedTx(null);
+    setRecentlyDeletedContrib(null);
   };
 
   const handleRequestToggleVisibility = (tx: Transaction) => {
@@ -722,30 +922,146 @@ export function App() {
   };
 
   const handleAddGoal = (draft: Omit<SavingsGoal, 'id'>) => {
-    const newGoal: SavingsGoal = { ...draft, id: `sg-${Date.now()}` };
+    const goalId = `sg-${Date.now()}`;
+    const linkedTxList: Transaction[] = [];
+    const linkedContribs = draft.contributions.map((c, idx) => {
+      const txId = `tx-goal-${Date.now()}-${idx}`;
+      linkedTxList.push({
+        id: txId,
+        householdId: draft.scope === 'household' ? draft.householdId : undefined,
+        monthKey: c.dateIso.slice(0, 7),
+        occurredOn: c.dateIso,
+        title: draft.title,
+        category: SAVINGS_CATEGORY_NAME,
+        kind: 'savings',
+        visibility: draft.scope === 'household' ? 'shared' : 'personal',
+        payerId: c.memberId,
+        payerName: c.memberName,
+        amount: c.amount,
+        paymentMethod: 'Bank transfer',
+        note: c.note,
+        linkedGoalId: goalId,
+        linkedContributionId: c.id,
+      });
+      return { ...c, linkedTransactionId: txId };
+    });
+
+    const newGoal: SavingsGoal = { ...draft, id: goalId, contributions: linkedContribs };
     setGoals((prev) => [newGoal, ...prev]);
+    if (linkedTxList.length > 0) {
+      setTransactions((prev) => [...linkedTxList, ...prev]);
+    }
     void createGoalInSupabase(activeHousehold?.id, newGoal, activeCurrency);
   };
 
-  const handleAddGoalContribution = (goalId: string, amount: number, note?: string) => {
+  const handleAddGoalContribution = (
+    goalId: string,
+    amount: number,
+    dateIso: string,
+    note?: string
+  ) => {
+    const targetGoal = goals.find((g) => g.id === goalId);
+    if (!targetGoal) return;
+
+    const stamp = Date.now();
+    const contribId = `gc-${stamp}`;
+    const txId = `tx-goal-${stamp}`;
+
+    const newContrib: GoalContribution = {
+      id: contribId,
+      memberId: currentUser.id,
+      memberName: currentUser.firstName,
+      amount,
+      dateIso,
+      note,
+      linkedTransactionId: txId,
+    };
+
+    const linkedTx: Transaction = {
+      id: txId,
+      householdId: targetGoal.scope === 'household' ? targetGoal.householdId : undefined,
+      monthKey: dateIso.slice(0, 7),
+      occurredOn: dateIso,
+      title: targetGoal.title,
+      category: SAVINGS_CATEGORY_NAME,
+      kind: 'savings',
+      visibility: targetGoal.scope === 'household' ? 'shared' : 'personal',
+      payerId: currentUser.id,
+      payerName: currentUser.firstName,
+      amount,
+      paymentMethod: activeCurrency === 'INR' ? 'UPI' : 'Bank transfer',
+      note,
+      linkedGoalId: targetGoal.id,
+      linkedContributionId: contribId,
+    };
+
+    setGoals((prev) =>
+      prev.map((g) =>
+        g.id === goalId ? { ...g, contributions: [...g.contributions, newContrib] } : g
+      )
+    );
+    setTransactions((prev) => [linkedTx, ...prev]);
+    syncPeriodsToDate(dateIso, dateIso.slice(0, 7));
+    void persistTransactionToSupabase(linkedTx, activeCurrency);
+  };
+
+  const handleUpdateGoalContribution = (
+    goalId: string,
+    contributionId: string,
+    amount: number,
+    dateIso: string
+  ) => {
+    const targetGoal = goals.find((g) => g.id === goalId);
+    const existingContrib = targetGoal?.contributions.find((c) => c.id === contributionId);
+    if (!targetGoal || !existingContrib) return;
+
     setGoals((prev) =>
       prev.map((g) =>
         g.id === goalId
           ? {
               ...g,
-              contributions: [
-                ...g.contributions,
-                {
-                  id: `gc-${Date.now()}`,
-                  memberId: currentUser.id,
-                  memberName: currentUser.firstName,
-                  amount,
-                  dateIso: '2026-12-06',
-                  note,
-                },
-              ],
+              contributions: g.contributions.map((c) =>
+                c.id === contributionId ? { ...c, amount, dateIso } : c
+              ),
             }
           : g
+      )
+    );
+
+    setTransactions((prev) =>
+      prev.map((tx) => {
+        const isLinked =
+          tx.id === existingContrib.linkedTransactionId ||
+          (tx.linkedGoalId === goalId && tx.linkedContributionId === contributionId);
+        if (!isLinked) return tx;
+        return {
+          ...tx,
+          amount,
+          occurredOn: dateIso,
+          monthKey: dateIso.slice(0, 7),
+        };
+      })
+    );
+  };
+
+  const handleRemoveGoalContribution = (goalId: string, contributionId: string) => {
+    const targetGoal = goals.find((g) => g.id === goalId);
+    const existingContrib = targetGoal?.contributions.find((c) => c.id === contributionId);
+    if (!targetGoal || !existingContrib) return;
+
+    setGoals((prev) =>
+      prev.map((g) =>
+        g.id === goalId
+          ? { ...g, contributions: g.contributions.filter((c) => c.id !== contributionId) }
+          : g
+      )
+    );
+
+    setTransactions((prev) =>
+      prev.filter(
+        (tx) =>
+          tx.id !== existingContrib.linkedTransactionId &&
+          !(tx.linkedGoalId === goalId && tx.linkedContributionId === contributionId)
       )
     );
   };
@@ -904,9 +1220,11 @@ export function App() {
               language={currentUser.language}
               currentUserName={currentUser.firstName}
               currentUserId={currentUser.id}
+              customCategories={customCategories}
               periodIncome={overviewSummary.income}
               periodIncomeContributors={overviewSummary.incomeContributors}
               periodSpent={overviewSummary.spent}
+              periodSavings={overviewSummary.savings}
               periodPieSlices={overviewSummary.pieSlices}
               periodPieTotal={overviewSummary.pieTotal}
               metrics={overviewMonthlyMetrics}
@@ -929,6 +1247,7 @@ export function App() {
               space={space}
               householdName={activeHousehold?.name}
               transactions={scopedTransactions}
+              customCategories={customCategories}
               dateRange={txDateRange}
               onChangeDateRange={setTxDateRange}
               currency={activeCurrency}
@@ -955,6 +1274,8 @@ export function App() {
               onChangeMonth={setBudgetsMonth}
               currency={activeCurrency}
               language={currentUser.language}
+              currentUserId={currentUser.id}
+              customCategories={customCategories}
               metrics={budgetsMetrics}
               onSetBudgetLimit={handleSetBudgetLimit}
               onAddBudgetCategory={handleAddBudgetCategory}
@@ -971,6 +1292,8 @@ export function App() {
               currentUser={currentUser}
               goals={scopedGoals}
               onAddContribution={handleAddGoalContribution}
+              onUpdateContribution={handleUpdateGoalContribution}
+              onRemoveContribution={handleRemoveGoalContribution}
               onOpenNewGoal={() => setNewGoalOpen(true)}
             />
           )}
@@ -999,6 +1322,7 @@ export function App() {
               activePeriodLabel={reportsPeriodLabel}
               currency={activeCurrency}
               language={currentUser.language}
+              customCategories={customCategories}
               periodIncome={reportsSummary.income}
               periodExpenses={reportsSummary.spent}
               periodExpensePieSlices={reportsSummary.pieSlices}
@@ -1026,6 +1350,10 @@ export function App() {
           currency={activeCurrency}
           selectedMonth={overviewPeriod.monthKey}
           editingTx={editingTx}
+          customCategories={customCategories}
+          scopedGoals={scopedGoals}
+          onSaveCustomCategory={handleSaveCustomCategory}
+          onArchiveCustomCategory={handleArchiveCustomCategory}
           onSave={handleSaveTransaction}
         />
       )}

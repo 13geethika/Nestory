@@ -1,7 +1,30 @@
 import { useState } from 'react';
-import { ArrowDown, ArrowUp, Check, Copy, Info, Lock, RotateCcw, Trash2, Users, X } from 'lucide-react';
+import {
+  Archive,
+  ArrowDown,
+  ArrowUp,
+  Check,
+  Copy,
+  Info,
+  Lock,
+  Pencil,
+  Plus,
+  RotateCcw,
+  Trash2,
+  Users,
+  X,
+} from 'lucide-react';
+import {
+  BUILTIN_EXPENSE_CATEGORIES,
+  BUILTIN_INCOME_CATEGORIES,
+  CATEGORY_COLOR_SWATCHES,
+  CATEGORY_ICON_OPTIONS,
+  getIconComponent,
+  SAVINGS_CATEGORY_NAME,
+} from '../lib/categoryRegistry';
 import { formatMoney, getCurrencyPrefix, getTodayLocalIso } from '../lib/currency';
 import type {
+  CategoryIconId,
   CountryCode,
   CurrencyCode,
   GoalContribution,
@@ -17,6 +40,7 @@ import type {
   SpaceKind,
   Transaction,
   TransactionKind,
+  UserCategory,
   Visibility,
 } from '../types/finance';
 import shared from './SharedStyles.module.css';
@@ -30,19 +54,6 @@ const PAYMENT_METHODS: PaymentMethod[] = [
   'Cash',
   'Other',
 ];
-
-const EXPENSE_CATEGORIES = [
-  'Home & bills',
-  'Groceries',
-  'Subscriptions & utilities',
-  'Transport',
-  'Eating out',
-  'Household & wellness',
-  'Personal & gear',
-  'Other',
-];
-
-const INCOME_CATEGORIES = ['Salary', 'Consulting', 'Freelance', 'Gift', 'Other'];
 
 function inferMonthKey(isoDate: string, fallback: MonthKey): MonthKey {
   if (/^\d{4}-\d{2}/.test(isoDate)) {
@@ -61,6 +72,13 @@ interface TransactionModalProps {
   currency: CurrencyCode;
   selectedMonth: MonthKey;
   editingTx: Transaction | null;
+  customCategories: UserCategory[];
+  scopedGoals: SavingsGoal[];
+  onSaveCustomCategory: (
+    draft: Omit<UserCategory, 'id'>,
+    existingId?: string
+  ) => { error?: string; saved?: UserCategory };
+  onArchiveCustomCategory: (categoryId: string) => void;
   onSave: (tx: Omit<Transaction, 'id'>, existingId?: string) => void;
 }
 
@@ -74,6 +92,10 @@ export function TransactionModal({
   currency,
   selectedMonth,
   editingTx,
+  customCategories,
+  scopedGoals,
+  onSaveCustomCategory,
+  onArchiveCustomCategory,
   onSave,
 }: TransactionModalProps) {
   const defaultDate = getTodayLocalIso();
@@ -85,6 +107,9 @@ export function TransactionModal({
   const [amount, setAmount] = useState(editingTx ? String(editingTx.amount) : '');
   const [kind, setKind] = useState<TransactionKind>(editingTx?.kind ?? 'expense');
   const [category, setCategory] = useState(editingTx ? editingTx.category : 'Groceries');
+  const [linkedGoalId, setLinkedGoalId] = useState(
+    editingTx?.linkedGoalId ?? scopedGoals[0]?.id ?? ''
+  );
   const [occurredOn, setOccurredOn] = useState(editingTx?.occurredOn ?? defaultDate);
   const [paymentMethod, setPaymentMethod] = useState<PaymentMethod>(
     editingTx?.paymentMethod ?? (currency === 'INR' ? 'UPI' : 'Debit or credit card')
@@ -99,16 +124,86 @@ export function TransactionModal({
   const [error, setError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
 
+  // Custom category inline form state
+  const [catFormOpen, setCatFormOpen] = useState(false);
+  const [editingCatId, setEditingCatId] = useState<string | null>(null);
+  const [catNameInput, setCatNameInput] = useState('');
+  const [catIconInput, setCatIconInput] = useState<CategoryIconId>('wallet');
+  const [catColorInput, setCatColorInput] = useState<string>('#356E8E');
+  const [catError, setCatError] = useState<string | null>(null);
+
   if (!open) return null;
 
   const targetHousehold = households.find((h) => h.id === targetHouseholdId) ?? households[0];
   const hasHousehold = households.length > 0;
 
+  const activeKind: 'expense' | 'income' = kind === 'income' ? 'income' : 'expense';
+  const builtinList =
+    kind === 'income' ? BUILTIN_INCOME_CATEGORIES : BUILTIN_EXPENSE_CATEGORIES;
+  const userCustomForKind = customCategories.filter(
+    (c) =>
+      c.ownerId === currentUser.id &&
+      c.kind === activeKind &&
+      (!c.archived || (editingTx && c.name === editingTx.category))
+  );
+
+  const openAddCategoryForm = () => {
+    setEditingCatId(null);
+    setCatNameInput('');
+    setCatIconInput('shopping');
+    setCatColorInput(CATEGORY_COLOR_SWATCHES[1].hex);
+    setCatError(null);
+    setCatFormOpen(true);
+  };
+
+  const openEditCategoryForm = (cat: UserCategory) => {
+    setEditingCatId(cat.id);
+    setCatNameInput(cat.name);
+    setCatIconInput(cat.icon);
+    setCatColorInput(cat.color);
+    setCatError(null);
+    setCatFormOpen(true);
+  };
+
+  const handleSaveCategoryForm = () => {
+    const trimmed = catNameInput.trim();
+    if (!trimmed) {
+      setCatError('Enter a category name.');
+      return;
+    }
+    const result = onSaveCustomCategory(
+      {
+        ownerId: currentUser.id,
+        name: trimmed,
+        kind: activeKind,
+        icon: catIconInput,
+        color: catColorInput,
+        archived: false,
+      },
+      editingCatId ?? undefined
+    );
+    if (result.error) {
+      setCatError(result.error);
+      return;
+    }
+    if (result.saved) {
+      setCategory(result.saved.name);
+    }
+    setCatFormOpen(false);
+    setEditingCatId(null);
+    setCatError(null);
+  };
+
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
     if (submitting) return;
     const num = Number(amount);
-    if (!title.trim()) {
+    const resolvedTitle =
+      kind === 'savings' && !title.trim() && linkedGoalId
+        ? scopedGoals.find((g) => g.id === linkedGoalId)?.title ?? 'Goal contribution'
+        : title.trim();
+
+    if (!resolvedTitle) {
       setError('Please enter a title or description.');
       return;
     }
@@ -127,8 +222,8 @@ export function TransactionModal({
         householdId: visibility === 'shared' ? targetHousehold?.id : undefined,
         monthKey: inferMonthKey(occurredOn, selectedMonth),
         occurredOn,
-        title: title.trim(),
-        category,
+        title: resolvedTitle,
+        category: kind === 'savings' ? SAVINGS_CATEGORY_NAME : category,
         kind,
         visibility,
         payerId: editingTx ? editingTx.payerId : currentUser.id,
@@ -137,6 +232,9 @@ export function TransactionModal({
         paymentMethod,
         recurring,
         note: note.trim() || undefined,
+        linkedGoalId: kind === 'savings' && linkedGoalId ? linkedGoalId : undefined,
+        linkedContributionId:
+          kind === 'savings' ? editingTx?.linkedContributionId : undefined,
       },
       editingTx?.id
     );
@@ -164,8 +262,8 @@ export function TransactionModal({
         <div
           style={{
             display: 'grid',
-            gridTemplateColumns: '1fr 1fr',
-            gap: 8,
+            gridTemplateColumns: 'repeat(3, 1fr)',
+            gap: 6,
             background: '#F4F3EE',
             padding: 4,
             borderRadius: 10,
@@ -177,9 +275,10 @@ export function TransactionModal({
             onClick={() => {
               setKind('expense');
               setCategory('Groceries');
+              setCatFormOpen(false);
             }}
             style={{
-              padding: '7px 10px',
+              padding: '7px 8px',
               borderRadius: 7.5,
               fontSize: 13,
               fontWeight: 600,
@@ -195,9 +294,10 @@ export function TransactionModal({
             onClick={() => {
               setKind('income');
               setCategory('Salary');
+              setCatFormOpen(false);
             }}
             style={{
-              padding: '7px 10px',
+              padding: '7px 8px',
               borderRadius: 7.5,
               fontSize: 13,
               fontWeight: 600,
@@ -207,6 +307,25 @@ export function TransactionModal({
             }}
           >
             Income
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              setKind('savings');
+              setCategory(SAVINGS_CATEGORY_NAME);
+              setCatFormOpen(false);
+            }}
+            style={{
+              padding: '7px 8px',
+              borderRadius: 7.5,
+              fontSize: 13,
+              fontWeight: 600,
+              background: kind === 'savings' ? '#FFFFFF' : 'transparent',
+              color: kind === 'savings' ? '#2B8073' : '#56655E',
+              boxShadow: kind === 'savings' ? '0 1px 2px rgba(26,41,34,0.06)' : 'none',
+            }}
+          >
+            Savings
           </button>
         </div>
 
@@ -243,41 +362,363 @@ export function TransactionModal({
             </div>
           </div>
 
-          <div className={styles.field}>
-            <span className={styles.label}>Category</span>
-            <div
-              style={{
-                display: 'grid',
-                gridTemplateColumns: 'repeat(2, minmax(0, 1fr))',
-                gap: 6,
-              }}
-            >
-              {(kind === 'income' ? INCOME_CATEGORIES : EXPENSE_CATEGORIES).map((c) => {
-                const selected = category === c;
-                return (
-                  <button
-                    key={c}
-                    type="button"
-                    onClick={() => setCategory(c)}
+          {kind === 'savings' ? (
+            <div className={styles.field}>
+              <span className={styles.label}>Category</span>
+              <div
+                style={{
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'space-between',
+                  gap: 10,
+                  padding: '9px 11px',
+                  borderRadius: 8,
+                  border: '1px solid #1F5744',
+                  background: '#E8F1EC',
+                  color: '#1F5744',
+                  fontSize: 12.5,
+                  fontWeight: 600,
+                }}
+              >
+                <span style={{ display: 'inline-flex', alignItems: 'center', gap: 8 }}>
+                  {(() => {
+                    const SavingsIcon = getIconComponent('piggy');
+                    return <SavingsIcon size={15} color="#1F5744" />;
+                  })()}
+                  <span>{SAVINGS_CATEGORY_NAME}</span>
+                </span>
+                <span style={{ fontSize: 11.5, fontWeight: 500, color: '#1F5744' }}>
+                  Counted in Savings (not Expenses)
+                </span>
+              </div>
+
+              {scopedGoals.length > 0 && (
+                <div style={{ marginTop: 8 }}>
+                  <label className={styles.label} htmlFor="tx-goal">
+                    Link to savings goal (optional)
+                  </label>
+                  <select
+                    id="tx-goal"
+                    className={styles.select}
+                    value={linkedGoalId}
+                    onChange={(e) => setLinkedGoalId(e.target.value)}
+                  >
+                    <option value="">General savings entry</option>
+                    {scopedGoals.map((g) => (
+                      <option key={g.id} value={g.id}>
+                        {g.title}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              )}
+            </div>
+          ) : (
+            <div className={styles.field}>
+              <div
+                style={{
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'space-between',
+                  gap: 8,
+                }}
+              >
+                <span className={styles.label}>Category</span>
+                <button
+                  type="button"
+                  onClick={() => (catFormOpen ? setCatFormOpen(false) : openAddCategoryForm())}
+                  style={{
+                    display: 'inline-flex',
+                    alignItems: 'center',
+                    gap: 4,
+                    fontSize: 12,
+                    fontWeight: 600,
+                    color: '#1F5744',
+                    padding: '2px 6px',
+                    borderRadius: 6,
+                    background: '#E8F1EC',
+                  }}
+                >
+                  <Plus size={12} />
+                  <span>Add category</span>
+                </button>
+              </div>
+
+              <div
+                style={{
+                  display: 'grid',
+                  gridTemplateColumns: 'repeat(2, minmax(0, 1fr))',
+                  gap: 6,
+                }}
+              >
+                {builtinList.map((c) => {
+                  const selected = category === c.name;
+                  const IconComp = getIconComponent(c.icon);
+                  return (
+                    <button
+                      key={c.name}
+                      type="button"
+                      onClick={() => setCategory(c.name)}
+                      style={{
+                        display: 'flex',
+                        alignItems: 'center',
+                        gap: 8,
+                        padding: '8px 10px',
+                        borderRadius: 8,
+                        border: selected ? '1px solid #1F5744' : '1px solid #E7E5DE',
+                        background: selected ? '#E8F1EC' : '#FAFAF7',
+                        color: selected ? '#1F5744' : '#1A2922',
+                        fontSize: 12,
+                        fontWeight: selected ? 600 : 500,
+                        textAlign: 'left',
+                        lineHeight: 1.25,
+                        whiteSpace: 'normal',
+                      }}
+                    >
+                      <IconComp size={14} color={c.color} style={{ flexShrink: 0 }} />
+                      <span>{c.name}</span>
+                    </button>
+                  );
+                })}
+
+                {userCustomForKind.map((c) => {
+                  const selected = category === c.name;
+                  const IconComp = getIconComponent(c.icon);
+                  return (
+                    <div
+                      key={c.id}
+                      style={{
+                        display: 'flex',
+                        alignItems: 'center',
+                        justifyContent: 'space-between',
+                        gap: 4,
+                        padding: '6px 8px',
+                        borderRadius: 8,
+                        border: selected ? '1px solid #1F5744' : '1px solid #E7E5DE',
+                        background: selected ? '#E8F1EC' : '#FAFAF7',
+                      }}
+                    >
+                      <button
+                        type="button"
+                        onClick={() => setCategory(c.name)}
+                        style={{
+                          flex: 1,
+                          display: 'flex',
+                          alignItems: 'center',
+                          gap: 8,
+                          color: selected ? '#1F5744' : '#1A2922',
+                          fontSize: 12,
+                          fontWeight: selected ? 600 : 500,
+                          textAlign: 'left',
+                          lineHeight: 1.25,
+                          whiteSpace: 'normal',
+                          minWidth: 0,
+                        }}
+                      >
+                        <IconComp size={14} color={c.color} style={{ flexShrink: 0 }} />
+                        <span>
+                          {c.name}
+                          {c.archived ? ' (archived)' : ''}
+                        </span>
+                      </button>
+                      <div style={{ display: 'inline-flex', alignItems: 'center', gap: 2, flexShrink: 0 }}>
+                        <button
+                          type="button"
+                          onClick={() => openEditCategoryForm(c)}
+                          aria-label={`Edit ${c.name}`}
+                          title="Edit custom category"
+                          style={{ padding: 3, color: '#56655E', borderRadius: 4 }}
+                        >
+                          <Pencil size={11.5} />
+                        </button>
+                        {!c.archived && (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              onArchiveCustomCategory(c.id);
+                              if (category === c.name) {
+                                setCategory(kind === 'income' ? 'Salary' : 'Groceries');
+                              }
+                            }}
+                            aria-label={`Archive ${c.name}`}
+                            title="Archive category (keeps history)"
+                            style={{ padding: 3, color: '#7D8B84', borderRadius: 4 }}
+                          >
+                            <Archive size={11.5} />
+                          </button>
+                        )}
+                      </div>
+                    </div>
+                  );
+                })}
+
+                <button
+                  type="button"
+                  onClick={openAddCategoryForm}
+                  style={{
+                    display: 'flex',
+                    alignItems: 'center',
+                    gap: 8,
+                    padding: '8px 10px',
+                    borderRadius: 8,
+                    border: '1px dashed #1F5744',
+                    background: 'transparent',
+                    color: '#1F5744',
+                    fontSize: 12,
+                    fontWeight: 600,
+                    textAlign: 'left',
+                  }}
+                >
+                  <Plus size={14} />
+                  <span>Add category</span>
+                </button>
+              </div>
+
+              {catFormOpen && (
+                <div
+                  style={{
+                    marginTop: 8,
+                    padding: '12px',
+                    borderRadius: 10,
+                    background: '#F4F3EE',
+                    border: '1px solid #D5D2C8',
+                    display: 'flex',
+                    flexDirection: 'column',
+                    gap: 10,
+                  }}
+                >
+                  <div
                     style={{
-                      padding: '8px 10px',
-                      borderRadius: 8,
-                      border: selected ? '1px solid #1F5744' : '1px solid #E7E5DE',
-                      background: selected ? '#E8F1EC' : '#FAFAF7',
-                      color: selected ? '#1F5744' : '#1A2922',
-                      fontSize: 12,
-                      fontWeight: selected ? 600 : 500,
-                      textAlign: 'left',
-                      lineHeight: 1.25,
-                      whiteSpace: 'normal',
+                      display: 'flex',
+                      alignItems: 'center',
+                      justifyContent: 'space-between',
+                      fontSize: 12.5,
+                      fontWeight: 700,
+                      color: '#1A2922',
                     }}
                   >
-                    {c}
-                  </button>
-                );
-              })}
+                    <span>{editingCatId ? 'Edit custom category' : 'New custom category'}</span>
+                    <button
+                      type="button"
+                      onClick={() => setCatFormOpen(false)}
+                      aria-label="Close category form"
+                      style={{ color: '#56655E', padding: 2 }}
+                    >
+                      <X size={14} />
+                    </button>
+                  </div>
+
+                  <div>
+                    <label className={styles.label} htmlFor="custom-cat-name">
+                      Category name
+                    </label>
+                    <input
+                      id="custom-cat-name"
+                      className={styles.input}
+                      type="text"
+                      value={catNameInput}
+                      onChange={(e) => {
+                        setCatNameInput(e.target.value);
+                        setCatError(null);
+                      }}
+                      placeholder="e.g. Childcare or Pet care"
+                    />
+                  </div>
+
+                  <div>
+                    <span className={styles.label}>Symbol</span>
+                    <div
+                      style={{
+                        display: 'flex',
+                        flexWrap: 'wrap',
+                        gap: 5,
+                        marginTop: 4,
+                      }}
+                    >
+                      {CATEGORY_ICON_OPTIONS.map(({ id, label, Icon }) => {
+                        const active = catIconInput === id;
+                        return (
+                          <button
+                            key={id}
+                            type="button"
+                            onClick={() => setCatIconInput(id)}
+                            title={label}
+                            aria-label={label}
+                            aria-pressed={active}
+                            style={{
+                              width: 30,
+                              height: 30,
+                              borderRadius: 7,
+                              border: active ? '1.5px solid #1F5744' : '1px solid #D5D2C8',
+                              background: active ? '#E8F1EC' : '#FFFFFF',
+                              color: active ? catColorInput : '#1A2922',
+                              display: 'grid',
+                              placeItems: 'center',
+                            }}
+                          >
+                            <Icon size={14} />
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+
+                  <div>
+                    <span className={styles.label}>Color</span>
+                    <div style={{ display: 'flex', flexWrap: 'wrap', gap: 7, marginTop: 4 }}>
+                      {CATEGORY_COLOR_SWATCHES.map((sw) => {
+                        const active = catColorInput === sw.hex;
+                        return (
+                          <button
+                            key={sw.hex}
+                            type="button"
+                            onClick={() => setCatColorInput(sw.hex)}
+                            title={sw.label}
+                            aria-label={sw.label}
+                            aria-pressed={active}
+                            style={{
+                              width: 24,
+                              height: 24,
+                              borderRadius: '50%',
+                              background: sw.hex,
+                              border: active ? '2px solid #1A2922' : '2px solid #FFFFFF',
+                              boxShadow: active ? '0 0 0 1px #1A2922' : '0 0 0 1px #D5D2C8',
+                              display: 'grid',
+                              placeItems: 'center',
+                              color: '#FFFFFF',
+                            }}
+                          >
+                            {active && <Check size={12} />}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+
+                  {catError && <div style={{ fontSize: 12, color: '#A75848' }}>{catError}</div>}
+
+                  <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8 }}>
+                    <button
+                      type="button"
+                      className={shared.secondaryBtn}
+                      onClick={() => setCatFormOpen(false)}
+                      style={{ padding: '6px 11px', fontSize: 12 }}
+                    >
+                      Cancel
+                    </button>
+                    <button
+                      type="button"
+                      className={shared.primaryBtn}
+                      onClick={handleSaveCategoryForm}
+                      style={{ padding: '6px 12px', fontSize: 12 }}
+                    >
+                      {editingCatId ? 'Update category' : 'Save category'}
+                    </button>
+                  </div>
+                </div>
+              )}
             </div>
-          </div>
+          )}
 
           <div className={styles.twoCol}>
             <div className={styles.field}>
@@ -995,7 +1436,7 @@ export function NewGoalModal({
 const WIDGET_LABELS: Record<OverviewWidgetId, { title: string; desc: string }> = {
   summary: {
     title: 'Key figures',
-    desc: 'Income, spending, and money left to plan',
+    desc: 'Income, expenses, and savings for the selected period',
   },
   expense_pie: {
     title: 'Expense breakdown',

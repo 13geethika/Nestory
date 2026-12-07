@@ -20,6 +20,7 @@ import type {
   PeriodSelection,
   SpaceKind,
   Transaction,
+  UserCategory,
 } from '../types/finance';
 import { CashFlowChart } from './CashFlowChart';
 import { CategorySpendingPie } from './CategorySpendingPie';
@@ -35,6 +36,7 @@ interface ReportsPageProps {
   activePeriodLabel: string;
   currency: CurrencyCode;
   language: LanguageCode;
+  customCategories: UserCategory[];
   periodIncome: number;
   periodExpenses: number;
   periodExpensePieSlices: PieSlice[];
@@ -89,6 +91,7 @@ export function ReportsPage({
   activePeriodLabel,
   currency,
   language,
+  customCategories,
   periodIncome,
   periodExpenses,
   periodExpensePieSlices,
@@ -137,12 +140,16 @@ export function ReportsPage({
 
   const comparisonData = useMemo(
     () =>
-      comparisonSeries.map((pt) => ({
-        label: pt.label,
-        Income: pt.income,
-        Expenses: pt.expenses,
-        MoneyLeft: Math.max(0, pt.income - pt.expenses),
-      })),
+      comparisonSeries.map((pt) => {
+        const savings = pt.savings ?? 0;
+        return {
+          label: pt.label,
+          Income: pt.income,
+          Expenses: pt.expenses,
+          Savings: savings,
+          Unallocated: Math.max(0, pt.income - pt.expenses - savings),
+        };
+      }),
     [comparisonSeries]
   );
 
@@ -295,6 +302,7 @@ export function ReportsPage({
             currency={currency}
             measureLabel={pieMeasure === 'income' ? 'income' : 'expenses'}
             compact
+            customCategories={customCategories}
           />
         </section>
       </div>
@@ -349,7 +357,8 @@ export function ReportsPage({
                   <th style={{ padding: '6px 6px' }}>Period</th>
                   <th style={{ padding: '6px 6px', textAlign: 'right' }}>Income</th>
                   <th style={{ padding: '6px 6px', textAlign: 'right' }}>Expenses</th>
-                  <th style={{ padding: '6px 6px', textAlign: 'right' }}>Money left</th>
+                  <th style={{ padding: '6px 6px', textAlign: 'right' }}>Savings</th>
+                  <th style={{ padding: '6px 6px', textAlign: 'right' }}>Unallocated</th>
                 </tr>
               </thead>
               <tbody>
@@ -388,10 +397,22 @@ export function ReportsPage({
                         padding: '8px 6px',
                         textAlign: 'right',
                         fontSize: 12.5,
+                        color: '#2B8073',
+                        fontWeight: 600,
+                      }}
+                    >
+                      {formatMoney(row.Savings, currency)}
+                    </td>
+                    <td
+                      className="tabular-nums"
+                      style={{
+                        padding: '8px 6px',
+                        textAlign: 'right',
+                        fontSize: 12.5,
                         fontWeight: 700,
                       }}
                     >
-                      {formatMoney(row.MoneyLeft, currency)}
+                      {formatMoney(row.Unallocated, currency)}
                     </td>
                   </tr>
                 ))}

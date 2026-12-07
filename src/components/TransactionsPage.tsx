@@ -12,6 +12,7 @@ import {
   Trash2,
   Users,
 } from 'lucide-react';
+import { getIconComponent, resolveCategoryVisual } from '../lib/categoryRegistry';
 import { formatLocalizedDate, formatMoney, getTodayLocalIso } from '../lib/currency';
 import { getTranslations } from '../lib/i18n';
 import { addDaysIso, formatConciseRange, getMonthBounds } from '../lib/periodUtils';
@@ -22,10 +23,12 @@ import type {
   SpaceKind,
   Transaction,
   TransactionKind,
+  UserCategory,
   Visibility,
 } from '../types/finance';
 import { Pagination } from './Pagination';
 import shared from './SharedStyles.module.css';
+import styles from './TransactionsPage.module.css';
 
 export type TxDateRangeMode = 'all' | 'today' | 'last7' | 'this_month' | 'nov_2026' | 'custom';
 
@@ -39,6 +42,7 @@ interface TransactionsPageProps {
   space: SpaceKind;
   householdName?: string;
   transactions: Transaction[];
+  customCategories: UserCategory[];
   dateRange: TxDateRangeFilter;
   onChangeDateRange: (next: TxDateRangeFilter) => void;
   currency: CurrencyCode;
@@ -53,7 +57,7 @@ interface TransactionsPageProps {
   onBackToOverview: () => void;
 }
 
-function formatDateGroupHeader(
+function formatDateSeparator(
   isoDate: string,
   todayIso: string,
   language: LanguageCode,
@@ -71,15 +75,11 @@ function formatDateGroupHeader(
   return isoDate === todayIso ? `Today · ${formatted}` : formatted;
 }
 
-function formatNetValue(net: number, currency: CurrencyCode): string {
-  if (net === 0) return formatMoney(0, currency);
-  return formatMoney(Math.abs(net), currency, { signed: true, positive: net > 0 });
-}
-
 export function TransactionsPage({
   space,
   householdName,
   transactions,
+  customCategories,
   dateRange,
   onChangeDateRange,
   currency,
@@ -124,10 +124,15 @@ export function TransactionsPage({
     return null;
   }, [dateRange, todayIso]);
 
-  const categories = useMemo(
-    () => Array.from(new Set(transactions.map((tx) => tx.category))).sort(),
-    [transactions]
-  );
+  const categories = useMemo(() => {
+    const names = new Set<string>(transactions.map((tx) => tx.category));
+    for (const c of customCategories) {
+      if (c.ownerId === currentUserId && !c.archived) {
+        names.add(c.name);
+      }
+    }
+    return Array.from(names).sort();
+  }, [transactions, customCategories, currentUserId]);
 
   const filtered = useMemo(() => {
     return transactions
@@ -157,6 +162,17 @@ export function TransactionsPage({
       .sort((a, b) => b.occurredOn.localeCompare(a.occurredOn));
   }, [transactions, resolvedBounds, kindFilter, space, visibilityFilter, categoryFilter, search]);
 
+  const isSingleDaySelection =
+    resolvedBounds !== null && resolvedBounds.startIso === resolvedBounds.endIso;
+
+  const singleDayTotals = useMemo(() => {
+    if (!isSingleDaySelection) return null;
+    const income = filtered.filter((i) => i.kind === 'income').reduce((s, i) => s + i.amount, 0);
+    const expenses = filtered.filter((i) => i.kind === 'expense').reduce((s, i) => s + i.amount, 0);
+    const savings = filtered.filter((i) => i.kind === 'savings').reduce((s, i) => s + i.amount, 0);
+    return { income, expenses, savings };
+  }, [isSingleDaySelection, filtered]);
+
   const pageSize = 10;
   const totalPages = Math.max(1, Math.ceil(filtered.length / pageSize));
   const safePage = Math.min(page, totalPages);
@@ -172,23 +188,7 @@ export function TransactionsPage({
       list.push(tx);
       map.set(tx.occurredOn, list);
     }
-    return Array.from(map.entries())
-      .sort((a, b) => b[0].localeCompare(a[0]))
-      .map(([dateIso, items]) => {
-        const dayIncome = items
-          .filter((i) => i.kind === 'income')
-          .reduce((s, i) => s + i.amount, 0);
-        const dayExpenses = items
-          .filter((i) => i.kind === 'expense')
-          .reduce((s, i) => s + i.amount, 0);
-        return {
-          dateIso,
-          items,
-          dayIncome,
-          dayExpenses,
-          dayNet: dayIncome - dayExpenses,
-        };
-      });
+    return Array.from(map.entries()).sort((a, b) => b[0].localeCompare(a[0]));
   }, [paginatedFiltered]);
 
   const activeRangeLabel = resolvedBounds
@@ -264,7 +264,7 @@ export function TransactionsPage({
       )}
 
       <section className={shared.card}>
-        {/* Single inline search + date-range + type/category/visibility filters */}
+        {/* Search + date-range + type/category/visibility filters */}
         <div
           style={{
             display: 'flex',
@@ -407,6 +407,7 @@ export function TransactionsPage({
               <option value="all">All types</option>
               <option value="expense">Expenses</option>
               <option value="income">Income</option>
+              <option value="savings">Savings</option>
             </select>
 
             <select
@@ -456,7 +457,44 @@ export function TransactionsPage({
           </div>
         </div>
 
-        {/* Date-grouped transaction list with daily income, expenses, and net change */}
+        {/* Optional single compact summary ONLY when filtered to a single day */}
+        {singleDayTotals && (
+          <div
+            className="tabular-nums"
+            style={{
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'space-between',
+              gap: 12,
+              flexWrap: 'wrap',
+              padding: '9px 12px',
+              marginBottom: 14,
+              borderRadius: 9,
+              background: '#F4F3EE',
+              border: '1px solid #E7E5DE',
+              fontSize: 12.5,
+            }}
+          >
+            <span style={{ fontWeight: 600, color: '#1A2922' }}>
+              Summary for {activeRangeLabel}
+            </span>
+            <div style={{ display: 'inline-flex', gap: 14, flexWrap: 'wrap', fontWeight: 600 }}>
+              <span style={{ color: '#1F5744' }}>
+                Income {formatMoney(singleDayTotals.income, currency)}
+              </span>
+              <span style={{ color: '#A75848' }}>
+                Expenses {formatMoney(singleDayTotals.expenses, currency)}
+              </span>
+              {singleDayTotals.savings > 0 && (
+                <span style={{ color: '#2B8073' }}>
+                  Savings {formatMoney(singleDayTotals.savings, currency)}
+                </span>
+              )}
+            </div>
+          </div>
+        )}
+
+        {/* Chronological list grouped by clean date separators (no repeated summary rows) */}
         {groupedByDate.length === 0 ? (
           <div style={{ padding: '28px 8px', textAlign: 'center', color: '#7D8B84' }}>
             <p>No matching transactions for {activeRangeLabel}.</p>
@@ -473,68 +511,30 @@ export function TransactionsPage({
           </div>
         ) : (
           <div style={{ display: 'flex', flexDirection: 'column', gap: 18 }}>
-            {groupedByDate.map(({ dateIso, items, dayIncome, dayExpenses, dayNet }) => (
+            {groupedByDate.map(([dateIso, items]) => (
               <div key={dateIso}>
                 <div
                   style={{
-                    display: 'flex',
-                    alignItems: 'center',
-                    justifyContent: 'space-between',
-                    gap: 12,
-                    flexWrap: 'wrap',
-                    padding: '6px 0 9px',
+                    fontSize: 12,
+                    fontWeight: 700,
+                    color: '#56655E',
+                    padding: '4px 0 8px',
                     borderBottom: '1px solid #E7E5DE',
                   }}
                 >
-                  <span style={{ fontSize: 12.5, fontWeight: 700, color: '#1A2922' }}>
-                    {formatDateGroupHeader(dateIso, todayIso, language, country)}
-                  </span>
-
-                  <div
-                    className="tabular-nums"
-                    style={{
-                      display: 'inline-flex',
-                      alignItems: 'center',
-                      gap: 12,
-                      fontSize: 12,
-                      fontWeight: 600,
-                      flexWrap: 'wrap',
-                    }}
-                  >
-                    <span style={{ color: '#1F5744' }}>
-                      Income {formatMoney(dayIncome, currency)}
-                    </span>
-                    <span style={{ color: '#A75848' }}>
-                      Expenses {formatMoney(dayExpenses, currency)}
-                    </span>
-                    <span
-                      style={{
-                        color:
-                          dayNet > 0 ? '#1F5744' : dayNet < 0 ? '#A75848' : '#1A2922',
-                      }}
-                    >
-                      Net {formatNetValue(dayNet, currency)}
-                    </span>
-                  </div>
+                  {formatDateSeparator(dateIso, todayIso, language, country)}
                 </div>
 
                 {items.map((tx) => {
                   const isOwn = tx.payerId === currentUserId;
                   const isIncome = tx.kind === 'income';
+                  const isSavings = tx.kind === 'savings';
                   const confirming = confirmDeleteId === tx.id;
+                  const visual = resolveCategoryVisual(tx.category, customCategories);
+                  const CatIcon = getIconComponent(visual.icon);
+
                   return (
-                    <div
-                      key={tx.id}
-                      style={{
-                        display: 'grid',
-                        gridTemplateColumns:
-                          'minmax(0, 1.4fr) minmax(95px, 0.7fr) minmax(110px, 0.7fr) auto auto auto auto',
-                        alignItems: 'center',
-                        gap: 12,
-                        padding: '11px 4px',
-                        borderBottom: '1px solid #EFEDE7',
-                      }}
-                    >
+                    <div key={tx.id} className={styles.txRow}>
                       <div style={{ minWidth: 0 }}>
                         <button
                           type="button"
@@ -551,11 +551,20 @@ export function TransactionsPage({
                           </div>
                         </button>
                         <div style={{ fontSize: 12, color: '#56655E', marginTop: 1 }}>
-                          <span>{formatLocalizedDate(tx.occurredOn, language, country, { includeYear: true })}</span>
+                          <span>
+                            {formatLocalizedDate(tx.occurredOn, language, country, {
+                              includeYear: true,
+                            })}
+                          </span>
                           {space === 'household' && (
                             <span>
                               {' '}
-                              · {isIncome ? `Added by ${tx.payerName}` : `Household expense · Paid by ${tx.payerName}`}
+                              ·{' '}
+                              {isIncome
+                                ? `Added by ${tx.payerName}`
+                                : isSavings
+                                  ? `Goal contribution · ${tx.payerName}`
+                                  : `Household expense · Paid by ${tx.payerName}`}
                             </span>
                           )}
                           {tx.note ? <span> · {tx.note}</span> : null}
@@ -577,7 +586,19 @@ export function TransactionsPage({
                         </div>
                       </div>
 
-                      <div style={{ fontSize: 12.5, color: '#56655E' }}>{tx.category}</div>
+                      <div
+                        style={{
+                          display: 'inline-flex',
+                          alignItems: 'center',
+                          gap: 7,
+                          fontSize: 12.5,
+                          color: '#1A2922',
+                          fontWeight: 500,
+                        }}
+                      >
+                        <CatIcon size={14} color={visual.color} style={{ flexShrink: 0 }} />
+                        <span>{tx.category}</span>
+                      </div>
 
                       <div style={{ fontSize: 12.5, color: '#7D8B84' }}>
                         {tx.paymentMethod ?? '—'}
@@ -618,15 +639,21 @@ export function TransactionsPage({
                           textAlign: 'right',
                           fontSize: 13.5,
                           fontWeight: 600,
-                          color: isIncome ? '#1F5744' : '#1A2922',
+                          color: isIncome
+                            ? '#1F5744'
+                            : isSavings
+                              ? '#2B8073'
+                              : '#1A2922',
                           whiteSpace: 'nowrap',
-                          minWidth: 76,
+                          minWidth: 82,
                         }}
                       >
-                        {formatMoney(tx.amount, currency, {
-                          signed: true,
-                          positive: isIncome,
-                        })}
+                        {isSavings
+                          ? formatMoney(tx.amount, currency)
+                          : formatMoney(tx.amount, currency, {
+                              signed: true,
+                              positive: isIncome,
+                            })}
                       </div>
 
                       <div>
