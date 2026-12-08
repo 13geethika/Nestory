@@ -8,8 +8,9 @@ import {
   XAxis,
   YAxis,
 } from 'recharts';
-import { buildTransactionPieSlices, type PieSlice } from '../lib/categoryPie';
+import { getIconComponent, resolveCategoryVisual } from '../lib/categoryRegistry';
 import { formatMoney } from '../lib/currency';
+import type { BudgetPerformanceStatus, PeriodBudgetPerformance } from '../lib/financeSelectors';
 import { getTranslations } from '../lib/i18n';
 import type {
   CashFlowMeasure,
@@ -19,11 +20,9 @@ import type {
   PeriodGranularity,
   PeriodSelection,
   SpaceKind,
-  Transaction,
   UserCategory,
 } from '../types/finance';
 import { CashFlowChart } from './CashFlowChart';
-import { CategorySpendingPie } from './CategorySpendingPie';
 import { PeriodControl } from './PeriodControl';
 import shared from './SharedStyles.module.css';
 
@@ -39,11 +38,9 @@ interface ReportsPageProps {
   customCategories: UserCategory[];
   periodIncome: number;
   periodExpenses: number;
-  periodExpensePieSlices: PieSlice[];
-  periodExpensePieTotal: number;
+  budgetPerformance: PeriodBudgetPerformance;
   trendSeries: CashFlowPoint[];
   comparisonSeries: CashFlowPoint[];
-  periodTransactions: Transaction[];
 }
 
 interface ComparisonTooltipProps {
@@ -82,6 +79,34 @@ function ComparisonTooltip({ active, payload, label, currency }: ComparisonToolt
   );
 }
 
+function getStatusColors(status: BudgetPerformanceStatus) {
+  if (status === 'Over limit') {
+    return {
+      fillClass: shared.progressFillTerracotta,
+      badgeBg: '#F8ECE8',
+      badgeColor: '#A75848',
+      badgeBorder: '#E8C9C0',
+      textColor: '#A75848',
+    };
+  }
+  if (status === 'Near limit') {
+    return {
+      fillClass: shared.progressFillOchre,
+      badgeBg: '#F7F1E2',
+      badgeColor: '#9C7222',
+      badgeBorder: '#E8D9B5',
+      textColor: '#9C7222',
+    };
+  }
+  return {
+    fillClass: shared.progressFillForest,
+    badgeBg: '#E8F1EC',
+    badgeColor: '#1F5744',
+    badgeBorder: '#CDE0D5',
+    textColor: '#1F5744',
+  };
+}
+
 export function ReportsPage({
   space,
   householdName,
@@ -94,14 +119,11 @@ export function ReportsPage({
   customCategories,
   periodIncome,
   periodExpenses,
-  periodExpensePieSlices,
-  periodExpensePieTotal,
+  budgetPerformance,
   trendSeries,
   comparisonSeries,
-  periodTransactions,
 }: ReportsPageProps) {
   const [trendMeasure, setTrendMeasure] = useState<CashFlowMeasure>('expenses');
-  const [pieMeasure, setPieMeasure] = useState<CashFlowMeasure>('expenses');
 
   const t = getTranslations(language);
   const period = periodSelection.granularity;
@@ -114,29 +136,6 @@ export function ReportsPage({
     custom: 'Custom period',
   };
   const periodNoun = periodNounMap[period];
-
-  const incomePie = useMemo(() => {
-    if (period === 'yearly') {
-      return {
-        slices: [
-          {
-            name: space === 'personal' ? 'Your recorded income' : 'Shared contributions',
-            value: periodIncome,
-            pctOfExpenses: 100,
-            pctOfIncome: 100,
-            color: '#1F5744',
-          },
-        ],
-        totalExpenses: periodIncome,
-      };
-    }
-    return buildTransactionPieSlices(periodTransactions, 'income', periodIncome, {
-      maxPrimary: 4,
-    });
-  }, [period, space, periodIncome, periodTransactions]);
-
-  const activePieSlices = pieMeasure === 'income' ? incomePie.slices : periodExpensePieSlices;
-  const activePieTotal = pieMeasure === 'income' ? incomePie.totalExpenses : periodExpensePieTotal;
 
   const comparisonData = useMemo(
     () =>
@@ -158,6 +157,9 @@ export function ReportsPage({
           ? `Multi-year comparison through ${activePeriodLabel}`
           : `Selected range (${activePeriodLabel}) vs prior equal period`;
 
+  const overallColors = getStatusColors(budgetPerformance.overallStatus);
+  const overallOver = budgetPerformance.totalRemaining < 0;
+
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
       <div
@@ -175,8 +177,8 @@ export function ReportsPage({
           </h1>
           <p style={{ fontSize: 13.5, color: '#56655E', marginTop: 4 }}>
             {space === 'personal'
-              ? `Personal trends and comparisons for ${activePeriodLabel} (${currency})`
-              : `${householdName ?? 'Household'} trends and comparisons for ${activePeriodLabel} (${currency})`}
+              ? `Personal trends, budgets, and comparisons for ${activePeriodLabel} (${currency})`
+              : `${householdName ?? 'Household'} trends, budgets, and comparisons for ${activePeriodLabel} (${currency})`}
           </p>
         </div>
 
@@ -188,7 +190,7 @@ export function ReportsPage({
         />
       </div>
 
-      {/* Trends + Category breakdown */}
+      {/* Trends + Budget performance */}
       <div
         style={{
           display: 'grid',
@@ -247,64 +249,211 @@ export function ReportsPage({
             data={trendSeries}
             currency={currency}
             measure={trendMeasure}
-            height={195}
+            height={215}
           />
         </section>
 
-        <section className={shared.card} style={{ padding: '18px 20px' }}>
-          <div className={shared.cardHeader} style={{ marginBottom: 10 }}>
+        <section
+          className={shared.card}
+          style={{
+            padding: '18px 20px',
+            display: 'flex',
+            flexDirection: 'column',
+            gap: 14,
+          }}
+        >
+          <div className={shared.cardHeader} style={{ marginBottom: 0 }}>
             <div>
-              <h2 className={shared.cardTitle}>
-                {pieMeasure === 'income'
-                  ? `Income breakdown · ${activePeriodLabel}`
-                  : `Category breakdown · ${activePeriodLabel}`}
-              </h2>
-              <p style={{ fontSize: 12.5, color: '#56655E', marginTop: 2 }}>
-                {pieMeasure === 'income'
-                  ? 'Income sources'
-                  : 'Expenses by category and goals (small categories grouped under Other)'}
-              </p>
+              <h2 className={shared.cardTitle}>Budget performance · {activePeriodLabel}</h2>
+              <p className={shared.cardSubtitle}>{budgetPerformance.scaleNote}</p>
             </div>
-
-            <div
-              style={{
-                display: 'inline-flex',
-                background: '#EFEDE6',
-                border: '1px solid #E7E5DE',
-                borderRadius: 8,
-                padding: 2.5,
-              }}
-              role="group"
-              aria-label="Category breakdown measure"
-            >
-              {(['expenses', 'income'] as CashFlowMeasure[]).map((m) => (
-                <button
-                  key={m}
-                  type="button"
-                  onClick={() => setPieMeasure(m)}
-                  style={{
-                    padding: '4px 9px',
-                    borderRadius: 6,
-                    fontSize: 11.5,
-                    fontWeight: pieMeasure === m ? 600 : 500,
-                    background: pieMeasure === m ? '#FFFFFF' : 'transparent',
-                    color: pieMeasure === m ? '#1A2922' : '#56655E',
-                  }}
-                >
-                  {m === 'income' ? t.income : t.expenses}
-                </button>
-              ))}
-            </div>
+            {budgetPerformance.categories.length > 0 && (
+              <span
+                style={{
+                  padding: '2px 9px',
+                  borderRadius: 999,
+                  fontSize: 11,
+                  fontWeight: 600,
+                  background: overallColors.badgeBg,
+                  color: overallColors.badgeColor,
+                  border: `1px solid ${overallColors.badgeBorder}`,
+                  whiteSpace: 'nowrap',
+                }}
+              >
+                {budgetPerformance.overallStatus}
+              </span>
+            )}
           </div>
 
-          <CategorySpendingPie
-            slices={activePieSlices}
-            totalExpenses={activePieTotal}
-            currency={currency}
-            measureLabel={pieMeasure === 'income' ? 'income' : 'expenses and goals'}
-            compact
-            customCategories={customCategories}
-          />
+          {budgetPerformance.categories.length === 0 ? (
+            <div style={{ padding: '20px 0', fontSize: 13, color: '#56655E' }}>
+              No spending limits set yet. Add category limits in Budgets to track performance here.
+            </div>
+          ) : (
+            <>
+              {/* Overall budget summary */}
+              <div
+                style={{
+                  padding: '11px 13px',
+                  borderRadius: 10,
+                  background: '#FAFAF7',
+                  border: '1px solid #E7E5DE',
+                  display: 'flex',
+                  flexDirection: 'column',
+                  gap: 8,
+                }}
+              >
+                <div
+                  className="tabular-nums"
+                  style={{
+                    display: 'flex',
+                    alignItems: 'baseline',
+                    justifyContent: 'space-between',
+                    gap: 10,
+                    flexWrap: 'wrap',
+                  }}
+                >
+                  <span style={{ fontSize: 13, color: '#1A2922' }}>
+                    <strong>{formatMoney(budgetPerformance.totalSpentInBudgeted, currency)}</strong>{' '}
+                    <span style={{ color: '#56655E' }}>
+                      spent of {formatMoney(budgetPerformance.totalBudgetLimit, currency)} budgeted
+                    </span>
+                  </span>
+                  <span
+                    style={{
+                      fontSize: 12.5,
+                      fontWeight: 600,
+                      color: overallColors.textColor,
+                    }}
+                  >
+                    {overallOver
+                      ? `${formatMoney(Math.abs(budgetPerformance.totalRemaining), currency)} over limit`
+                      : `${formatMoney(budgetPerformance.totalRemaining, currency)} remaining`}
+                  </span>
+                </div>
+
+                <div className={shared.progressTrack} style={{ height: 7 }}>
+                  <div
+                    className={overallColors.fillClass}
+                    style={{ width: `${Math.min(100, budgetPerformance.overallPct)}%` }}
+                  />
+                </div>
+
+                <div
+                  className="tabular-nums"
+                  style={{
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'space-between',
+                    gap: 8,
+                    fontSize: 11.5,
+                    color: '#56655E',
+                    flexWrap: 'wrap',
+                  }}
+                >
+                  <span>{budgetPerformance.overallPct}% of total budget used</span>
+                  <span>
+                    {budgetPerformance.onTrackCount} On track · {budgetPerformance.nearLimitCount}{' '}
+                    Near limit · {budgetPerformance.overLimitCount} Over limit
+                  </span>
+                </div>
+              </div>
+
+              {/* Per-category horizontal progress bars */}
+              <div style={{ display: 'flex', flexDirection: 'column', gap: 11 }}>
+                {budgetPerformance.categories.map((cat) => {
+                  const colors = getStatusColors(cat.status);
+                  const visual = resolveCategoryVisual(cat.category, customCategories);
+                  const CatIcon = getIconComponent(visual.icon);
+                  const isOverCat = cat.remaining < 0;
+                  const fillWidth = Math.min(100, Math.max(0, cat.pct));
+
+                  return (
+                    <div key={cat.id} style={{ display: 'flex', flexDirection: 'column', gap: 5 }}>
+                      <div
+                        style={{
+                          display: 'flex',
+                          alignItems: 'center',
+                          justifyContent: 'space-between',
+                          gap: 10,
+                        }}
+                      >
+                        <div style={{ display: 'flex', alignItems: 'center', gap: 7, minWidth: 0 }}>
+                          <CatIcon size={14} color={visual.color} style={{ flexShrink: 0 }} />
+                          <span
+                            style={{
+                              fontSize: 13,
+                              fontWeight: 600,
+                              color: '#1A2922',
+                              whiteSpace: 'nowrap',
+                              overflow: 'hidden',
+                              textOverflow: 'ellipsis',
+                            }}
+                          >
+                            {cat.category}
+                          </span>
+                        </div>
+
+                        <div
+                          className="tabular-nums"
+                          style={{
+                            display: 'inline-flex',
+                            alignItems: 'center',
+                            gap: 8,
+                            flexShrink: 0,
+                          }}
+                        >
+                          <span style={{ fontSize: 12.5, color: '#56655E' }}>
+                            <strong style={{ color: '#1A2922' }}>
+                              {formatMoney(cat.spent, currency)}
+                            </strong>{' '}
+                            / {formatMoney(cat.limit, currency)}
+                          </span>
+                          <span
+                            style={{
+                              padding: '1.5px 7px',
+                              borderRadius: 999,
+                              fontSize: 11,
+                              fontWeight: 600,
+                              background: colors.badgeBg,
+                              color: colors.badgeColor,
+                              border: `1px solid ${colors.badgeBorder}`,
+                            }}
+                          >
+                            {cat.status}
+                          </span>
+                        </div>
+                      </div>
+
+                      <div className={shared.progressTrack} style={{ height: 6 }}>
+                        <div className={colors.fillClass} style={{ width: `${fillWidth}%` }} />
+                      </div>
+
+                      <div
+                        className="tabular-nums"
+                        style={{
+                          display: 'flex',
+                          alignItems: 'center',
+                          justifyContent: 'space-between',
+                          gap: 8,
+                          fontSize: 11.5,
+                        }}
+                      >
+                        <span style={{ color: '#7D8B84' }}>
+                          {cat.pct}% used · near limit at {cat.nearThreshold}%
+                        </span>
+                        <span style={{ fontWeight: 600, color: colors.textColor }}>
+                          {isOverCat
+                            ? `${formatMoney(Math.abs(cat.remaining), currency)} over limit`
+                            : `${formatMoney(cat.remaining, currency)} remaining`}
+                        </span>
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            </>
+          )}
         </section>
       </div>
 

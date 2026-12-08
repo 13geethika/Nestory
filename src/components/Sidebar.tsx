@@ -1,7 +1,5 @@
 import { useState } from 'react';
 import {
-  ArrowLeftRight,
-  ArrowUpRight,
   BarChart3,
   Check,
   ChevronDown,
@@ -12,7 +10,6 @@ import {
   PiggyBank,
   Plus,
   ReceiptText,
-  UserPlus,
   Users,
   Wallet,
   X,
@@ -33,7 +30,7 @@ interface SidebarProps {
   onSelectSpace: (space: SpaceKind, householdId?: string) => void;
   households: Household[];
   activeHousehold: Household | null;
-  onOpenHouseholdAction: () => void;
+  onOpenCreateGroup: () => void;
   activePage: NavPage;
   onSelectPage: (page: NavPage) => void;
   currentUser: Member;
@@ -42,8 +39,7 @@ interface SidebarProps {
   onChangeLanguage: (language: LanguageCode) => void;
   currency: CurrencyCode;
   onChangeCurrency: (currency: CurrencyCode) => void;
-  onOpenInviteModal: () => void;
-  pendingInviteCount: number;
+  onOpenInviteModal: (householdId: string) => void;
   mobileOpen: boolean;
   onCloseMobile: () => void;
 }
@@ -53,7 +49,7 @@ export function Sidebar({
   onSelectSpace,
   households,
   activeHousehold,
-  onOpenHouseholdAction,
+  onOpenCreateGroup,
   activePage,
   onSelectPage,
   currentUser,
@@ -63,7 +59,6 @@ export function Sidebar({
   currency,
   onChangeCurrency,
   onOpenInviteModal,
-  pendingInviteCount,
   mobileOpen,
   onCloseMobile,
 }: SidebarProps) {
@@ -72,23 +67,13 @@ export function Sidebar({
 
   const t = getTranslations(currentUser.language);
 
-  const navItems: { id: NavPage; label: string; icon: typeof LayoutGrid }[] =
-    space === 'personal'
-      ? [
-          { id: 'overview', label: t.navOverview, icon: LayoutGrid },
-          { id: 'transactions', label: t.navTransactions, icon: ReceiptText },
-          { id: 'budgets', label: t.navBudgets, icon: Wallet },
-          { id: 'goals', label: t.navGoals, icon: PiggyBank },
-          { id: 'reports', label: t.navReports, icon: BarChart3 },
-        ]
-      : [
-          { id: 'overview', label: t.navOverview, icon: LayoutGrid },
-          { id: 'transactions', label: t.navTransactions, icon: ReceiptText },
-          { id: 'budgets', label: t.navBudgets, icon: Wallet },
-          { id: 'goals', label: t.navGoals, icon: PiggyBank },
-          { id: 'splits', label: t.navSplits, icon: ArrowLeftRight },
-          { id: 'reports', label: t.navReports, icon: BarChart3 },
-        ];
+  const navItems: { id: NavPage; label: string; icon: typeof LayoutGrid }[] = [
+    { id: 'overview', label: t.navOverview, icon: LayoutGrid },
+    { id: 'transactions', label: t.navTransactions, icon: ReceiptText },
+    { id: 'budgets', label: t.navBudgets, icon: Wallet },
+    { id: 'goals', label: t.navGoals, icon: PiggyBank },
+    { id: 'reports', label: t.navReports, icon: BarChart3 },
+  ];
 
   return (
     <>
@@ -115,7 +100,7 @@ export function Sidebar({
             </button>
           </div>
 
-          {/* Space Switcher: Personal space (default) vs optional Households */}
+          {/* Space / Group Switcher */}
           <div className={styles.householdWrapper}>
             <button
               type="button"
@@ -184,34 +169,61 @@ export function Sidebar({
                         letterSpacing: '0.06em',
                       }}
                     >
-                      Households
+                      Groups
                     </div>
-                    {households.map((hh) => {
-                      const active = space === 'household' && activeHousehold?.id === hh.id;
-                      return (
-                        <button
-                          key={hh.id}
-                          type="button"
-                          className={`${styles.householdOption} ${
-                            active ? styles.householdOptionActive : ''
-                          }`}
-                          onClick={() => {
-                            onSelectSpace('household', hh.id);
-                            setSpaceMenuOpen(false);
-                          }}
-                        >
-                          <span>
-                            <strong style={{ display: 'block', fontWeight: 600, color: '#1A2922' }}>
-                              {hh.name}
-                            </strong>
-                            <span style={{ fontSize: '11.5px', color: '#7D8B84' }}>
-                              Shared space · {hh.currency}
-                            </span>
-                          </span>
-                          {active && <Check size={14} color="#1F5744" />}
-                        </button>
-                      );
-                    })}
+                    <div style={{ display: 'flex', flexDirection: 'column', gap: 2 }}>
+                      {households.map((hh) => {
+                        const active = space === 'household' && activeHousehold?.id === hh.id;
+                        return (
+                          <div key={hh.id} className={styles.groupRow}>
+                            <button
+                              type="button"
+                              className={`${styles.groupSelectBtn} ${
+                                active ? styles.householdOptionActive : ''
+                              }`}
+                              onClick={() => {
+                                onSelectSpace('household', hh.id);
+                                setSpaceMenuOpen(false);
+                              }}
+                            >
+                              <span style={{ minWidth: 0 }}>
+                                <strong
+                                  style={{
+                                    display: 'block',
+                                    fontWeight: 600,
+                                    color: '#1A2922',
+                                    overflow: 'hidden',
+                                    textOverflow: 'ellipsis',
+                                    whiteSpace: 'nowrap',
+                                  }}
+                                >
+                                  {hh.name}
+                                </strong>
+                                <span style={{ fontSize: '11.5px', color: '#7D8B84' }}>
+                                  {hh.currency} · {hh.members.length} members
+                                </span>
+                              </span>
+                              {active && <Check size={14} color="#1F5744" style={{ flexShrink: 0 }} />}
+                            </button>
+
+                            <button
+                              type="button"
+                              className={styles.groupInviteBtn}
+                              aria-label="Invite member"
+                              title="Invite member"
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                setSpaceMenuOpen(false);
+                                onOpenInviteModal(hh.id);
+                                onCloseMobile();
+                              }}
+                            >
+                              <Plus size={13} strokeWidth={2.2} />
+                            </button>
+                          </div>
+                        );
+                      })}
+                    </div>
                   </>
                 )}
 
@@ -222,12 +234,13 @@ export function Sidebar({
                   style={{ color: '#1F5744', fontWeight: 600 }}
                   onClick={() => {
                     setSpaceMenuOpen(false);
-                    onOpenHouseholdAction();
+                    onOpenCreateGroup();
+                    onCloseMobile();
                   }}
                 >
                   <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
                     <Plus size={14} />
-                    <span>{t.createOrJoinHousehold}</span>
+                    <span>Create group</span>
                   </span>
                 </button>
               </div>
@@ -235,7 +248,7 @@ export function Sidebar({
           </div>
 
           <div className={styles.sectionLabel}>
-            {space === 'personal' ? t.personalSpace : t.householdSpace}
+            {space === 'personal' ? t.personalSpace : activeHousehold?.name ?? t.householdSpace}
           </div>
           <nav className={styles.navList} aria-label="Space navigation">
             {navItems.map((item) => {
@@ -260,59 +273,17 @@ export function Sidebar({
         </div>
 
         <div className={styles.bottomGroup}>
-          {space === 'personal' ? (
-            <div style={{ padding: '4px 4px 2px' }}>
-              <button
-                type="button"
-                onClick={() => {
-                  onOpenHouseholdAction();
-                  onCloseMobile();
-                }}
-                style={{
-                  width: '100%',
-                  display: 'flex',
-                  alignItems: 'center',
-                  justifyContent: 'space-between',
-                  gap: 8,
-                  padding: '8px 10px',
-                  borderRadius: 8,
-                  fontSize: 12.5,
-                  fontWeight: 500,
-                  color: '#56655E',
-                  textAlign: 'left',
-                }}
-                className={styles.navItem}
-              >
-                <span style={{ display: 'inline-flex', alignItems: 'center', gap: 8 }}>
-                  <Users size={15} strokeWidth={1.75} />
-                  <span>{t.createOrJoinHousehold}</span>
-                </span>
-                <ArrowUpRight size={13} />
-              </button>
-            </div>
-          ) : (
-            <section className={styles.inviteCard} aria-label="Household invitation">
-              <h2 className={styles.inviteTitle}>Household members</h2>
-              <p className={styles.inviteDesc}>
-                Only entries marked Shared appear here.
-                {pendingInviteCount > 0 ? ` (${pendingInviteCount} pending)` : ''}
-              </p>
-              <button
-                type="button"
-                className={styles.inviteButton}
-                onClick={() => {
-                  onOpenInviteModal();
-                  onCloseMobile();
-                }}
-              >
-                <span style={{ display: 'inline-flex', alignItems: 'center', gap: 7 }}>
-                  <UserPlus size={14} strokeWidth={2} />
-                  <span>{t.inviteMember}</span>
-                </span>
-                <ArrowUpRight size={14} strokeWidth={2} />
-              </button>
-            </section>
-          )}
+          <button
+            type="button"
+            className={styles.createGroupBtn}
+            onClick={() => {
+              onOpenCreateGroup();
+              onCloseMobile();
+            }}
+          >
+            <Plus size={15} strokeWidth={2.1} />
+            <span>Create group</span>
+          </button>
 
           <div className={styles.profileRow}>
             <div className={styles.profileInfo}>

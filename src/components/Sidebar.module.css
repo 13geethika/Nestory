@@ -147,7 +147,48 @@
 
 .householdOptionActive {
   background: var(--accent-forest-soft);
-  color: var(--accent-forest-soft);
+  color: var(--accent-forest);
+}
+
+.groupRow {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.groupSelectBtn {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  padding: 8px 10px;
+  border-radius: 8px;
+  text-align: left;
+  font-size: 13px;
+}
+
+.groupSelectBtn:hover {
+  background: var(--bg-inset);
+}
+
+.groupInviteBtn {
+  width: 28px;
+  height: 28px;
+  border-radius: 7px;
+  border: 1px solid var(--border-subtle);
+  background: var(--bg-surface);
+  color: var(--accent-forest);
+  display: grid;
+  place-items: center;
+  flex-shrink: 0;
+  transition: background-color 140ms ease, border-color 140ms ease;
+}
+
+.groupInviteBtn:hover {
+  background: var(--accent-forest-soft);
+  border-color: var(--accent-forest-border);
 }
 
 .sectionLabel {
@@ -237,6 +278,27 @@
 .inviteButton:hover {
   background: var(--accent-forest-soft);
   border-color: var(--accent-forest);
+}
+
+.createGroupBtn {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  padding: 9px 12px;
+  border-radius: 9px;
+  background: var(--bg-surface);
+  border: 1px solid var(--border-subtle);
+  color: var(--accent-forest);
+  font-size: 13px;
+  font-weight: 600;
+  transition: background-color 140ms ease, border-color 140ms ease;
+}
+
+.createGroupBtn:hover {
+  background: var(--accent-forest-soft);
+  border-color: var(--accent-forest-border);
 }
 
 .profileRow {

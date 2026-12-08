@@ -6,12 +6,11 @@ import {
   Users,
   X,
 } from 'lucide-react';
-import { buildSplitExpensePieSlices, type PieSlice } from '../lib/categoryPie';
+import type { PieSlice } from '../lib/categoryPie';
 import { getIconComponent, resolveCategoryVisual } from '../lib/categoryRegistry';
 import { formatLocalizedDate, formatMoney, getTodayLocalIso } from '../lib/currency';
 import {
   computeGoalProgressForPeriod,
-  computeGroupBalances,
   type DerivedMetrics,
 } from '../lib/financeSelectors';
 import { getTranslations } from '../lib/i18n';
@@ -19,7 +18,6 @@ import { formatShortDate } from '../lib/periodUtils';
 import type {
   CountryCode,
   CurrencyCode,
-  ExpenseGroup,
   Household,
   LanguageCode,
   NavPage,
@@ -56,7 +54,6 @@ interface OverviewPageProps {
   metrics: DerivedMetrics;
   periodTransactions: Transaction[];
   savingsGoals: SavingsGoal[];
-  expenseGroups: ExpenseGroup[];
   widgets: OverviewWidgetConfig[];
   onOpenCustomize: () => void;
   onResetWidgets: () => void;
@@ -92,7 +89,6 @@ export function OverviewPage({
   metrics,
   periodTransactions,
   savingsGoals,
-  expenseGroups,
   widgets,
   onOpenCustomize,
   onResetWidgets,
@@ -100,27 +96,14 @@ export function OverviewPage({
   onOpenAllExpenses,
   onEditTransaction,
 }: OverviewPageProps) {
-  const [householdChartMode, setHouseholdChartMode] = useState<'household' | 'splits'>('household');
   const [selectedSliceName, setSelectedSliceName] = useState<string | null>(null);
   const t = getTranslations(language);
   const period = periodSelection.granularity;
 
-  const splitPie = useMemo(() => {
-    if (space !== 'household' || !activeHousehold) {
-      return { slices: [], totalExpenses: 0 };
-    }
-    return buildSplitExpensePieSlices(expenseGroups, activeHousehold.currency, 3);
-  }, [space, activeHousehold, expenseGroups]);
-
-  const showSplitsPie =
-    space === 'household' && householdChartMode === 'splits' && splitPie.slices.length > 0;
-  const activePieSlices = showSplitsPie ? splitPie.slices : periodPieSlices;
-  const activePieTotal = showSplitsPie ? splitPie.totalExpenses : periodPieTotal;
-
   const activeSelectedSlice = useMemo(() => {
-    if (showSplitsPie || !selectedSliceName) return null;
-    return activePieSlices.find((s) => s.name === selectedSliceName) ?? null;
-  }, [showSplitsPie, selectedSliceName, activePieSlices]);
+    if (!selectedSliceName) return null;
+    return periodPieSlices.find((s) => s.name === selectedSliceName) ?? null;
+  }, [selectedSliceName, periodPieSlices]);
 
   const periodExpensesOnly = useMemo(
     () => periodTransactions.filter((tx) => tx.kind === 'expense'),
@@ -148,35 +131,18 @@ export function OverviewPage({
     [categoryFilteredTransactions]
   );
 
-  const groupSplitSummary = useMemo(() => {
-    if (space !== 'household' || !activeHousehold) return [];
-    return expenseGroups
-      .filter((g) => g.householdId === activeHousehold.id)
-      .map((g) => {
-        const { memberBalances } = computeGroupBalances(g);
-        const me = memberBalances.find((b) => b.memberId === currentUserId);
-        return {
-          groupId: g.id,
-          groupName: g.name,
-          currency: g.currency,
-          netBalance: me?.netBalance ?? 0,
-          expenseCount: g.expenses.length,
-        };
-      });
-  }, [space, activeHousehold, expenseGroups, currentUserId]);
-
-  const isCategoryFiltered = categoryFilteredTransactions !== null;
-  const displaySourceTransactions = isCategoryFiltered
-    ? categoryFilteredTransactions
-    : periodExpensesOnly.slice(0, 3);
-  const pagedTransactions = displaySourceTransactions;
-
   const topTwoBudgets = metrics.categoryBudgets.slice(0, 2);
   const todayIso = getTodayLocalIso();
   const activeGoal = savingsGoals[0];
   const activeGoalProgress = activeGoal
     ? computeGoalProgressForPeriod(activeGoal, todayIso)
     : null;
+
+  const isCategoryFiltered = categoryFilteredTransactions !== null;
+  const displaySourceTransactions = isCategoryFiltered
+    ? categoryFilteredTransactions
+    : periodExpensesOnly.slice(0, 3);
+  const pagedTransactions = displaySourceTransactions;
 
   const computedSavings = periodIncome - periodSpent;
   const isOverspent = computedSavings < 0;
@@ -192,9 +158,7 @@ export function OverviewPage({
     ? `Overspent · Income − expenses · ${activePeriodLabel}`
     : `Income − expenses · ${activePeriodLabel}`;
 
-  const enabledWidgets = widgets.filter(
-    (w) => w.enabled && (space === 'household' || w.id !== 'splits_preview')
-  );
+  const enabledWidgets = widgets.filter((w) => w.enabled && w.id !== 'splits_preview');
 
   const renderWidgetCard = (
     id: OverviewWidgetConfig['id'],
@@ -205,79 +169,32 @@ export function OverviewPage({
         <article key={id} className={shared.card} style={cardStyle}>
           <div className={shared.cardHeader} style={{ flexWrap: 'wrap', gap: 10 }}>
             <div>
-              <h2 className={shared.cardTitle}>
-                {showSplitsPie
-                  ? `Split expenses · ${activePeriodLabel}`
-                  : `Category breakdown · ${activePeriodLabel}`}
-              </h2>
-              <p className={shared.cardSubtitle}>
-                {showSplitsPie
-                  ? `Shared group expenses in ${activeHousehold?.currency ?? currency}`
-                  : `Expenses and goals for ${activePeriodLabel}`}
-              </p>
+              <h2 className={shared.cardTitle}>Category breakdown · {activePeriodLabel}</h2>
+              <p className={shared.cardSubtitle}>Expenses and goals for {activePeriodLabel}</p>
             </div>
 
-            <div style={{ display: 'inline-flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
-              {space === 'household' && splitPie.slices.length > 0 && (
-                <div
-                  className={`${styles.segmented} ${styles.segmentedCompact}`}
-                  role="group"
-                  aria-label="Chart scope"
-                >
-                  <button
-                    type="button"
-                    className={`${styles.segmentedBtn} ${
-                      householdChartMode === 'household' ? styles.segmentedBtnActive : ''
-                    }`}
-                    onClick={() => {
-                      setHouseholdChartMode('household');
-                      setSelectedSliceName(null);
-                    }}
-                  >
-                    Household expenses
-                  </button>
-                  <button
-                    type="button"
-                    className={`${styles.segmentedBtn} ${
-                      householdChartMode === 'splits' ? styles.segmentedBtnActive : ''
-                    }`}
-                    onClick={() => {
-                      setHouseholdChartMode('splits');
-                      setSelectedSliceName(null);
-                    }}
-                  >
-                    Split expenses
-                  </button>
-                </div>
-              )}
-
-              <button
-                type="button"
-                className={shared.linkAction}
-                onClick={() => onNavigate(showSplitsPie ? 'splits' : 'reports')}
-              >
-                <span>{showSplitsPie ? 'Open splits' : 'Detailed report'}</span>
-                <ArrowRight size={14} />
-              </button>
-            </div>
+            <button
+              type="button"
+              className={shared.linkAction}
+              onClick={() => onNavigate('reports')}
+            >
+              <span>Detailed report</span>
+              <ArrowRight size={14} />
+            </button>
           </div>
 
           <CategorySpendingPie
-            slices={activePieSlices}
-            totalExpenses={activePieTotal}
+            slices={periodPieSlices}
+            totalExpenses={periodPieTotal}
             currency={currency}
-            measureLabel={showSplitsPie ? 'split expenses' : 'expenses and goals'}
+            measureLabel="expenses and goals"
             compact={false}
-            legendPageSize={3}
+            legendPageSize={5}
             customCategories={customCategories}
             selectedSliceName={activeSelectedSlice?.name ?? null}
-            onSelectSlice={
-              showSplitsPie
-                ? undefined
-                : (slice) => {
-                    setSelectedSliceName((prev) => (prev === slice.name ? null : slice.name));
-                  }
-            }
+            onSelectSlice={(slice) => {
+              setSelectedSliceName((prev) => (prev === slice.name ? null : slice.name));
+            }}
           />
         </article>
       );
@@ -608,59 +525,6 @@ export function OverviewPage({
           ) : (
             <p style={{ fontSize: 13, color: '#7D8B84' }}>No goals yet.</p>
           )}
-        </article>
-      );
-    }
-
-    if (id === 'splits_preview') {
-      return (
-        <article key={id} className={shared.card}>
-          <div className={shared.cardHeader}>
-            <div>
-              <h2 className={shared.cardTitle}>Shared split balances</h2>
-              <p className={shared.cardSubtitle}>Expense groups in {activeHousehold?.name}</p>
-            </div>
-            <button
-              type="button"
-              className={shared.linkAction}
-              onClick={() => onNavigate('splits')}
-            >
-              <span>Splits</span>
-              <ArrowRight size={14} />
-            </button>
-          </div>
-
-          <div className={styles.plainList}>
-            {groupSplitSummary.length === 0 ? (
-              <p style={{ fontSize: 13, color: '#7D8B84' }}>No expense groups yet.</p>
-            ) : (
-              groupSplitSummary.slice(0, 2).map((grp) => (
-                <div key={grp.groupId} className={styles.plainRow}>
-                  <div>
-                    <div className={styles.activityTitle}>{grp.groupName}</div>
-                    <div style={{ fontSize: 12, color: '#7D8B84' }}>
-                      {grp.expenseCount} expenses · {grp.currency}
-                    </div>
-                  </div>
-                  <div
-                    className={`${
-                      grp.netBalance < 0
-                        ? styles.splitOwe
-                        : grp.netBalance > 0
-                          ? styles.splitOwed
-                          : ''
-                    } tabular-nums`}
-                  >
-                    {grp.netBalance === 0
-                      ? 'Settled'
-                      : grp.netBalance < 0
-                        ? `You owe ${formatMoney(Math.abs(grp.netBalance), grp.currency)}`
-                        : `Owed ${formatMoney(grp.netBalance, grp.currency)}`}
-                  </div>
-                </div>
-              ))
-            )}
-          </div>
         </article>
       );
     }

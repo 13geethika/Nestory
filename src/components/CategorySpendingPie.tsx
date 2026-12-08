@@ -70,41 +70,43 @@ interface CustomLabelProps {
   payload?: PieSlice;
 }
 
-function renderLeaderLine(props: CustomLabelProps) {
-  const { cx = 0, cy = 0, midAngle = 0, outerRadius = 74, payload } = props;
+function renderLeaderLine(props: CustomLabelProps, totalSlices: number) {
+  const { cx = 0, cy = 0, midAngle = 0, outerRadius = 66, percent = 0, payload } = props;
+  if (totalSlices > 5 && percent < 0.05) return <g />;
   const cos = Math.cos(-midAngle * RADIAN);
   const sin = Math.sin(-midAngle * RADIAN);
 
   const sx = cx + outerRadius * cos;
   const sy = cy + outerRadius * sin;
-  const mx = cx + (outerRadius + 15) * cos;
-  const my = cy + (outerRadius + 15) * sin;
-  const ex = mx + (cos >= 0 ? 11 : -11);
+  const mx = cx + (outerRadius + 11) * cos;
+  const my = cy + (outerRadius + 11) * sin;
+  const ex = mx + (cos >= 0 ? 8 : -8);
   const ey = my;
 
   return (
     <path
       d={`M${sx},${sy}L${mx},${my}L${ex},${ey}`}
       stroke={payload?.color ?? '#7D8B84'}
-      strokeWidth={1.4}
+      strokeWidth={1.35}
       fill="none"
     />
   );
 }
 
-function renderOutsideLabel(props: CustomLabelProps) {
-  const { cx = 0, cy = 0, midAngle = 0, outerRadius = 74, percent = 0, name = '', payload } = props;
+function renderOutsideLabel(props: CustomLabelProps, totalSlices: number) {
+  const { cx = 0, cy = 0, midAngle = 0, outerRadius = 66, percent = 0, name = '', payload } = props;
+  if (totalSlices > 5 && percent < 0.05) return null;
   const cos = Math.cos(-midAngle * RADIAN);
   const sin = Math.sin(-midAngle * RADIAN);
 
-  const mx = cx + (outerRadius + 15) * cos;
-  const my = cy + (outerRadius + 15) * sin;
-  const ex = mx + (cos >= 0 ? 11 : -11);
+  const mx = cx + (outerRadius + 11) * cos;
+  const my = cy + (outerRadius + 11) * sin;
+  const ex = mx + (cos >= 0 ? 8 : -8);
   const tx = ex + (cos >= 0 ? 4 : -4);
   const textAnchor = cos >= 0 ? 'start' : 'end';
 
   const pct = payload?.pctOfExpenses ?? Math.round(percent * 100);
-  const shortName = name.length > 14 ? `${name.slice(0, 13).trimEnd()}…` : name;
+  const shortName = name.length > 13 ? `${name.slice(0, 12).trimEnd()}…` : name;
 
   return (
     <text
@@ -114,10 +116,10 @@ function renderOutsideLabel(props: CustomLabelProps) {
       dominantBaseline="central"
       style={{ pointerEvents: 'none' }}
     >
-      <tspan x={tx} dy="-0.35em" fontSize={11.5} fontWeight={600} fill="#1A2922">
+      <tspan x={tx} dy="-0.35em" fontSize={11} fontWeight={600} fill="#1A2922">
         {shortName}
       </tspan>
-      <tspan x={tx} dy="1.2em" fontSize={11} fontWeight={600} fill="#56655E">
+      <tspan x={tx} dy="1.2em" fontSize={10.5} fontWeight={600} fill="#56655E">
         {pct}%
       </tspan>
     </text>
@@ -142,16 +144,16 @@ export function CategorySpendingPie({
   currency,
   measureLabel = 'expenses',
   compact = false,
-  legendPageSize,
+  legendPageSize = 5,
   customCategories = [],
   selectedSliceName = null,
   onSelectSlice,
 }: CategorySpendingPieProps) {
   const [legendPage, setLegendPage] = useState(1);
-  const chartHeight = compact ? 236 : 292;
-  const outerRadius = compact ? 60 : 82;
+  const chartHeight = compact ? 236 : 284;
+  const outerRadius = compact ? 58 : 66;
   const interactive = Boolean(onSelectSlice);
-  const pageSize = legendPageSize && legendPageSize > 0 ? legendPageSize : slices.length || 1;
+  const pageSize = legendPageSize > 0 ? legendPageSize : 5;
   const totalLegendPages = Math.max(1, Math.ceil(slices.length / pageSize));
   const safeLegendPage = Math.min(legendPage, totalLegendPages);
   const visibleLegendSlices = slices.slice(
@@ -171,9 +173,9 @@ export function CategorySpendingPie({
     <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
       <div className={compact ? styles.layoutCompact : styles.layoutFeatured}>
         {/* Solid filled pie chart with outside leader lines, category titles, and percentages */}
-        <div style={{ width: '100%', height: chartHeight }}>
+        <div style={{ width: '100%', height: chartHeight, minWidth: 0, overflow: 'hidden' }}>
           <ResponsiveContainer width="100%" height="100%">
-            <PieChart>
+            <PieChart margin={{ top: 14, right: 18, bottom: 14, left: 18 }}>
               <Pie
                 data={slices}
                 dataKey="value"
@@ -187,8 +189,8 @@ export function CategorySpendingPie({
                 stroke="#FFFFFF"
                 strokeWidth={1.75}
                 isAnimationActive={false}
-                labelLine={renderLeaderLine}
-                label={renderOutsideLabel}
+                labelLine={(props) => renderLeaderLine(props, slices.length)}
+                label={(props) => renderOutsideLabel(props, slices.length)}
                 onClick={(_, idx) => {
                   const target = slices[idx];
                   if (target && onSelectSlice) {
@@ -217,7 +219,7 @@ export function CategorySpendingPie({
         </div>
 
         {/* High-contrast legend: matched color swatch beside category title + amount + percentage */}
-        <div style={{ display: 'flex', flexDirection: 'column', minWidth: 0 }}>
+        <div style={{ display: 'flex', flexDirection: 'column', minWidth: 0, overflow: 'hidden' }}>
           <div
             style={{
               display: 'flex',
@@ -292,8 +294,9 @@ export function CategorySpendingPie({
                         }}
                       />
                       <SliceIcon size={13.5} color={slice.color} style={{ flexShrink: 0 }} />
-                      <div style={{ minWidth: 0 }}>
+                      <div style={{ minWidth: 0, flex: 1 }}>
                         <div
+                          title={slice.legendTitle ?? slice.name}
                           style={{
                             fontSize: compact ? 12.5 : 13,
                             fontWeight: 600,
@@ -377,9 +380,10 @@ export function CategorySpendingPie({
             >
               <button
                 type="button"
-                onClick={() => setLegendPage((p) => Math.max(1, Math.min(p, totalLegendPages) - 1))}
+                onClick={() => setLegendPage(Math.max(1, safeLegendPage - 1))}
                 disabled={safeLegendPage <= 1}
                 aria-label="Previous categories"
+                title="Previous categories"
                 style={{
                   width: 26,
                   height: 26,
@@ -389,18 +393,18 @@ export function CategorySpendingPie({
                   display: 'grid',
                   placeItems: 'center',
                   color: safeLegendPage <= 1 ? '#C7C4BA' : '#56655E',
-                  cursor: safeLegendPage <= 1 ? 'default' : 'pointer',
+                  cursor: safeLegendPage <= 1 ? 'not-allowed' : 'pointer',
+                  opacity: safeLegendPage <= 1 ? 0.55 : 1,
                 }}
               >
                 <ChevronLeft size={14} />
               </button>
               <button
                 type="button"
-                onClick={() =>
-                  setLegendPage((p) => Math.min(totalLegendPages, Math.min(p, totalLegendPages) + 1))
-                }
+                onClick={() => setLegendPage(Math.min(totalLegendPages, safeLegendPage + 1))}
                 disabled={safeLegendPage >= totalLegendPages}
                 aria-label="Next categories"
+                title="Next categories"
                 style={{
                   width: 26,
                   height: 26,
@@ -410,7 +414,8 @@ export function CategorySpendingPie({
                   display: 'grid',
                   placeItems: 'center',
                   color: safeLegendPage >= totalLegendPages ? '#C7C4BA' : '#56655E',
-                  cursor: safeLegendPage >= totalLegendPages ? 'default' : 'pointer',
+                  cursor: safeLegendPage >= totalLegendPages ? 'not-allowed' : 'pointer',
+                  opacity: safeLegendPage >= totalLegendPages ? 0.55 : 1,
                 }}
               >
                 <ChevronRight size={14} />

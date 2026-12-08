@@ -1,5 +1,5 @@
-import { useState } from 'react';
-import { Bell, Calendar, Pencil, Plus } from 'lucide-react';
+import { useEffect, useState } from 'react';
+import { Bell, Calendar, MoreHorizontal, Pencil, Plus, Trash2 } from 'lucide-react';
 import { MONTH_OPTIONS } from '../data/sampleData';
 import {
   BUILTIN_EXPENSE_CATEGORIES,
@@ -7,16 +7,18 @@ import {
   resolveCategoryVisual,
 } from '../lib/categoryRegistry';
 import { formatMoney, getCurrencyPrefix } from '../lib/currency';
-import type { DerivedMetrics } from '../lib/financeSelectors';
+import { getNearLimitThreshold, type DerivedMetrics } from '../lib/financeSelectors';
 import { getTranslations } from '../lib/i18n';
 import { formatShortMonthYear } from '../lib/periodUtils';
 import type {
+  BudgetCategory,
   CurrencyCode,
   LanguageCode,
   MonthKey,
   SpaceKind,
   UserCategory,
 } from '../types/finance';
+import { ConfirmDialogModal } from './Modals';
 import { Pagination } from './Pagination';
 import shared from './SharedStyles.module.css';
 
@@ -32,6 +34,7 @@ interface BudgetsPageProps {
   metrics: DerivedMetrics;
   onSetBudgetLimit: (budgetId: string, limitAmount: number, alertThresholds?: number[]) => void;
   onAddBudgetCategory: (category: string, limitAmount: number, alertThresholds?: number[]) => void;
+  onDeleteBudgetCategory: (budgetId: string) => void;
 }
 
 interface BudgetRingGaugeProps {
@@ -101,6 +104,7 @@ export function BudgetsPage({
   metrics,
   onSetBudgetLimit,
   onAddBudgetCategory,
+  onDeleteBudgetCategory,
 }: BudgetsPageProps) {
   const [adding, setAdding] = useState(false);
   const [newCategory, setNewCategory] = useState('');
@@ -108,7 +112,29 @@ export function BudgetsPage({
   const [editingId, setEditingId] = useState<string | null>(null);
   const [editingValue, setEditingValue] = useState('');
   const [editingAlerts, setEditingAlerts] = useState<number[]>([80, 90, 100]);
+  const [openMenuId, setOpenMenuId] = useState<string | null>(null);
+  const [confirmDeleteBudget, setConfirmDeleteBudget] = useState<BudgetCategory | null>(null);
   const [page, setPage] = useState(1);
+
+  useEffect(() => {
+    const handlePointerDown = (event: MouseEvent) => {
+      const target = event.target as HTMLElement;
+      if (!target.closest('[data-budget-menu]')) {
+        setOpenMenuId(null);
+      }
+    };
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') {
+        setOpenMenuId(null);
+      }
+    };
+    document.addEventListener('mousedown', handlePointerDown);
+    document.addEventListener('keydown', handleKeyDown);
+    return () => {
+      document.removeEventListener('mousedown', handlePointerDown);
+      document.removeEventListener('keydown', handleKeyDown);
+    };
+  }, []);
 
   const ALERT_PRESETS = [75, 80, 90, 100];
 
@@ -372,13 +398,13 @@ export function BudgetsPage({
           const rawPct = b.limitCad > 0 ? Math.round((b.spentCad / b.limitCad) * 100) : 0;
           const pct = Math.min(100, rawPct);
           const remaining = b.limitCad - b.spentCad;
-          const ratio = b.limitCad > 0 ? b.spentCad / b.limitCad : 0;
+          const nearThreshold = getNearLimitThreshold(b.alertThresholds);
           const isAdhoc = b.id.startsWith('adhoc-');
           const status = isAdhoc
             ? 'Unplanned'
-            : ratio >= 1
+            : b.spentCad > b.limitCad
               ? 'Over budget'
-              : ratio >= 0.8
+              : rawPct >= nearThreshold
                 ? 'Near limit'
                 : 'On track';
 
@@ -429,7 +455,7 @@ export function BudgetsPage({
                       : '1px solid #E7E5DE',
               }}
             >
-              {/* Card Header: Transparent Symbol + Category Name + Status Pill */}
+              {/* Card Header: Symbol + Category Name + Status Pill + Compact Menu */}
               <div
                 style={{
                   display: 'flex',
@@ -452,19 +478,112 @@ export function BudgetsPage({
                   </h2>
                 </div>
 
-                <span
-                  style={{
-                    padding: '2px 8px',
-                    borderRadius: 999,
-                    fontSize: 11,
-                    fontWeight: 600,
-                    whiteSpace: 'nowrap',
-                    flexShrink: 0,
-                    ...statusBadgeStyle,
-                  }}
-                >
-                  {status}
-                </span>
+                <div style={{ display: 'inline-flex', alignItems: 'center', gap: 6, flexShrink: 0 }}>
+                  <span
+                    style={{
+                      padding: '2px 8px',
+                      borderRadius: 999,
+                      fontSize: 11,
+                      fontWeight: 600,
+                      whiteSpace: 'nowrap',
+                      ...statusBadgeStyle,
+                    }}
+                  >
+                    {status}
+                  </span>
+
+                  {!isAdhoc && (
+                    <div data-budget-menu style={{ position: 'relative' }}>
+                      <button
+                        type="button"
+                        onClick={() => setOpenMenuId(openMenuId === b.id ? null : b.id)}
+                        aria-label={`Actions for ${b.category} budget`}
+                        aria-expanded={openMenuId === b.id}
+                        style={{
+                          width: 26,
+                          height: 26,
+                          borderRadius: 7,
+                          display: 'grid',
+                          placeItems: 'center',
+                          color: '#56655E',
+                          background: openMenuId === b.id ? '#F4F3EE' : 'transparent',
+                        }}
+                      >
+                        <MoreHorizontal size={15} />
+                      </button>
+
+                      {openMenuId === b.id && (
+                        <div
+                          role="menu"
+                          style={{
+                            position: 'absolute',
+                            right: 0,
+                            top: 'calc(100% + 4px)',
+                            minWidth: 132,
+                            padding: 4,
+                            borderRadius: 9,
+                            background: '#FFFFFF',
+                            border: '1px solid #E2DFD6',
+                            boxShadow: '0 8px 20px rgba(26, 41, 34, 0.12)',
+                            zIndex: 25,
+                            display: 'flex',
+                            flexDirection: 'column',
+                            gap: 2,
+                          }}
+                        >
+                          <button
+                            type="button"
+                            role="menuitem"
+                            onClick={() => {
+                              setOpenMenuId(null);
+                              setEditingId(b.id);
+                              setEditingValue(String(b.limitCad));
+                              setEditingAlerts(
+                                b.alertThresholds.length > 0 ? b.alertThresholds : [80, 90, 100]
+                              );
+                            }}
+                            style={{
+                              display: 'flex',
+                              alignItems: 'center',
+                              gap: 8,
+                              padding: '7px 10px',
+                              borderRadius: 6,
+                              fontSize: 12.5,
+                              fontWeight: 500,
+                              color: '#1A2922',
+                              textAlign: 'left',
+                            }}
+                          >
+                            <Pencil size={13.5} color="#56655E" />
+                            <span>Edit</span>
+                          </button>
+                          <button
+                            type="button"
+                            role="menuitem"
+                            onClick={() => {
+                              setOpenMenuId(null);
+                              setConfirmDeleteBudget(b);
+                            }}
+                            style={{
+                              display: 'flex',
+                              alignItems: 'center',
+                              gap: 8,
+                              padding: '7px 10px',
+                              borderRadius: 6,
+                              fontSize: 12.5,
+                              fontWeight: 500,
+                              color: '#A75848',
+                              textAlign: 'left',
+                            }}
+                          >
+                            <Trash2 size={13.5} color="#A75848" />
+                            <span>Delete</span>
+                          </button>
+                        </div>
+                      )}
+                    </div>
+                  )}
+                </div>
               </div>
 
               {/* Centerpiece: SVG Ring Gauge + Spent / Limit / Remaining */}
@@ -647,31 +766,33 @@ export function BudgetsPage({
                           : 'Alerts off'}
                       </span>
                     </span>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setEditingId(b.id);
-                        setEditingValue(String(b.limitCad));
-                        setEditingAlerts(
-                          b.alertThresholds.length > 0 ? b.alertThresholds : [80, 90, 100]
-                        );
-                      }}
-                      style={{
-                        display: 'inline-flex',
-                        alignItems: 'center',
-                        gap: 4,
-                        padding: '4px 9px',
-                        borderRadius: 7,
-                        border: '1px solid #E7E5DE',
-                        background: '#FAFAF7',
-                        color: '#1A2922',
-                        fontSize: 12,
-                        fontWeight: 600,
-                      }}
-                    >
-                      <Pencil size={11} />
-                      <span>{isAdhoc ? 'Set limit' : 'Edit'}</span>
-                    </button>
+                    {isAdhoc && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setEditingId(b.id);
+                          setEditingValue(String(b.limitCad));
+                          setEditingAlerts(
+                            b.alertThresholds.length > 0 ? b.alertThresholds : [80, 90, 100]
+                          );
+                        }}
+                        style={{
+                          display: 'inline-flex',
+                          alignItems: 'center',
+                          gap: 4,
+                          padding: '4px 9px',
+                          borderRadius: 7,
+                          border: '1px solid #E7E5DE',
+                          background: '#FAFAF7',
+                          color: '#1A2922',
+                          fontSize: 12,
+                          fontWeight: 600,
+                        }}
+                      >
+                        <Pencil size={11} />
+                        <span>Set limit</span>
+                      </button>
+                    )}
                   </>
                 )}
               </div>
@@ -684,6 +805,28 @@ export function BudgetsPage({
         currentPage={safePage}
         totalItems={metrics.categoryBudgets.length}
         onPageChange={setPage}
+      />
+
+      <ConfirmDialogModal
+        open={Boolean(confirmDeleteBudget)}
+        title={
+          confirmDeleteBudget
+            ? `Delete "${confirmDeleteBudget.category}" budget?`
+            : 'Delete budget?'
+        }
+        description={
+          confirmDeleteBudget
+            ? `This removes the spending limit and alert thresholds for "${confirmDeleteBudget.category}". Your associated transaction history will remain intact and will not be deleted.`
+            : ''
+        }
+        confirmLabel="Delete budget"
+        onCancel={() => setConfirmDeleteBudget(null)}
+        onConfirm={() => {
+          if (confirmDeleteBudget) {
+            onDeleteBudgetCategory(confirmDeleteBudget.id);
+          }
+          setConfirmDeleteBudget(null);
+        }}
       />
     </div>
   );

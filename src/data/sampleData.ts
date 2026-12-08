@@ -35,6 +35,28 @@ export const PERSONAL_USERS: Member[] = [
   },
 ];
 
+export const NESTWISE_ACCOUNTS: Member[] = [
+  ...PERSONAL_USERS,
+  {
+    id: 'priya',
+    name: 'Priya Sharma',
+    firstName: 'Priya',
+    initials: 'PS',
+    role: 'member',
+    email: 'priya.sharma@nestwise.example',
+    language: 'hi',
+  },
+  {
+    id: 'rohan',
+    name: 'Rohan Patel',
+    firstName: 'Rohan',
+    initials: 'RP',
+    role: 'member',
+    email: 'rohan.patel@nestwise.example',
+    language: 'en',
+  },
+];
+
 export const INITIAL_HOUSEHOLDS: Household[] = [
   {
     id: 'hh-patel',

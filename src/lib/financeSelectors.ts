@@ -714,6 +714,147 @@ export function calculateSplitAllocations(params: {
   return { allocations, error: null };
 }
 
+export type BudgetPerformanceStatus = 'On track' | 'Near limit' | 'Over limit';
+
+export interface BudgetCategoryPerformance {
+  id: string;
+  category: string;
+  spent: number;
+  limit: number;
+  remaining: number;
+  pct: number;
+  status: BudgetPerformanceStatus;
+  nearThreshold: number;
+  alertThresholds: number[];
+}
+
+export interface PeriodBudgetPerformance {
+  totalBudgetLimit: number;
+  totalSpentInBudgeted: number;
+  totalRemaining: number;
+  overallPct: number;
+  overallStatus: BudgetPerformanceStatus;
+  scaleNote: string;
+  onTrackCount: number;
+  nearLimitCount: number;
+  overLimitCount: number;
+  categories: BudgetCategoryPerformance[];
+}
+
+export function getNearLimitThreshold(alertThresholds?: number[]): number {
+  const below100 = (alertThresholds ?? []).filter((t) => t > 0 && t < 100);
+  if (below100.length > 0) {
+    return Math.min(...below100);
+  }
+  return 80;
+}
+
+export function computeBudgetPerformanceForPeriod(params: {
+  budgetPlans: BudgetPlan[];
+  periodTransactions: Transaction[];
+  periodSelection: PeriodSelection;
+  space: SpaceKind;
+  householdId?: string;
+  currentUserId: string;
+}): PeriodBudgetPerformance {
+  const {
+    budgetPlans,
+    periodTransactions,
+    periodSelection,
+    space,
+    householdId,
+    currentUserId,
+  } = params;
+
+  const scopedPlans = budgetPlans.filter((bp) => {
+    if (bp.scope !== space) return false;
+    if (space === 'personal') return bp.ownerId === currentUserId;
+    return bp.householdId === householdId;
+  });
+
+  let periodScale = 1;
+  let scaleNote = 'Monthly limits';
+  if (periodSelection.granularity === 'weekly') {
+    periodScale = 7 / 30;
+    scaleNote = 'Prorated weekly from monthly limits';
+  } else if (periodSelection.granularity === 'yearly') {
+    periodScale = 12;
+    scaleNote = 'Annualized (12× monthly limits)';
+  } else if (periodSelection.granularity === 'daily') {
+    periodScale = 1 / 30;
+    scaleNote = 'Daily share of monthly limits';
+  } else if (periodSelection.granularity === 'custom') {
+    const { startIso, endIso } = getPeriodBounds(periodSelection);
+    const s = parseIsoDate(startIso);
+    const e = parseIsoDate(endIso);
+    const days = Math.max(
+      1,
+      Math.round((e.getTime() - s.getTime()) / (1000 * 60 * 60 * 24)) + 1
+    );
+    periodScale = days / 30;
+    scaleNote = `Prorated (${days} days) from monthly limits`;
+  }
+
+  const spentByCategory = new Map<string, number>();
+  for (const tx of periodTransactions) {
+    if (tx.kind === 'expense') {
+      spentByCategory.set(tx.category, (spentByCategory.get(tx.category) ?? 0) + tx.amount);
+    }
+  }
+
+  const categories: BudgetCategoryPerformance[] = scopedPlans.map((bp) => {
+    const limit = Math.max(1, Math.round(bp.limitAmount * periodScale));
+    const spent = spentByCategory.get(bp.category) ?? 0;
+    const remaining = limit - spent;
+    const pct = Math.round((spent / limit) * 100);
+    const thresholds = bp.alertThresholds && bp.alertThresholds.length > 0 ? bp.alertThresholds : [80, 90, 100];
+    const nearThreshold = getNearLimitThreshold(thresholds);
+    const status: BudgetPerformanceStatus =
+      spent > limit ? 'Over limit' : pct >= nearThreshold ? 'Near limit' : 'On track';
+
+    return {
+      id: bp.id,
+      category: bp.category,
+      spent,
+      limit,
+      remaining,
+      pct,
+      status,
+      nearThreshold,
+      alertThresholds: thresholds,
+    };
+  });
+
+  const totalBudgetLimit = categories.reduce((sum, c) => sum + c.limit, 0);
+  const totalSpentInBudgeted = categories.reduce((sum, c) => sum + c.spent, 0);
+  const totalRemaining = totalBudgetLimit - totalSpentInBudgeted;
+  const overallPct =
+    totalBudgetLimit > 0 ? Math.round((totalSpentInBudgeted / totalBudgetLimit) * 100) : 0;
+  const overallNear =
+    categories.length > 0
+      ? Math.min(...categories.map((c) => c.nearThreshold))
+      : 80;
+  const overallStatus: BudgetPerformanceStatus =
+    totalBudgetLimit > 0 && totalSpentInBudgeted > totalBudgetLimit
+      ? 'Over limit'
+      : totalBudgetLimit > 0 && overallPct >= overallNear
+        ? 'Near limit'
+        : 'On track';
+
+  return {
+    totalBudgetLimit,
+    totalSpentInBudgeted,
+    totalRemaining,
+    overallPct,
+    overallStatus,
+    scaleNote,
+    onTrackCount: categories.filter((c) => c.status === 'On track').length,
+    nearLimitCount: categories.filter((c) => c.status === 'Near limit').length,
+    overLimitCount: categories.filter((c) => c.status === 'Over limit').length,
+    categories,
+  };
+}
+
 export interface GoalPeriodProgress {
   periodKey: string;
   periodLabel: string;

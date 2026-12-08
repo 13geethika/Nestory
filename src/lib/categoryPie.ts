@@ -103,7 +103,7 @@ export function sliceFromSorted(
 
   for (const item of named) {
     const sharePct = (item.amount / safeTotal) * 100;
-    const isSmallTail = named.length >= 4 && sharePct < 5 && primary.length >= 2;
+    const isSmallTail = named.length >= 6 && sharePct < 3 && primary.length >= 4;
     if (primary.length < maxPrimary && !isSmallTail) {
       primary.push(item);
     } else {

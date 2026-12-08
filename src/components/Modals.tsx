@@ -4,7 +4,6 @@ import {
   ArrowDown,
   ArrowUp,
   Check,
-  Copy,
   Info,
   Lock,
   Pencil,
@@ -1161,25 +1160,76 @@ export function TransactionModal({
   );
 }
 
+const EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+
+function validateNestwiseInviteEmail(params: {
+  rawEmail: string;
+  knownAccounts: Member[];
+  currentUserEmail: string;
+  existingMemberEmails?: string[];
+  pendingInviteEmails?: string[];
+  groupName?: string;
+}): { normalizedEmail?: string; error?: string } {
+  const trimmed = params.rawEmail.trim();
+  const normalized = trimmed.toLowerCase();
+  if (!trimmed) {
+    return { error: 'Enter an email address.' };
+  }
+  if (!EMAIL_REGEX.test(trimmed)) {
+    return { error: `"${trimmed}" is not a valid email address.` };
+  }
+  if (normalized === params.currentUserEmail.toLowerCase()) {
+    return { error: 'You are already included as the group owner.' };
+  }
+  const matchesAccount = params.knownAccounts.some(
+    (acct) => acct.email.toLowerCase() === normalized
+  );
+  if (!matchesAccount) {
+    return {
+      error: `No Nestwise account found for "${trimmed}". Invitations are limited to existing Nestwise accounts.`,
+    };
+  }
+  if (params.existingMemberEmails?.some((m) => m.toLowerCase() === normalized)) {
+    return {
+      error: `${trimmed} is already a member of ${params.groupName ?? 'this group'}.`,
+    };
+  }
+  if (params.pendingInviteEmails?.some((p) => p.toLowerCase() === normalized)) {
+    return {
+      error: `${trimmed} already has a pending invitation${
+        params.groupName ? ` for ${params.groupName}` : ''
+      }.`,
+    };
+  }
+  return { normalizedEmail: normalized };
+}
+
 interface HouseholdActionModalProps {
   open: boolean;
   onClose: () => void;
-  onCreate: (name: string, country: CountryCode, currency: CurrencyCode) => void;
-  onJoinByCode: (inviteCode: string) => string | null;
+  currentUser: Member;
+  knownAccounts: Member[];
+  onCreate: (
+    name: string,
+    country: CountryCode,
+    currency: CurrencyCode,
+    invitedEmails: string[]
+  ) => void;
 }
 
 export function HouseholdActionModal({
   open,
   onClose,
+  currentUser,
+  knownAccounts,
   onCreate,
-  onJoinByCode,
 }: HouseholdActionModalProps) {
-  const [mode, setMode] = useState<'create' | 'join'>('create');
   const [name, setName] = useState('');
   const [country, setCountry] = useState<CountryCode>('CA');
   const [currency, setCurrency] = useState<CurrencyCode>('CAD');
-  const [inviteCode, setInviteCode] = useState('');
-  const [joinError, setJoinError] = useState<string | null>(null);
+  const [emailInput, setEmailInput] = useState('');
+  const [invitedEmails, setInvitedEmails] = useState<string[]>([]);
+  const [emailError, setEmailError] = useState<string | null>(null);
 
   if (!open) return null;
 
@@ -1188,36 +1238,69 @@ export function HouseholdActionModal({
     setCurrency(nextCountry === 'IN' ? 'INR' : 'CAD');
   };
 
+  const addParsedEmails = (rawText: string, baseList: string[]) => {
+    const tokens = rawText
+      .split(/[\s,;]+/)
+      .map((s) => s.trim())
+      .filter(Boolean);
+    const nextList = [...baseList];
+    for (const token of tokens) {
+      const check = validateNestwiseInviteEmail({
+        rawEmail: token,
+        knownAccounts,
+        currentUserEmail: currentUser.email,
+        pendingInviteEmails: nextList,
+      });
+      if (check.error || !check.normalizedEmail) {
+        return { error: check.error ?? 'Invalid email address.', list: nextList };
+      }
+      nextList.push(check.normalizedEmail);
+    }
+    return { list: nextList };
+  };
+
+  const handleAddEmail = () => {
+    if (!emailInput.trim()) return;
+    const result = addParsedEmails(emailInput, invitedEmails);
+    if (result.error) {
+      setEmailError(result.error);
+      return;
+    }
+    setInvitedEmails(result.list);
+    setEmailInput('');
+    setEmailError(null);
+  };
+
   const handleCreateSubmit = (e: React.FormEvent) => {
     e.preventDefault();
     if (!name.trim()) return;
-    onCreate(name.trim(), country, currency);
-    setName('');
-    onClose();
-  };
 
-  const handleJoinSubmit = (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!inviteCode.trim()) return;
-    const err = onJoinByCode(inviteCode.trim());
-    if (err) {
-      setJoinError(err);
-      return;
+    let finalInvites = invitedEmails;
+    if (emailInput.trim()) {
+      const result = addParsedEmails(emailInput, invitedEmails);
+      if (result.error) {
+        setEmailError(result.error);
+        return;
+      }
+      finalInvites = result.list;
     }
-    setInviteCode('');
-    setJoinError(null);
+
+    onCreate(name.trim(), country, currency, finalInvites);
+    setName('');
+    setEmailInput('');
+    setInvitedEmails([]);
+    setEmailError(null);
     onClose();
   };
 
   return (
-    <div className={styles.overlay} role="dialog" aria-modal="true" aria-label="Create or join a household">
+    <div className={styles.overlay} role="dialog" aria-modal="true" aria-label="Create group">
       <div className={styles.dialog}>
         <div className={styles.header}>
           <div>
-            <h2 className={styles.title}>Create or join a household</h2>
+            <h2 className={styles.title}>Create group</h2>
             <p className={styles.subtitle}>
-              Households are optional shared spaces. Your personal transactions stay private unless
-              you share them.
+              Set up a shared group. Your personal transactions stay private unless you share them.
             </p>
           </div>
           <button type="button" className={styles.closeBtn} onClick={onClose} aria-label="Close">
@@ -1225,135 +1308,137 @@ export function HouseholdActionModal({
           </button>
         </div>
 
-        <div
-          style={{
-            display: 'grid',
-            gridTemplateColumns: '1fr 1fr',
-            gap: 8,
-            background: '#F4F3EE',
-            padding: 4,
-            borderRadius: 10,
-            border: '1px solid #E7E5DE',
-          }}
-        >
-          <button
-            type="button"
-            onClick={() => setMode('create')}
-            style={{
-              padding: '7px 10px',
-              borderRadius: 7.5,
-              fontSize: 13,
-              fontWeight: 600,
-              background: mode === 'create' ? '#FFFFFF' : 'transparent',
-              color: mode === 'create' ? '#1F5744' : '#56655E',
-            }}
-          >
-            Create household
-          </button>
-          <button
-            type="button"
-            onClick={() => setMode('join')}
-            style={{
-              padding: '7px 10px',
-              borderRadius: 7.5,
-              fontSize: 13,
-              fontWeight: 600,
-              background: mode === 'join' ? '#FFFFFF' : 'transparent',
-              color: mode === 'join' ? '#1F5744' : '#56655E',
-            }}
-          >
-            Join with invite
-          </button>
-        </div>
+        <form className={styles.form} onSubmit={handleCreateSubmit}>
+          <div className={styles.field}>
+            <label className={styles.label} htmlFor="group-name">
+              Group name
+            </label>
+            <input
+              id="group-name"
+              className={styles.input}
+              type="text"
+              required
+              value={name}
+              onChange={(e) => setName(e.target.value)}
+              placeholder="e.g. Maple Street Home"
+            />
+          </div>
 
-        {mode === 'create' ? (
-          <form className={styles.form} onSubmit={handleCreateSubmit}>
+          <div className={styles.twoCol}>
             <div className={styles.field}>
-              <label className={styles.label} htmlFor="hh-name">
-                Household name
+              <label className={styles.label} htmlFor="hh-country">
+                Country
               </label>
+              <select
+                id="hh-country"
+                className={styles.select}
+                value={country}
+                onChange={(e) => handleCountryChange(e.target.value as CountryCode)}
+              >
+                <option value="CA">Canada</option>
+                <option value="IN">India</option>
+              </select>
+            </div>
+
+            <div className={styles.field}>
+              <label className={styles.label} htmlFor="hh-currency">
+                Group currency
+              </label>
+              <select
+                id="hh-currency"
+                className={styles.select}
+                value={currency}
+                onChange={(e) => setCurrency(e.target.value as CurrencyCode)}
+              >
+                <option value="CAD">CAD (CA$)</option>
+                <option value="INR">INR (₹)</option>
+              </select>
+            </div>
+          </div>
+
+          <div className={styles.field}>
+            <label className={styles.label} htmlFor="group-member-emails">
+              Member email addresses (optional)
+            </label>
+            <div style={{ display: 'flex', gap: 8 }}>
               <input
-                id="hh-name"
+                id="group-member-emails"
                 className={styles.input}
                 type="text"
-                required
-                value={name}
-                onChange={(e) => setName(e.target.value)}
-                placeholder="e.g. Maple Street Home"
-              />
-            </div>
-
-            <div className={styles.twoCol}>
-              <div className={styles.field}>
-                <label className={styles.label} htmlFor="hh-country">
-                  Country
-                </label>
-                <select
-                  id="hh-country"
-                  className={styles.select}
-                  value={country}
-                  onChange={(e) => handleCountryChange(e.target.value as CountryCode)}
-                >
-                  <option value="CA">Canada</option>
-                  <option value="IN">India</option>
-                </select>
-              </div>
-
-              <div className={styles.field}>
-                <label className={styles.label} htmlFor="hh-currency">
-                  Household currency
-                </label>
-                <select
-                  id="hh-currency"
-                  className={styles.select}
-                  value={currency}
-                  onChange={(e) => setCurrency(e.target.value as CurrencyCode)}
-                >
-                  <option value="CAD">CAD (CA$)</option>
-                  <option value="INR">INR (₹)</option>
-                </select>
-              </div>
-            </div>
-
-            <div className={styles.footer}>
-              <button type="button" className={shared.secondaryBtn} onClick={onClose}>
-                Cancel
-              </button>
-              <button type="submit" className={shared.primaryBtn}>
-                Create household
-              </button>
-            </div>
-          </form>
-        ) : (
-          <form className={styles.form} onSubmit={handleJoinSubmit}>
-            <div className={styles.field}>
-              <label className={styles.label} htmlFor="hh-invite-code">
-                Invitation link or household name
-              </label>
-              <input
-                id="hh-invite-code"
-                className={styles.input}
-                type="text"
-                required
-                value={inviteCode}
+                value={emailInput}
                 onChange={(e) => {
-                  setInviteCode(e.target.value);
-                  setJoinError(null);
+                  setEmailInput(e.target.value);
+                  setEmailError(null);
                 }}
-                placeholder="e.g. hh-patel or https://nestwise.app/join/..."
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter' && emailInput.trim()) {
+                    e.preventDefault();
+                    handleAddEmail();
+                  }
+                }}
+                placeholder="e.g. maya.patel@nestwise.example"
+                style={{ flex: 1 }}
               />
-            </div>
-            {joinError && <div style={{ fontSize: 12.5, color: '#A75848' }}>{joinError}</div>}
-            <div className={styles.footer}>
-              <button type="button" className={shared.secondaryBtn} onClick={onClose}>
-                Cancel
+              <button
+                type="button"
+                className={shared.secondaryBtn}
+                onClick={handleAddEmail}
+                style={{ flexShrink: 0 }}
+              >
+                Add
               </button>
-              <button type="submit" className={shared.primaryBtn}>
-                Join household
-              </button>
             </div>
-          </form>
-        )}
+            <p style={{ fontSize: 11.5, color: '#7D8B84', marginTop: 4 }}>
+              Only email addresses belonging to existing Nestwise accounts can be invited.
+            </p>
+            {emailError && (
+              <div style={{ fontSize: 12, color: '#A75848', marginTop: 4 }}>{emailError}</div>
+            )}
+
+            {invitedEmails.length > 0 && (
+              <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, marginTop: 8 }}>
+                {invitedEmails.map((em) => (
+                  <span
+                    key={em}
+                    style={{
+                      display: 'inline-flex',
+                      alignItems: 'center',
+                      gap: 5,
+                      padding: '3px 9px',
+                      borderRadius: 999,
+                      background: '#E8F1EC',
+                      border: '1px solid #CDE0D5',
+                      color: '#1F5744',
+                      fontSize: 12,
+                      fontWeight: 600,
+                    }}
+                  >
+                    <span>{em}</span>
+                    <button
+                      type="button"
+                      aria-label={`Remove ${em}`}
+                      onClick={() =>
+                        setInvitedEmails((prev) => prev.filter((item) => item !== em))
+                      }
+                      style={{ color: '#1F5744', display: 'grid', placeItems: 'center' }}
+                    >
+                      <X size={12} />
+                    </button>
+                  </span>
+                ))}
+              </div>
+            )}
+          </div>
+
+          <div className={styles.footer}>
+            <button type="button" className={shared.secondaryBtn} onClick={onClose}>
+              Cancel
+            </button>
+            <button type="submit" className={shared.primaryBtn}>
+              Create group
+            </button>
+          </div>
+        </form>
       </div>
     </div>
   );
@@ -1364,10 +1449,11 @@ interface InviteMemberModalProps {
   onClose: () => void;
   household: Household;
   currentUser: Member;
+  knownAccounts: Member[];
   invitations: Invitation[];
-  onSendInvite: (email: string, role: 'member' | 'owner') => void;
+  onSendInvite: (householdId: string, email: string, role: 'member' | 'owner') => void;
   onAcceptInvite: (invitationId: string) => void;
-  onRemoveMember: (memberId: string) => void;
+  onRemoveMember: (householdId: string, memberId: string) => void;
 }
 
 export function InviteMemberModal({
@@ -1375,6 +1461,7 @@ export function InviteMemberModal({
   onClose,
   household,
   currentUser,
+  knownAccounts,
   invitations,
   onSendInvite,
   onAcceptInvite,
@@ -1382,7 +1469,7 @@ export function InviteMemberModal({
 }: InviteMemberModalProps) {
   const [email, setEmail] = useState('');
   const [role, setRole] = useState<'member' | 'owner'>('member');
-  const [copied, setCopied] = useState(false);
+  const [inviteError, setInviteError] = useState<string | null>(null);
 
   if (!open) return null;
 
@@ -1391,26 +1478,41 @@ export function InviteMemberModal({
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
-    if (!email.trim() || !isOwner) return;
-    onSendInvite(email.trim(), role);
-    setEmail('');
-  };
+    if (!isOwner) return;
 
-  const handleCopy = () => {
-    navigator.clipboard?.writeText(`https://nestwise.app/join/${household.id}`);
-    setCopied(true);
-    setTimeout(() => setCopied(false), 1800);
+    const result = validateNestwiseInviteEmail({
+      rawEmail: email,
+      knownAccounts,
+      currentUserEmail: currentUser.email,
+      existingMemberEmails: household.members.map((m) => m.email),
+      pendingInviteEmails: invitations.map((i) => i.email),
+      groupName: household.name,
+    });
+
+    if (result.error || !result.normalizedEmail) {
+      setInviteError(result.error ?? 'Enter a valid Nestwise account email.');
+      return;
+    }
+
+    onSendInvite(household.id, result.normalizedEmail, role);
+    setEmail('');
+    setInviteError(null);
   };
 
   return (
-    <div className={styles.overlay} role="dialog" aria-modal="true" aria-label="Household members and invites">
+    <div
+      className={styles.overlay}
+      role="dialog"
+      aria-modal="true"
+      aria-label={`Invite member to ${household.name}`}
+    >
       <div className={styles.dialog}>
         <div className={styles.header}>
           <div>
-            <h2 className={styles.title}>Members &amp; invitations</h2>
+            <h2 className={styles.title}>Invite member · {household.name}</h2>
             <p className={styles.subtitle}>
-              Invitees must accept before seeing {household.name}’s shared finances. Personal
-              transactions remain private.
+              Invite existing Nestwise accounts to {household.name}. Personal transactions stay
+              private.
             </p>
           </div>
           <button type="button" className={styles.closeBtn} onClick={onClose} aria-label="Close">
@@ -1442,7 +1544,7 @@ export function InviteMemberModal({
               {isOwner && m.id !== currentUser.id && (
                 <button
                   type="button"
-                  onClick={() => onRemoveMember(m.id)}
+                  onClick={() => onRemoveMember(household.id, m.id)}
                   style={{
                     display: 'inline-flex',
                     alignItems: 'center',
@@ -1464,7 +1566,7 @@ export function InviteMemberModal({
           <form className={styles.form} onSubmit={handleSubmit}>
             <div className={styles.field}>
               <label className={styles.label} htmlFor="invite-email">
-                Invite by email
+                Nestwise account email
               </label>
               <input
                 id="invite-email"
@@ -1472,9 +1574,15 @@ export function InviteMemberModal({
                 type="email"
                 required
                 value={email}
-                onChange={(e) => setEmail(e.target.value)}
-                placeholder="partner@example.com"
+                onChange={(e) => {
+                  setEmail(e.target.value);
+                  setInviteError(null);
+                }}
+                placeholder="member@nestwise.example"
               />
+              {inviteError && (
+                <div style={{ fontSize: 12, color: '#A75848', marginTop: 4 }}>{inviteError}</div>
+              )}
             </div>
 
             <div className={styles.field}>
@@ -1488,14 +1596,13 @@ export function InviteMemberModal({
                 onChange={(e) => setRole(e.target.value as 'member' | 'owner')}
               >
                 <option value="member">Member — manage own entries &amp; shared goals</option>
-                <option value="owner">Owner — manage household settings &amp; members</option>
+                <option value="owner">Owner — manage group settings &amp; members</option>
               </select>
             </div>
 
-            <div className={styles.footer} style={{ justifyContent: 'space-between' }}>
-              <button type="button" className={shared.secondaryBtn} onClick={handleCopy}>
-                {copied ? <Check size={14} color="#1F5744" /> : <Copy size={14} />}
-                <span>{copied ? 'Invite link copied' : 'Copy invite link'}</span>
+            <div className={styles.footer}>
+              <button type="button" className={shared.secondaryBtn} onClick={onClose}>
+                Close
               </button>
               <button type="submit" className={shared.primaryBtn}>
                 Send invite
@@ -1504,14 +1611,14 @@ export function InviteMemberModal({
           </form>
         ) : (
           <p style={{ fontSize: 12.5, color: '#56655E' }}>
-            Only the household owner can send invitations or remove members.
+            Only the group owner can send invitations or remove members.
           </p>
         )}
 
         {invitations.length > 0 && (
           <div style={{ borderTop: '1px solid #EFEDE7', paddingTop: 12 }}>
             <div style={{ fontSize: 12, fontWeight: 600, color: '#56655E', marginBottom: 8 }}>
-              Pending invitations
+              Pending invitations for {household.name}
             </div>
             <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
               {invitations.map((inv) => (
@@ -1561,7 +1668,12 @@ interface NewGoalModalProps {
   activeHousehold: Household | null;
   currentUser: Member;
   currency: CurrencyCode;
+  editingGoal?: SavingsGoal | null;
   onAddGoal: (goal: Omit<SavingsGoal, 'id'>) => void;
+  onUpdateGoal?: (
+    goalId: string,
+    updates: { title: string; targetAmount: number; targetDate?: string }
+  ) => void;
 }
 
 export function NewGoalModal({
@@ -1572,20 +1684,29 @@ export function NewGoalModal({
   activeHousehold,
   currentUser,
   currency,
+  editingGoal = null,
   onAddGoal,
+  onUpdateGoal,
 }: NewGoalModalProps) {
-  const [title, setTitle] = useState('');
-  const [target, setTarget] = useState('');
-  const [targetDate, setTargetDate] = useState('');
+  const [title, setTitle] = useState(editingGoal?.title ?? '');
+  const [target, setTarget] = useState(editingGoal ? String(editingGoal.targetAmount) : '');
+  const [targetDate, setTargetDate] = useState(editingGoal?.targetDate ?? '');
   const [visibility, setVisibility] = useState<Visibility>(
-    space === 'household' && activeHousehold ? 'shared' : 'personal'
+    editingGoal
+      ? editingGoal.scope === 'household'
+        ? 'shared'
+        : 'personal'
+      : space === 'household' && activeHousehold
+        ? 'shared'
+        : 'personal'
   );
   const [targetHouseholdId, setTargetHouseholdId] = useState(
-    activeHousehold?.id ?? households[0]?.id ?? ''
+    editingGoal?.householdId ?? activeHousehold?.id ?? households[0]?.id ?? ''
   );
 
   if (!open) return null;
 
+  const isEditing = Boolean(editingGoal);
   const hasHousehold = households.length > 0;
   const targetHousehold = households.find((h) => h.id === targetHouseholdId) ?? households[0];
 
@@ -1593,6 +1714,17 @@ export function NewGoalModal({
     e.preventDefault();
     const targetNum = Number(target);
     if (!title.trim() || !targetNum || targetNum <= 0) return;
+
+    if (isEditing && editingGoal && onUpdateGoal) {
+      onUpdateGoal(editingGoal.id, {
+        title: title.trim(),
+        targetAmount: Math.round(targetNum),
+        targetDate: targetDate.trim() || undefined,
+      });
+      onClose();
+      return;
+    }
+
     if (visibility === 'shared' && !targetHousehold) return;
 
     onAddGoal({
@@ -1613,13 +1745,20 @@ export function NewGoalModal({
   };
 
   return (
-    <div className={styles.overlay} role="dialog" aria-modal="true" aria-label="Create a goal">
+    <div
+      className={styles.overlay}
+      role="dialog"
+      aria-modal="true"
+      aria-label={isEditing ? 'Edit goal' : 'Create a goal'}
+    >
       <div className={styles.dialog}>
         <div className={styles.header}>
           <div>
-            <h2 className={styles.title}>Create a goal</h2>
+            <h2 className={styles.title}>{isEditing ? 'Edit goal' : 'Create a goal'}</h2>
             <p className={styles.subtitle}>
-              Keep a goal private or share it with a household or group ({currency}).
+              {isEditing
+                ? `Update target details for this goal (${currency}).`
+                : `Keep a goal private or share it with a group (${currency}).`}
             </p>
           </div>
           <button type="button" className={styles.closeBtn} onClick={onClose} aria-label="Close">
@@ -1674,63 +1813,67 @@ export function NewGoalModal({
             </div>
           </div>
 
-          <div className={styles.field}>
-            <span className={styles.label}>Visibility</span>
-            <div className={styles.visibilityRow}>
-              <button
-                type="button"
-                onClick={() => setVisibility('personal')}
-                className={`${styles.visibilityOption} ${
-                  visibility === 'personal' ? styles.visibilityOptionActive : ''
-                }`}
-              >
-                <div style={{ display: 'flex', alignItems: 'center', gap: 6, fontWeight: 600 }}>
-                  <Lock size={14} color="#56655E" />
-                  <span>Private</span>
-                </div>
-                <div style={{ fontSize: 11.5, color: '#56655E', marginTop: 3 }}>
-                  Visible only to {currentUser.firstName}
-                </div>
-              </button>
+          {!isEditing && (
+            <>
+              <div className={styles.field}>
+                <span className={styles.label}>Visibility</span>
+                <div className={styles.visibilityRow}>
+                  <button
+                    type="button"
+                    onClick={() => setVisibility('personal')}
+                    className={`${styles.visibilityOption} ${
+                      visibility === 'personal' ? styles.visibilityOptionActive : ''
+                    }`}
+                  >
+                    <div style={{ display: 'flex', alignItems: 'center', gap: 6, fontWeight: 600 }}>
+                      <Lock size={14} color="#56655E" />
+                      <span>Private</span>
+                    </div>
+                    <div style={{ fontSize: 11.5, color: '#56655E', marginTop: 3 }}>
+                      Visible only to {currentUser.firstName}
+                    </div>
+                  </button>
 
-              <button
-                type="button"
-                disabled={!hasHousehold}
-                onClick={() => hasHousehold && setVisibility('shared')}
-                className={`${styles.visibilityOption} ${
-                  visibility === 'shared' ? styles.visibilityOptionActive : ''
-                }`}
-                style={!hasHousehold ? { opacity: 0.55, cursor: 'not-allowed' } : undefined}
-              >
-                <div style={{ display: 'flex', alignItems: 'center', gap: 6, fontWeight: 600 }}>
-                  <Users size={14} color="#1F5744" />
-                  <span>Shared</span>
+                  <button
+                    type="button"
+                    disabled={!hasHousehold}
+                    onClick={() => hasHousehold && setVisibility('shared')}
+                    className={`${styles.visibilityOption} ${
+                      visibility === 'shared' ? styles.visibilityOptionActive : ''
+                    }`}
+                    style={!hasHousehold ? { opacity: 0.55, cursor: 'not-allowed' } : undefined}
+                  >
+                    <div style={{ display: 'flex', alignItems: 'center', gap: 6, fontWeight: 600 }}>
+                      <Users size={14} color="#1F5744" />
+                      <span>Shared</span>
+                    </div>
+                    <div style={{ fontSize: 11.5, color: '#56655E', marginTop: 3 }}>
+                      {hasHousehold ? 'Share with a group' : 'Create or join a group first'}
+                    </div>
+                  </button>
                 </div>
-                <div style={{ fontSize: 11.5, color: '#56655E', marginTop: 3 }}>
-                  {hasHousehold ? 'Share with household / group' : 'Join a household first'}
-                </div>
-              </button>
-            </div>
-          </div>
+              </div>
 
-          {visibility === 'shared' && targetHousehold && households.length > 1 && (
-            <div className={styles.field}>
-              <label className={styles.label} htmlFor="goal-hh">
-                Share with
-              </label>
-              <select
-                id="goal-hh"
-                className={styles.select}
-                value={targetHousehold.id}
-                onChange={(e) => setTargetHouseholdId(e.target.value)}
-              >
-                {households.map((h) => (
-                  <option key={h.id} value={h.id}>
-                    {h.name} ({h.currency})
-                  </option>
-                ))}
-              </select>
-            </div>
+              {visibility === 'shared' && targetHousehold && households.length > 1 && (
+                <div className={styles.field}>
+                  <label className={styles.label} htmlFor="goal-hh">
+                    Share with
+                  </label>
+                  <select
+                    id="goal-hh"
+                    className={styles.select}
+                    value={targetHousehold.id}
+                    onChange={(e) => setTargetHouseholdId(e.target.value)}
+                  >
+                    {households.map((h) => (
+                      <option key={h.id} value={h.id}>
+                        {h.name} ({h.currency})
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              )}
+            </>
           )}
 
           <div className={styles.footer}>
@@ -1738,7 +1881,7 @@ export function NewGoalModal({
               Cancel
             </button>
             <button type="submit" className={shared.primaryBtn}>
-              Create goal
+              {isEditing ? 'Save changes' : 'Create goal'}
             </button>
           </div>
         </form>
@@ -1747,7 +1890,69 @@ export function NewGoalModal({
   );
 }
 
-const WIDGET_LABELS: Record<OverviewWidgetId, { title: string; desc: string }> = {
+interface ConfirmDialogModalProps {
+  open: boolean;
+  title: string;
+  description: string;
+  confirmLabel: string;
+  onCancel: () => void;
+  onConfirm: () => void;
+}
+
+export function ConfirmDialogModal({
+  open,
+  title,
+  description,
+  confirmLabel,
+  onCancel,
+  onConfirm,
+}: ConfirmDialogModalProps) {
+  if (!open) return null;
+
+  return (
+    <div className={styles.overlay} role="dialog" aria-modal="true" aria-label={title}>
+      <div className={styles.dialog} style={{ maxWidth: 430 }}>
+        <div className={styles.header}>
+          <div>
+            <h2 className={styles.title}>{title}</h2>
+            <p className={styles.subtitle} style={{ marginTop: 6, lineHeight: 1.5 }}>
+              {description}
+            </p>
+          </div>
+          <button type="button" className={styles.closeBtn} onClick={onCancel} aria-label="Close">
+            <X size={17} />
+          </button>
+        </div>
+
+        <div className={styles.footer}>
+          <button type="button" className={shared.secondaryBtn} onClick={onCancel}>
+            Cancel
+          </button>
+          <button
+            type="button"
+            onClick={onConfirm}
+            style={{
+              display: 'inline-flex',
+              alignItems: 'center',
+              justifyContent: 'center',
+              gap: 6,
+              padding: '9px 15px',
+              borderRadius: 9,
+              background: '#A75848',
+              color: '#FFFFFF',
+              fontSize: 13,
+              fontWeight: 600,
+            }}
+          >
+            {confirmLabel}
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+const WIDGET_LABELS: Record<Exclude<OverviewWidgetId, 'splits_preview'>, { title: string; desc: string }> = {
   summary: {
     title: 'Key figures',
     desc: 'Income, expenses, and savings for the selected period',
@@ -1757,7 +1962,7 @@ const WIDGET_LABELS: Record<OverviewWidgetId, { title: string; desc: string }> =
     desc: 'Expenses by category and goal contributions',
   },
   recent_tx: {
-    title: 'Recent expenses & goals',
+    title: 'Recent expenses',
     desc: 'Latest entries for the period, or filtered by clicked pie slice',
   },
   budget_preview: {
@@ -1768,16 +1973,11 @@ const WIDGET_LABELS: Record<OverviewWidgetId, { title: string; desc: string }> =
     title: 'Goals snapshot',
     desc: 'Progress on your next goal',
   },
-  splits_preview: {
-    title: 'Shared split balances',
-    desc: 'Net balances across household expense groups',
-  },
 };
 
 interface CustomizeOverviewModalProps {
   open: boolean;
   onClose: () => void;
-  space: SpaceKind;
   widgets: OverviewWidgetConfig[];
   onToggleWidget: (id: OverviewWidgetId) => void;
   onMoveWidget: (id: OverviewWidgetId, direction: 'up' | 'down') => void;
@@ -1787,7 +1987,6 @@ interface CustomizeOverviewModalProps {
 export function CustomizeOverviewModal({
   open,
   onClose,
-  space,
   widgets,
   onToggleWidget,
   onMoveWidget,
@@ -1795,7 +1994,7 @@ export function CustomizeOverviewModal({
 }: CustomizeOverviewModalProps) {
   if (!open) return null;
 
-  const available = widgets.filter((w) => space === 'household' || w.id !== 'splits_preview');
+  const available = widgets.filter((w) => w.id !== 'splits_preview');
 
   return (
     <div className={styles.overlay} role="dialog" aria-modal="true" aria-label="Customize overview">
@@ -1814,6 +2013,7 @@ export function CustomizeOverviewModal({
 
         <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
           {available.map((w, idx) => {
+            if (w.id === 'splits_preview') return null;
             const meta = WIDGET_LABELS[w.id];
             return (
               <div
