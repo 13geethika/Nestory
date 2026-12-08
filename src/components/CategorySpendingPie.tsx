@@ -1,3 +1,5 @@
+import { useState } from 'react';
+import { ChevronLeft, ChevronRight } from 'lucide-react';
 import { Cell, Pie, PieChart, ResponsiveContainer, Tooltip } from 'recharts';
 import type { PieSlice } from '../lib/categoryPie';
 import { getIconComponent, resolveCategoryVisual } from '../lib/categoryRegistry';
@@ -128,6 +130,7 @@ interface CategorySpendingPieProps {
   currency: CurrencyCode;
   measureLabel?: string;
   compact?: boolean;
+  legendPageSize?: number;
   customCategories?: UserCategory[];
   selectedSliceName?: string | null;
   onSelectSlice?: (slice: PieSlice) => void;
@@ -139,13 +142,22 @@ export function CategorySpendingPie({
   currency,
   measureLabel = 'expenses',
   compact = false,
+  legendPageSize,
   customCategories = [],
   selectedSliceName = null,
   onSelectSlice,
 }: CategorySpendingPieProps) {
+  const [legendPage, setLegendPage] = useState(1);
   const chartHeight = compact ? 236 : 292;
   const outerRadius = compact ? 60 : 82;
   const interactive = Boolean(onSelectSlice);
+  const pageSize = legendPageSize && legendPageSize > 0 ? legendPageSize : slices.length || 1;
+  const totalLegendPages = Math.max(1, Math.ceil(slices.length / pageSize));
+  const safeLegendPage = Math.min(legendPage, totalLegendPages);
+  const visibleLegendSlices = slices.slice(
+    (safeLegendPage - 1) * pageSize,
+    safeLegendPage * pageSize
+  );
 
   if (slices.length === 0) {
     return (
@@ -235,7 +247,7 @@ export function CategorySpendingPie({
             }}
             aria-label="Category breakdown legend"
           >
-            {slices.map((slice, index) => {
+            {visibleLegendSlices.map((slice, index) => {
               const isSelected = selectedSliceName === slice.name;
               const isDimmed = selectedSliceName !== null && !isSelected;
               const visual = resolveCategoryVisual(slice.name, customCategories);
@@ -245,7 +257,7 @@ export function CategorySpendingPie({
                 <li
                   key={slice.name}
                   style={{
-                    borderBottom: index < slices.length - 1 ? '1px solid #EFEDE7' : 'none',
+                    borderBottom: index < visibleLegendSlices.length - 1 ? '1px solid #EFEDE7' : 'none',
                   }}
                 >
                   <button
@@ -350,6 +362,61 @@ export function CategorySpendingPie({
               );
             })}
           </ul>
+
+          {totalLegendPages > 1 && (
+            <div
+              style={{
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'flex-end',
+                gap: 6,
+                marginTop: 8,
+                paddingTop: 6,
+                borderTop: '1px solid #EFEDE7',
+              }}
+            >
+              <button
+                type="button"
+                onClick={() => setLegendPage((p) => Math.max(1, Math.min(p, totalLegendPages) - 1))}
+                disabled={safeLegendPage <= 1}
+                aria-label="Previous categories"
+                style={{
+                  width: 26,
+                  height: 26,
+                  borderRadius: 7,
+                  border: '1px solid #E7E5DE',
+                  background: '#FFFFFF',
+                  display: 'grid',
+                  placeItems: 'center',
+                  color: safeLegendPage <= 1 ? '#C7C4BA' : '#56655E',
+                  cursor: safeLegendPage <= 1 ? 'default' : 'pointer',
+                }}
+              >
+                <ChevronLeft size={14} />
+              </button>
+              <button
+                type="button"
+                onClick={() =>
+                  setLegendPage((p) => Math.min(totalLegendPages, Math.min(p, totalLegendPages) + 1))
+                }
+                disabled={safeLegendPage >= totalLegendPages}
+                aria-label="Next categories"
+                style={{
+                  width: 26,
+                  height: 26,
+                  borderRadius: 7,
+                  border: '1px solid #E7E5DE',
+                  background: '#FFFFFF',
+                  display: 'grid',
+                  placeItems: 'center',
+                  color: safeLegendPage >= totalLegendPages ? '#C7C4BA' : '#56655E',
+                  cursor: safeLegendPage >= totalLegendPages ? 'default' : 'pointer',
+                }}
+              >
+                <ChevronRight size={14} />
+              </button>
+            </div>
+          )}
         </div>
       </div>
     </div>

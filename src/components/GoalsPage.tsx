@@ -1,11 +1,12 @@
 import { useState } from 'react';
-import { CheckCircle2, PiggyBank, Plus } from 'lucide-react';
+import { CheckCircle2, Eye, EyeOff, Lock, PiggyBank, Plus, Users } from 'lucide-react';
 import { formatLocalizedDate, formatMoney, getTodayLocalIso } from '../lib/currency';
 import { computeGoalProgressForPeriod } from '../lib/financeSelectors';
 import { getTranslations } from '../lib/i18n';
 import type {
   CountryCode,
   CurrencyCode,
+  Household,
   LanguageCode,
   Member,
   SavingsGoal,
@@ -17,11 +18,14 @@ import shared from './SharedStyles.module.css';
 interface GoalsPageProps {
   space: SpaceKind;
   householdName?: string;
+  households: Household[];
+  activeHousehold: Household | null;
   currency: CurrencyCode;
   country: CountryCode;
   language: LanguageCode;
   currentUser: Member;
   goals: SavingsGoal[];
+  onToggleGoalVisibility: (goalId: string, householdId?: string) => void;
   onOpenAddSavings: (goalId: string) => void;
   onOpenNewGoal: () => void;
 }
@@ -29,15 +33,22 @@ interface GoalsPageProps {
 export function GoalsPage({
   space,
   householdName,
+  households,
+  activeHousehold,
   currency,
   country,
   language,
   currentUser,
   goals,
+  onToggleGoalVisibility,
   onOpenAddSavings,
   onOpenNewGoal,
 }: GoalsPageProps) {
   const todayIso = getTodayLocalIso();
+  const [sharingGoalId, setSharingGoalId] = useState<string | null>(null);
+  const [selectedHouseholdId, setSelectedHouseholdId] = useState(
+    activeHousehold?.id ?? households[0]?.id ?? ''
+  );
   const [page, setPage] = useState(1);
   const t = getTranslations(language);
 
@@ -67,13 +78,13 @@ export function GoalsPage({
           <h1 style={{ fontSize: 24, fontWeight: 700, letterSpacing: '-0.025em' }}>{t.navGoals}</h1>
           <p className="tabular-nums" style={{ fontSize: 13.5, color: '#56655E', marginTop: 4 }}>
             {space === 'personal'
-              ? `Private goals for ${currentUser.firstName}`
+              ? `Private and shared goals for ${currentUser.firstName}`
               : `Shared goals for ${householdName ?? 'your household'}`}{' '}
             · {formatMoney(totalSaved, currency)} saved of {formatMoney(totalTarget, currency)}{' '}
             in targets.
           </p>
           <p style={{ fontSize: 12.5, color: '#7D8B84', marginTop: 3 }}>
-            Savings contributions update your goals and appear in Transactions without counting as
+            Goal contributions update your goals and appear in Transactions without counting as
             Expenses.
           </p>
         </div>
@@ -109,6 +120,12 @@ export function GoalsPage({
               Boolean(goal.targetDate) &&
               (goal.targetDate ?? '') < todayIso &&
               !progress.isReached;
+            const isShared = goal.scope === 'household';
+            const isOwn = goal.ownerId === currentUser.id;
+            const sharedGroupName = isShared
+              ? households.find((h) => h.id === goal.householdId)?.name
+              : undefined;
+            const isChoosingHousehold = sharingGoalId === goal.id;
 
             return (
               <section
@@ -204,14 +221,116 @@ export function GoalsPage({
                   </div>
                 </div>
 
-                <div>
+                {isChoosingHousehold && households.length > 0 && (
+                  <div
+                    style={{
+                      display: 'flex',
+                      alignItems: 'center',
+                      gap: 6,
+                      flexWrap: 'wrap',
+                      padding: '8px 10px',
+                      borderRadius: 8,
+                      background: '#F4F3EE',
+                      border: '1px solid #E2DFD6',
+                    }}
+                  >
+                    <select
+                      aria-label="Choose household or group to share with"
+                      value={selectedHouseholdId}
+                      onChange={(e) => setSelectedHouseholdId(e.target.value)}
+                      style={{
+                        flex: 1,
+                        minWidth: 130,
+                        padding: '5px 8px',
+                        borderRadius: 6,
+                        border: '1px solid #D5D2C8',
+                        background: '#FFFFFF',
+                        fontSize: 12,
+                      }}
+                    >
+                      {households.map((h) => (
+                        <option key={h.id} value={h.id}>
+                          {h.name} ({h.currency})
+                        </option>
+                      ))}
+                    </select>
+                    <button
+                      type="button"
+                      className={shared.primaryBtn}
+                      style={{ padding: '5px 10px', fontSize: 12 }}
+                      onClick={() => {
+                        onToggleGoalVisibility(goal.id, selectedHouseholdId);
+                        setSharingGoalId(null);
+                      }}
+                    >
+                      Share
+                    </button>
+                    <button
+                      type="button"
+                      style={{ fontSize: 12, color: '#56655E', padding: '4px 6px' }}
+                      onClick={() => setSharingGoalId(null)}
+                    >
+                      Cancel
+                    </button>
+                  </div>
+                )}
+
+                <div
+                  style={{
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'space-between',
+                    gap: 10,
+                    flexWrap: 'wrap',
+                  }}
+                >
                   <button
                     type="button"
                     className={shared.secondaryBtn}
                     onClick={() => onOpenAddSavings(goal.id)}
                   >
                     <Plus size={14} />
-                    <span>Add savings</span>
+                    <span>Add to goal</span>
+                  </button>
+
+                  <button
+                    type="button"
+                    disabled={!isOwn || (!isShared && households.length === 0)}
+                    onClick={() => {
+                      if (!isOwn) return;
+                      if (isShared) {
+                        onToggleGoalVisibility(goal.id);
+                        setSharingGoalId(null);
+                      } else if (households.length === 1) {
+                        onToggleGoalVisibility(goal.id, households[0].id);
+                      } else if (households.length > 1) {
+                        setSelectedHouseholdId(activeHousehold?.id ?? households[0].id);
+                        setSharingGoalId(isChoosingHousehold ? null : goal.id);
+                      }
+                    }}
+                    className={isShared ? shared.badgeShared : shared.badgePersonal}
+                    title={
+                      isOwn
+                        ? isShared
+                          ? 'Click to make Private'
+                          : 'Click to share with a household / group'
+                        : 'Shared by household member'
+                    }
+                    style={{ cursor: isOwn ? 'pointer' : 'default' }}
+                  >
+                    {isShared ? <Users size={11} /> : <Lock size={11} />}
+                    <span>
+                      {isShared
+                        ? sharedGroupName
+                          ? `Shared · ${sharedGroupName}`
+                          : 'Shared'
+                        : 'Private'}
+                    </span>
+                    {isOwn && (
+                      <span style={{ opacity: 0.7, marginLeft: 2 }}>
+                        {isShared ? <Eye size={10} /> : <EyeOff size={10} />}
+                      </span>
+                    )}
                   </button>
                 </div>
               </section>

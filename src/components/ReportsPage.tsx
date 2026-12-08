@@ -257,12 +257,12 @@ export function ReportsPage({
               <h2 className={shared.cardTitle}>
                 {pieMeasure === 'income'
                   ? `Income breakdown · ${activePeriodLabel}`
-                  : `Money out and set aside · ${activePeriodLabel}`}
+                  : `Category breakdown · ${activePeriodLabel}`}
               </h2>
               <p style={{ fontSize: 12.5, color: '#56655E', marginTop: 2 }}>
                 {pieMeasure === 'income'
                   ? 'Income sources'
-                  : 'Expenses by category and savings set aside for goals (small categories grouped under Other)'}
+                  : 'Expenses by category and goals (small categories grouped under Other)'}
               </p>
             </div>
 
@@ -301,7 +301,7 @@ export function ReportsPage({
             slices={activePieSlices}
             totalExpenses={activePieTotal}
             currency={currency}
-            measureLabel={pieMeasure === 'income' ? 'income' : 'money out and set aside'}
+            measureLabel={pieMeasure === 'income' ? 'income' : 'expenses and goals'}
             compact
             customCategories={customCategories}
           />

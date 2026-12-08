@@ -291,7 +291,7 @@ export function buildMoneyOutAndSetAsidePieSlices(
       expenseGrouped.set(tx.category, (expenseGrouped.get(tx.category) ?? 0) + tx.amount);
     } else if (tx.kind === 'goal_contribution') {
       const linkedGoal = tx.linkedGoalId ? goals.find((g) => g.id === tx.linkedGoalId) : undefined;
-      const goalName = linkedGoal?.title ?? (tx.title || 'Savings goal');
+      const goalName = linkedGoal?.title ?? (tx.title || 'Goal');
       goalGrouped.set(goalName, (goalGrouped.get(goalName) ?? 0) + tx.amount);
     }
   }

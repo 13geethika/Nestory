@@ -22,8 +22,6 @@ export function Pagination({
   const startItem = (safePage - 1) * pageSize + 1;
   const endItem = Math.min(totalItems, safePage * pageSize);
 
-  const pageNumbers = Array.from({ length: totalPages }, (_, i) => i + 1);
-
   return (
     <nav
       aria-label="Pagination"
@@ -63,31 +61,25 @@ export function Pagination({
           <ChevronLeft size={14} />
         </button>
 
-        {pageNumbers.map((num) => {
-          const active = num === safePage;
-          return (
-            <button
-              key={num}
-              type="button"
-              onClick={() => onPageChange(num)}
-              aria-current={active ? 'page' : undefined}
-              className="tabular-nums"
-              style={{
-                minWidth: 28,
-                height: 28,
-                padding: '0 8px',
-                borderRadius: 7,
-                border: active ? '1px solid #1F5744' : '1px solid #E7E5DE',
-                background: active ? '#1F5744' : '#FFFFFF',
-                color: active ? '#FFFFFF' : '#1A2922',
-                fontSize: 12,
-                fontWeight: 600,
-              }}
-            >
-              {num}
-            </button>
-          );
-        })}
+        <span
+          aria-current="page"
+          className="tabular-nums"
+          style={{
+            minWidth: 28,
+            height: 28,
+            padding: '0 9px',
+            borderRadius: 7,
+            border: '1px solid #1F5744',
+            background: '#1F5744',
+            color: '#FFFFFF',
+            fontSize: 12,
+            fontWeight: 600,
+            display: 'grid',
+            placeItems: 'center',
+          }}
+        >
+          {safePage}
+        </span>
 
         <button
           type="button"

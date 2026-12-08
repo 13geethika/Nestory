@@ -15,6 +15,7 @@ interface PeriodControlProps {
   onChange: (next: PeriodSelection) => void;
   availableYears?: string[];
   allowDaily?: boolean;
+  variant?: 'tabs' | 'dropdown';
 }
 
 const ALL_MODES: { id: PeriodGranularity; label: string }[] = [
@@ -30,6 +31,7 @@ export function PeriodControl({
   onChange,
   availableYears = [],
   allowDaily = true,
+  variant = 'tabs',
 }: PeriodControlProps) {
   const modes = allowDaily ? ALL_MODES : ALL_MODES.filter((m) => m.id !== 'daily');
   const todayIso = getTodayLocalIso();
@@ -55,23 +57,40 @@ export function PeriodControl({
 
   return (
     <div className={styles.wrap} role="region" aria-label="Period selector">
-      <div className={styles.modeGroup} role="tablist" aria-label="Period type">
-        {modes.map((mode) => {
-          const active = value.granularity === mode.id;
-          return (
-            <button
-              key={mode.id}
-              type="button"
-              role="tab"
-              aria-selected={active}
-              className={`${styles.modeBtn} ${active ? styles.modeBtnActive : ''}`}
-              onClick={() => handleModeChange(mode.id)}
-            >
-              {mode.label}
-            </button>
-          );
-        })}
-      </div>
+      {variant === 'dropdown' ? (
+        <div className={styles.pickerBox}>
+          <select
+            aria-label="Period type"
+            className={styles.select}
+            value={value.granularity}
+            onChange={(e) => handleModeChange(e.target.value as PeriodGranularity)}
+          >
+            {modes.map((mode) => (
+              <option key={mode.id} value={mode.id}>
+                {mode.label}
+              </option>
+            ))}
+          </select>
+        </div>
+      ) : (
+        <div className={styles.modeGroup} role="tablist" aria-label="Period type">
+          {modes.map((mode) => {
+            const active = value.granularity === mode.id;
+            return (
+              <button
+                key={mode.id}
+                type="button"
+                role="tab"
+                aria-selected={active}
+                className={`${styles.modeBtn} ${active ? styles.modeBtnActive : ''}`}
+                onClick={() => handleModeChange(mode.id)}
+              >
+                {mode.label}
+              </button>
+            );
+          })}
+        </div>
+      )}
 
       {/* Single matching picker for the chosen period */}
       {value.granularity === 'daily' && (

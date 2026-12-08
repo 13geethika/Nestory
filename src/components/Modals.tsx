@@ -75,7 +75,13 @@ interface TransactionModalProps {
   initialGoalId?: string;
   customCategories: UserCategory[];
   scopedGoals: SavingsGoal[];
-  onCreateQuickGoal?: (draft: { title: string; targetAmount: number; targetDate?: string }) => SavingsGoal;
+  onCreateQuickGoal?: (draft: {
+    title: string;
+    targetAmount: number;
+    targetDate?: string;
+    scope: SpaceKind;
+    householdId?: string;
+  }) => SavingsGoal;
   onSaveCustomCategory: (
     draft: Omit<UserCategory, 'id'>,
     existingId?: string
@@ -131,11 +137,15 @@ export function TransactionModal({
   const [error, setError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
 
-  // Quick inline "Create a goal" inside Savings tab
+  // Quick inline "Create a goal" inside Goals tab
   const [quickGoalOpen, setQuickGoalOpen] = useState(scopedGoals.length === 0);
   const [quickGoalName, setQuickGoalName] = useState('');
   const [quickGoalTarget, setQuickGoalTarget] = useState('');
   const [quickGoalDate, setQuickGoalDate] = useState('');
+  const [quickGoalScope, setQuickGoalScope] = useState<SpaceKind>(space);
+  const [quickGoalHouseholdId, setQuickGoalHouseholdId] = useState(
+    activeHousehold?.id ?? households[0]?.id ?? ''
+  );
   const [quickGoalError, setQuickGoalError] = useState<string | null>(null);
 
   // Custom category inline form state
@@ -220,10 +230,18 @@ export function TransactionModal({
       return;
     }
     if (onCreateQuickGoal) {
+      const targetQuickHh =
+        households.find((h) => h.id === quickGoalHouseholdId)?.id ?? households[0]?.id;
+      if (quickGoalScope === 'household' && !targetQuickHh) {
+        setQuickGoalError('Join or create a household first to share a goal.');
+        return;
+      }
       const created = onCreateQuickGoal({
         title: trimmed,
         targetAmount: Math.round(targetNum),
         targetDate: quickGoalDate.trim() || undefined,
+        scope: quickGoalScope,
+        householdId: quickGoalScope === 'household' ? targetQuickHh : undefined,
       });
       setLinkedGoalId(created.id);
       setQuickGoalOpen(false);
@@ -251,12 +269,12 @@ export function TransactionModal({
         setError('Please select or create a goal.');
         return;
       }
-      const savingsVisibility: Visibility =
-        editingTx?.visibility ?? (space === 'household' && activeHousehold ? 'shared' : 'personal');
+      const goalIsShared = selectedGoal.scope === 'household' && Boolean(selectedGoal.householdId);
+      const savingsVisibility: Visibility = goalIsShared ? 'shared' : 'personal';
       setSubmitting(true);
       onSave(
         {
-          householdId: savingsVisibility === 'shared' ? activeHousehold?.id : undefined,
+          householdId: goalIsShared ? selectedGoal.householdId : undefined,
           monthKey: inferMonthKey(occurredOn, selectedMonth),
           occurredOn,
           title: selectedGoal.title,
@@ -321,7 +339,7 @@ export function TransactionModal({
               {editingTx ? 'Edit transaction' : 'Add transaction'}
             </h2>
             <p className={styles.subtitle}>
-              Record an expense, income, or savings for a goal.
+              Record an expense, income, or money set aside for a goal.
             </p>
           </div>
           <button type="button" className={styles.closeBtn} onClick={onClose} aria-label="Close">
@@ -401,7 +419,7 @@ export function TransactionModal({
               boxShadow: kind === 'goal_contribution' ? '0 1px 2px rgba(26,41,34,0.06)' : 'none',
             }}
           >
-            Savings
+            Goals
           </button>
         </div>
 
@@ -484,6 +502,7 @@ export function TransactionModal({
                     {scopedGoals.map((g) => (
                       <option key={g.id} value={g.id}>
                         {g.title}
+                        {g.scope === 'household' ? ' (Shared)' : ''}
                       </option>
                     ))}
                   </select>
@@ -541,6 +560,68 @@ export function TransactionModal({
                         aria-label="Optional target date"
                         title="Target date (optional)"
                       />
+                    </div>
+                    <div style={{ display: 'flex', gap: 6, alignItems: 'center', flexWrap: 'wrap' }}>
+                      <button
+                        type="button"
+                        onClick={() => setQuickGoalScope('personal')}
+                        style={{
+                          display: 'inline-flex',
+                          alignItems: 'center',
+                          gap: 5,
+                          padding: '5px 9px',
+                          borderRadius: 7,
+                          fontSize: 12,
+                          fontWeight: 600,
+                          border:
+                            quickGoalScope === 'personal'
+                              ? '1px solid #1F5744'
+                              : '1px solid #D5D2C8',
+                          background: quickGoalScope === 'personal' ? '#E8F1EC' : '#FFFFFF',
+                          color: quickGoalScope === 'personal' ? '#1F5744' : '#56655E',
+                        }}
+                      >
+                        <Lock size={12} />
+                        <span>Private</span>
+                      </button>
+                      <button
+                        type="button"
+                        disabled={!hasHousehold}
+                        onClick={() => hasHousehold && setQuickGoalScope('household')}
+                        style={{
+                          display: 'inline-flex',
+                          alignItems: 'center',
+                          gap: 5,
+                          padding: '5px 9px',
+                          borderRadius: 7,
+                          fontSize: 12,
+                          fontWeight: 600,
+                          border:
+                            quickGoalScope === 'household'
+                              ? '1px solid #C7983E'
+                              : '1px solid #D5D2C8',
+                          background: quickGoalScope === 'household' ? '#F7F1E2' : '#FFFFFF',
+                          color: quickGoalScope === 'household' ? '#8A651D' : '#56655E',
+                          opacity: hasHousehold ? 1 : 0.55,
+                        }}
+                      >
+                        <Users size={12} />
+                        <span>Shared</span>
+                      </button>
+                      {quickGoalScope === 'household' && households.length > 1 && (
+                        <select
+                          className={styles.select}
+                          value={quickGoalHouseholdId}
+                          onChange={(e) => setQuickGoalHouseholdId(e.target.value)}
+                          style={{ flex: 1, minWidth: 130, padding: '5px 8px', fontSize: 12 }}
+                        >
+                          {households.map((h) => (
+                            <option key={h.id} value={h.id}>
+                              {h.name}
+                            </option>
+                          ))}
+                        </select>
+                      )}
                     </div>
                     {quickGoalError && (
                       <div style={{ fontSize: 12, color: '#A75848' }}>{quickGoalError}</div>
@@ -1476,7 +1557,8 @@ interface NewGoalModalProps {
   open: boolean;
   onClose: () => void;
   space: SpaceKind;
-  householdId?: string;
+  households: Household[];
+  activeHousehold: Household | null;
   currentUser: Member;
   currency: CurrencyCode;
   onAddGoal: (goal: Omit<SavingsGoal, 'id'>) => void;
@@ -1486,7 +1568,8 @@ export function NewGoalModal({
   open,
   onClose,
   space,
-  householdId,
+  households,
+  activeHousehold,
   currentUser,
   currency,
   onAddGoal,
@@ -1494,18 +1577,28 @@ export function NewGoalModal({
   const [title, setTitle] = useState('');
   const [target, setTarget] = useState('');
   const [targetDate, setTargetDate] = useState('');
+  const [visibility, setVisibility] = useState<Visibility>(
+    space === 'household' && activeHousehold ? 'shared' : 'personal'
+  );
+  const [targetHouseholdId, setTargetHouseholdId] = useState(
+    activeHousehold?.id ?? households[0]?.id ?? ''
+  );
 
   if (!open) return null;
+
+  const hasHousehold = households.length > 0;
+  const targetHousehold = households.find((h) => h.id === targetHouseholdId) ?? households[0];
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
     const targetNum = Number(target);
     if (!title.trim() || !targetNum || targetNum <= 0) return;
+    if (visibility === 'shared' && !targetHousehold) return;
 
     onAddGoal({
-      householdId: space === 'household' ? householdId : undefined,
+      householdId: visibility === 'shared' ? targetHousehold?.id : undefined,
       ownerId: currentUser.id,
-      scope: space,
+      scope: visibility === 'shared' ? 'household' : 'personal',
       title: title.trim(),
       targetAmount: Math.round(targetNum),
       timeframe: 'target_date',
@@ -1526,9 +1619,7 @@ export function NewGoalModal({
           <div>
             <h2 className={styles.title}>Create a goal</h2>
             <p className={styles.subtitle}>
-              {space === 'personal'
-                ? `Private goal in ${currency}. Set money aside via Add transaction → Savings.`
-                : `Shared household goal in ${currency}.`}
+              Keep a goal private or share it with a household or group ({currency}).
             </p>
           </div>
           <button type="button" className={styles.closeBtn} onClick={onClose} aria-label="Close">
@@ -1583,6 +1674,65 @@ export function NewGoalModal({
             </div>
           </div>
 
+          <div className={styles.field}>
+            <span className={styles.label}>Visibility</span>
+            <div className={styles.visibilityRow}>
+              <button
+                type="button"
+                onClick={() => setVisibility('personal')}
+                className={`${styles.visibilityOption} ${
+                  visibility === 'personal' ? styles.visibilityOptionActive : ''
+                }`}
+              >
+                <div style={{ display: 'flex', alignItems: 'center', gap: 6, fontWeight: 600 }}>
+                  <Lock size={14} color="#56655E" />
+                  <span>Private</span>
+                </div>
+                <div style={{ fontSize: 11.5, color: '#56655E', marginTop: 3 }}>
+                  Visible only to {currentUser.firstName}
+                </div>
+              </button>
+
+              <button
+                type="button"
+                disabled={!hasHousehold}
+                onClick={() => hasHousehold && setVisibility('shared')}
+                className={`${styles.visibilityOption} ${
+                  visibility === 'shared' ? styles.visibilityOptionActive : ''
+                }`}
+                style={!hasHousehold ? { opacity: 0.55, cursor: 'not-allowed' } : undefined}
+              >
+                <div style={{ display: 'flex', alignItems: 'center', gap: 6, fontWeight: 600 }}>
+                  <Users size={14} color="#1F5744" />
+                  <span>Shared</span>
+                </div>
+                <div style={{ fontSize: 11.5, color: '#56655E', marginTop: 3 }}>
+                  {hasHousehold ? 'Share with household / group' : 'Join a household first'}
+                </div>
+              </button>
+            </div>
+          </div>
+
+          {visibility === 'shared' && targetHousehold && households.length > 1 && (
+            <div className={styles.field}>
+              <label className={styles.label} htmlFor="goal-hh">
+                Share with
+              </label>
+              <select
+                id="goal-hh"
+                className={styles.select}
+                value={targetHousehold.id}
+                onChange={(e) => setTargetHouseholdId(e.target.value)}
+              >
+                {households.map((h) => (
+                  <option key={h.id} value={h.id}>
+                    {h.name} ({h.currency})
+                  </option>
+                ))}
+              </select>
+            </div>
+          )}
+
           <div className={styles.footer}>
             <button type="button" className={shared.secondaryBtn} onClick={onClose}>
               Cancel
@@ -1603,11 +1753,11 @@ const WIDGET_LABELS: Record<OverviewWidgetId, { title: string; desc: string }> =
     desc: 'Income, expenses, and savings for the selected period',
   },
   expense_pie: {
-    title: 'Money out and set aside',
-    desc: 'Expenses by category and savings set aside for goals',
+    title: 'Category breakdown',
+    desc: 'Expenses by category and goal contributions',
   },
   recent_tx: {
-    title: 'Recent expenses & savings',
+    title: 'Recent expenses & goals',
     desc: 'Latest entries for the period, or filtered by clicked pie slice',
   },
   budget_preview: {
@@ -1615,8 +1765,8 @@ const WIDGET_LABELS: Record<OverviewWidgetId, { title: string; desc: string }> =
     desc: 'Compact preview of your top 2 budget categories',
   },
   goal_preview: {
-    title: 'Savings goal snapshot',
-    desc: 'Progress on your next savings goal',
+    title: 'Goals snapshot',
+    desc: 'Progress on your next goal',
   },
   splits_preview: {
     title: 'Shared split balances',

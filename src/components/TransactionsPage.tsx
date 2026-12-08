@@ -1,18 +1,25 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   ArrowLeft,
   Calendar,
   Eye,
   EyeOff,
   Lock,
+  MoreHorizontal,
   Pencil,
   Repeat,
   RotateCcw,
   Search,
+  SlidersHorizontal,
   Trash2,
   Users,
+  X,
 } from 'lucide-react';
-import { getIconComponent, resolveCategoryVisual } from '../lib/categoryRegistry';
+import {
+  GOAL_CONTRIBUTION_CATEGORY_NAME,
+  getIconComponent,
+  resolveCategoryVisual,
+} from '../lib/categoryRegistry';
 import { formatLocalizedDate, formatMoney, getTodayLocalIso } from '../lib/currency';
 import { getTranslations } from '../lib/i18n';
 import { addDaysIso, formatConciseRange, getMonthBounds } from '../lib/periodUtils';
@@ -47,6 +54,8 @@ interface TransactionsPageProps {
   customCategories: UserCategory[];
   dateRange: TxDateRangeFilter;
   onChangeDateRange: (next: TxDateRangeFilter) => void;
+  kindFilter?: 'all' | TransactionKind;
+  onChangeKindFilter?: (next: 'all' | TransactionKind) => void;
   currency: CurrencyCode;
   country: CountryCode;
   language: LanguageCode;
@@ -59,24 +68,6 @@ interface TransactionsPageProps {
   onBackToOverview: () => void;
 }
 
-function formatDateSeparator(
-  isoDate: string,
-  todayIso: string,
-  language: LanguageCode,
-  country: CountryCode
-): string {
-  const parsed = new Date(`${isoDate}T00:00:00`);
-  if (Number.isNaN(parsed.getTime())) return isoDate;
-  const locale = language === 'fr' ? 'fr-CA' : country === 'IN' ? 'en-IN' : 'en-CA';
-  const formatted = new Intl.DateTimeFormat(locale, {
-    weekday: 'short',
-    month: 'short',
-    day: 'numeric',
-    year: 'numeric',
-  }).format(parsed);
-  return isoDate === todayIso ? `Today · ${formatted}` : formatted;
-}
-
 export function TransactionsPage({
   space,
   householdName,
@@ -85,6 +76,8 @@ export function TransactionsPage({
   customCategories,
   dateRange,
   onChangeDateRange,
+  kindFilter: controlledKindFilter,
+  onChangeKindFilter,
   currency,
   country,
   language,
@@ -97,14 +90,42 @@ export function TransactionsPage({
   onBackToOverview,
 }: TransactionsPageProps) {
   const [search, setSearch] = useState('');
-  const [kindFilter, setKindFilter] = useState<'all' | TransactionKind>('all');
+  const [internalKindFilter, setInternalKindFilter] = useState<'all' | TransactionKind>('all');
+  const kindFilter = controlledKindFilter ?? internalKindFilter;
+  const setKindFilter = onChangeKindFilter ?? setInternalKindFilter;
   const [visibilityFilter, setVisibilityFilter] = useState<'all' | Visibility>('all');
   const [categoryFilter, setCategoryFilter] = useState<string>('all');
-  const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
+  const [filtersOpen, setFiltersOpen] = useState(false);
+  const [openMenuTxId, setOpenMenuTxId] = useState<string | null>(null);
   const [page, setPage] = useState(1);
 
+  const filterWrapRef = useRef<HTMLDivElement>(null);
   const t = getTranslations(language);
   const todayIso = getTodayLocalIso();
+
+  useEffect(() => {
+    const handlePointerDown = (event: MouseEvent) => {
+      const target = event.target as HTMLElement;
+      if (filterWrapRef.current && !filterWrapRef.current.contains(target)) {
+        setFiltersOpen(false);
+      }
+      if (!target.closest('[data-tx-menu]')) {
+        setOpenMenuTxId(null);
+      }
+    };
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') {
+        setFiltersOpen(false);
+        setOpenMenuTxId(null);
+      }
+    };
+    document.addEventListener('mousedown', handlePointerDown);
+    document.addEventListener('keydown', handleKeyDown);
+    return () => {
+      document.removeEventListener('mousedown', handlePointerDown);
+      document.removeEventListener('keydown', handleKeyDown);
+    };
+  }, []);
 
   const resolvedBounds = useMemo(() => {
     if (dateRange.mode === 'today') {
@@ -128,7 +149,11 @@ export function TransactionsPage({
   }, [dateRange, todayIso]);
 
   const categories = useMemo(() => {
-    const names = new Set<string>(transactions.map((tx) => tx.category));
+    const names = new Set<string>(
+      transactions.map((tx) =>
+        tx.kind === 'goal_contribution' ? 'Goals' : tx.category
+      )
+    );
     for (const c of customCategories) {
       if (c.ownerId === currentUserId && !c.archived) {
         names.add(c.name);
@@ -149,7 +174,13 @@ export function TransactionsPage({
         if (space === 'personal' && visibilityFilter !== 'all' && tx.visibility !== visibilityFilter) {
           return false;
         }
-        if (categoryFilter !== 'all' && tx.category !== categoryFilter) return false;
+        if (categoryFilter !== 'all') {
+          const displayCat =
+            tx.kind === 'goal_contribution' || tx.category === GOAL_CONTRIBUTION_CATEGORY_NAME
+              ? 'Goals'
+              : tx.category;
+          if (displayCat !== categoryFilter) return false;
+        }
         if (search.trim()) {
           const q = search.toLowerCase();
           return (
@@ -175,23 +206,18 @@ export function TransactionsPage({
     return { income, expenses, savings: income - expenses };
   }, [isSingleDaySelection, filtered]);
 
-  const pageSize = 10;
+  const activeFilterCount =
+    (kindFilter !== 'all' ? 1 : 0) +
+    (categoryFilter !== 'all' ? 1 : 0) +
+    (space === 'personal' && visibilityFilter !== 'all' ? 1 : 0);
+
+  const pageSize = 8;
   const totalPages = Math.max(1, Math.ceil(filtered.length / pageSize));
   const safePage = Math.min(page, totalPages);
   const paginatedFiltered = useMemo(
     () => filtered.slice((safePage - 1) * pageSize, safePage * pageSize),
     [filtered, safePage]
   );
-
-  const groupedByDate = useMemo(() => {
-    const map = new Map<string, Transaction[]>();
-    for (const tx of paginatedFiltered) {
-      const list = map.get(tx.occurredOn) ?? [];
-      list.push(tx);
-      map.set(tx.occurredOn, list);
-    }
-    return Array.from(map.entries()).sort((a, b) => b[0].localeCompare(a[0]));
-  }, [paginatedFiltered]);
 
   const activeRangeLabel = resolvedBounds
     ? formatConciseRange(resolvedBounds.startIso, resolvedBounds.endIso)
@@ -211,6 +237,13 @@ export function TransactionsPage({
       ...dateRange,
       mode,
     });
+  };
+
+  const resetAllFilters = () => {
+    setPage(1);
+    setKindFilter('all');
+    setCategoryFilter('all');
+    setVisibilityFilter('all');
   };
 
   return (
@@ -266,7 +299,7 @@ export function TransactionsPage({
       )}
 
       <section className={shared.card}>
-        {/* Search + date-range + type/category/visibility filters */}
+        {/* Minimal, user-friendly toolbar: Search + Date range + Filters popover */}
         <div
           style={{
             display: 'flex',
@@ -274,10 +307,10 @@ export function TransactionsPage({
             justifyContent: 'space-between',
             gap: 10,
             flexWrap: 'wrap',
-            marginBottom: 16,
+            marginBottom: 14,
           }}
         >
-          <div style={{ position: 'relative', flex: '1 1 210px', maxWidth: 280 }}>
+          <div style={{ position: 'relative', flex: '1 1 220px', maxWidth: 300 }}>
             <Search
               size={14}
               color="#7D8B84"
@@ -290,7 +323,7 @@ export function TransactionsPage({
                 setPage(1);
                 setSearch(e.target.value);
               }}
-              placeholder="Search title, category, note, or method..."
+              placeholder="Search title, category, or note..."
               style={{
                 width: '100%',
                 padding: '7.5px 10px 7.5px 32px',
@@ -391,75 +424,248 @@ export function TransactionsPage({
               </div>
             )}
 
-            <select
-              aria-label="Filter by type"
-              value={kindFilter}
-              onChange={(e) => {
-                setPage(1);
-                setKindFilter(e.target.value as 'all' | TransactionKind);
-              }}
-              style={{
-                padding: '7px 10px',
-                borderRadius: 8,
-                border: '1px solid #E7E5DE',
-                background: '#FAFAF7',
-                fontSize: 12.5,
-              }}
-            >
-              <option value="all">All types</option>
-              <option value="expense">Expenses</option>
-              <option value="income">Income</option>
-              <option value="goal_contribution">Savings</option>
-            </select>
-
-            <select
-              aria-label="Filter by category"
-              value={categoryFilter}
-              onChange={(e) => {
-                setPage(1);
-                setCategoryFilter(e.target.value);
-              }}
-              style={{
-                padding: '7px 10px',
-                borderRadius: 8,
-                border: '1px solid #E7E5DE',
-                background: '#FAFAF7',
-                fontSize: 12.5,
-              }}
-            >
-              <option value="all">All categories</option>
-              {categories.map((c) => (
-                <option key={c} value={c}>
-                  {c}
-                </option>
-              ))}
-            </select>
-
-            {space === 'personal' && (
-              <select
-                aria-label="Filter by visibility"
-                value={visibilityFilter}
-                onChange={(e) => {
-                  setPage(1);
-                  setVisibilityFilter(e.target.value as 'all' | Visibility);
-                }}
+            <div ref={filterWrapRef} style={{ position: 'relative' }}>
+              <button
+                type="button"
+                onClick={() => setFiltersOpen((prev) => !prev)}
+                aria-expanded={filtersOpen}
                 style={{
-                  padding: '7px 10px',
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  gap: 7,
+                  padding: '6.5px 11px',
                   borderRadius: 8,
-                  border: '1px solid #E7E5DE',
-                  background: '#FAFAF7',
+                  border:
+                    activeFilterCount > 0 || filtersOpen
+                      ? '1px solid #1F5744'
+                      : '1px solid #E7E5DE',
+                  background: activeFilterCount > 0 ? '#E8F1EC' : '#FAFAF7',
+                  color: activeFilterCount > 0 ? '#1F5744' : '#1A2922',
                   fontSize: 12.5,
+                  fontWeight: 600,
                 }}
               >
-                <option value="all">All visibility</option>
-                <option value="personal">{t.personalBadge}</option>
-                <option value="shared">{t.sharedBadge}</option>
-              </select>
+                <SlidersHorizontal size={13} />
+                <span>Filters</span>
+                {activeFilterCount > 0 && (
+                  <span
+                    className="tabular-nums"
+                    style={{
+                      padding: '1px 6px',
+                      borderRadius: 999,
+                      background: '#1F5744',
+                      color: '#FFFFFF',
+                      fontSize: 11,
+                      fontWeight: 700,
+                    }}
+                  >
+                    {activeFilterCount}
+                  </span>
+                )}
+              </button>
+
+              {filtersOpen && (
+                <div
+                  style={{
+                    position: 'absolute',
+                    right: 0,
+                    top: 'calc(100% + 6px)',
+                    width: 280,
+                    padding: 14,
+                    borderRadius: 12,
+                    background: '#FFFFFF',
+                    border: '1px solid #E2DFD6',
+                    boxShadow: '0 10px 26px rgba(26, 41, 34, 0.12)',
+                    zIndex: 30,
+                    display: 'flex',
+                    flexDirection: 'column',
+                    gap: 12,
+                  }}
+                >
+                  <div
+                    style={{
+                      display: 'flex',
+                      alignItems: 'center',
+                      justifyContent: 'space-between',
+                    }}
+                  >
+                    <span style={{ fontSize: 12.5, fontWeight: 700, color: '#1A2922' }}>
+                      Filter transactions
+                    </span>
+                    {activeFilterCount > 0 && (
+                      <button
+                        type="button"
+                        onClick={resetAllFilters}
+                        style={{ fontSize: 11.5, fontWeight: 600, color: '#1F5744' }}
+                      >
+                        Reset
+                      </button>
+                    )}
+                  </div>
+
+                  <div>
+                    <div
+                      style={{
+                        fontSize: 11,
+                        fontWeight: 600,
+                        color: '#7D8B84',
+                        marginBottom: 6,
+                        textTransform: 'uppercase',
+                        letterSpacing: '0.05em',
+                      }}
+                    >
+                      Type
+                    </div>
+                    <div style={{ display: 'flex', flexWrap: 'wrap', gap: 5 }}>
+                      {(
+                        [
+                          { id: 'all', label: 'All' },
+                          { id: 'expense', label: 'Expenses' },
+                          { id: 'income', label: 'Income' },
+                          { id: 'goal_contribution', label: 'Goals' },
+                        ] as const
+                      ).map((opt) => {
+                        const active = kindFilter === opt.id;
+                        return (
+                          <button
+                            key={opt.id}
+                            type="button"
+                            onClick={() => {
+                              setPage(1);
+                              setKindFilter(opt.id);
+                            }}
+                            style={{
+                              padding: '5px 10px',
+                              borderRadius: 999,
+                              fontSize: 12,
+                              fontWeight: active ? 600 : 500,
+                              border: active ? '1px solid #1F5744' : '1px solid #E7E5DE',
+                              background: active ? '#E8F1EC' : '#FAFAF7',
+                              color: active ? '#1F5744' : '#56655E',
+                            }}
+                          >
+                            {opt.label}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+
+                  <div>
+                    <label
+                      htmlFor="tx-filter-cat"
+                      style={{
+                        display: 'block',
+                        fontSize: 11,
+                        fontWeight: 600,
+                        color: '#7D8B84',
+                        marginBottom: 6,
+                        textTransform: 'uppercase',
+                        letterSpacing: '0.05em',
+                      }}
+                    >
+                      Category
+                    </label>
+                    <select
+                      id="tx-filter-cat"
+                      value={categoryFilter}
+                      onChange={(e) => {
+                        setPage(1);
+                        setCategoryFilter(e.target.value);
+                      }}
+                      style={{
+                        width: '100%',
+                        padding: '7px 9px',
+                        borderRadius: 8,
+                        border: '1px solid #E7E5DE',
+                        background: '#FAFAF7',
+                        fontSize: 12.5,
+                      }}
+                    >
+                      <option value="all">All categories</option>
+                      {categories.map((c) => (
+                        <option key={c} value={c}>
+                          {c}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+
+                  {space === 'personal' && (
+                    <div>
+                      <div
+                        style={{
+                          fontSize: 11,
+                          fontWeight: 600,
+                          color: '#7D8B84',
+                          marginBottom: 6,
+                          textTransform: 'uppercase',
+                          letterSpacing: '0.05em',
+                        }}
+                      >
+                        Visibility
+                      </div>
+                      <div style={{ display: 'flex', flexWrap: 'wrap', gap: 5 }}>
+                        {(
+                          [
+                            { id: 'all', label: 'All' },
+                            { id: 'personal', label: t.personalBadge },
+                            { id: 'shared', label: t.sharedBadge },
+                          ] as const
+                        ).map((opt) => {
+                          const active = visibilityFilter === opt.id;
+                          return (
+                            <button
+                              key={opt.id}
+                              type="button"
+                              onClick={() => {
+                                setPage(1);
+                                setVisibilityFilter(opt.id);
+                              }}
+                              style={{
+                                padding: '5px 10px',
+                                borderRadius: 999,
+                                fontSize: 12,
+                                fontWeight: active ? 600 : 500,
+                                border: active ? '1px solid #1F5744' : '1px solid #E7E5DE',
+                                background: active ? '#E8F1EC' : '#FAFAF7',
+                                color: active ? '#1F5744' : '#56655E',
+                              }}
+                            >
+                              {opt.label}
+                            </button>
+                          );
+                        })}
+                      </div>
+                    </div>
+                  )}
+                </div>
+              )}
+            </div>
+
+            {activeFilterCount > 0 && (
+              <button
+                type="button"
+                onClick={resetAllFilters}
+                title="Clear active filters"
+                style={{
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  gap: 4,
+                  padding: '6px 8px',
+                  borderRadius: 8,
+                  fontSize: 12,
+                  color: '#56655E',
+                }}
+              >
+                <X size={12} />
+                <span>Clear</span>
+              </button>
             )}
           </div>
         </div>
 
-        {/* Optional single compact summary ONLY when filtered to a single day */}
+        {/* Single compact summary ONLY when filtered to a single day */}
         {singleDayTotals && (
           <div
             className="tabular-nums"
@@ -497,266 +703,292 @@ export function TransactionsPage({
           </div>
         )}
 
-        {/* Chronological list grouped by clean date separators (no repeated summary rows) */}
-        {groupedByDate.length === 0 ? (
+        {/* Clean table list with dedicated Date column and 3-dot row menu */}
+        {paginatedFiltered.length === 0 ? (
           <div style={{ padding: '28px 8px', textAlign: 'center', color: '#7D8B84' }}>
             <p>No matching transactions for {activeRangeLabel}.</p>
-            {dateRange.mode !== 'all' && (
+            {(dateRange.mode !== 'all' || activeFilterCount > 0 || search.trim()) && (
               <button
                 type="button"
                 className={shared.secondaryBtn}
                 style={{ marginTop: 10 }}
-                onClick={() => handleDateModeChange('all')}
+                onClick={() => {
+                  handleDateModeChange('all');
+                  resetAllFilters();
+                  setSearch('');
+                }}
               >
-                Show all dates
+                Reset filters
               </button>
             )}
           </div>
         ) : (
-          <div style={{ display: 'flex', flexDirection: 'column', gap: 18 }}>
-            {groupedByDate.map(([dateIso, items]) => (
-              <div key={dateIso}>
-                <div
-                  style={{
-                    fontSize: 12,
-                    fontWeight: 700,
-                    color: '#56655E',
-                    padding: '4px 0 8px',
-                    borderBottom: '1px solid #E7E5DE',
-                  }}
-                >
-                  {formatDateSeparator(dateIso, todayIso, language, country)}
-                </div>
+          <div>
+            <div className={styles.txHeader}>
+              <span>Transaction</span>
+              <span>Date</span>
+              <span>Category</span>
+              <span>Method</span>
+              <span>Visibility</span>
+              <span style={{ textAlign: 'right' }}>Amount</span>
+              <span />
+            </div>
 
-                {items.map((tx) => {
-                  const isOwn = tx.payerId === currentUserId;
-                  const isIncome = tx.kind === 'income';
-                  const isGoalContribution = tx.kind === 'goal_contribution';
-                  const isTransfer = tx.kind === 'transfer';
-                  const confirming = confirmDeleteId === tx.id;
-                  const linkedGoal =
-                    isGoalContribution && tx.linkedGoalId
-                      ? goals.find((g) => g.id === tx.linkedGoalId)
-                      : undefined;
-                  const goalLabel = linkedGoal?.title ?? tx.title;
-                  const visual = resolveCategoryVisual(tx.category, customCategories);
-                  const CatIcon = getIconComponent(visual.icon);
+            {paginatedFiltered.map((tx) => {
+              const isOwn = tx.payerId === currentUserId;
+              const isIncome = tx.kind === 'income';
+              const isGoalContribution = tx.kind === 'goal_contribution';
+              const isTransfer = tx.kind === 'transfer';
+              const linkedGoal =
+                isGoalContribution && tx.linkedGoalId
+                  ? goals.find((g) => g.id === tx.linkedGoalId)
+                  : undefined;
+              const goalLabel = linkedGoal?.title ?? tx.title;
+              const visual = resolveCategoryVisual(tx.category, customCategories);
+              const CatIcon = getIconComponent(visual.icon);
+              const isMenuOpen = openMenuTxId === tx.id;
+              const subDetails = [
+                isTransfer ? 'Account transfer' : null,
+                space === 'household'
+                  ? isIncome
+                    ? `Added by ${tx.payerName}`
+                    : isGoalContribution
+                      ? `Goals · ${tx.payerName}`
+                      : isTransfer
+                        ? `Transfer · ${tx.payerName}`
+                        : `Paid by ${tx.payerName}`
+                  : null,
+                tx.note ?? null,
+              ].filter(Boolean);
 
-                  return (
-                    <div key={tx.id} className={styles.txRow}>
-                      <div style={{ minWidth: 0 }}>
-                        <button
-                          type="button"
-                          onClick={() => isOwn && onEditTransaction(tx)}
-                          style={{
-                            textAlign: 'left',
-                            cursor: isOwn ? 'pointer' : 'default',
-                            maxWidth: '100%',
-                          }}
-                          title={isOwn ? 'Click to view or edit entry' : undefined}
-                        >
-                          <div style={{ fontSize: 13.5, fontWeight: 600, color: '#1A2922' }}>
-                            {isGoalContribution ? `Savings · ${goalLabel}` : tx.title}
-                          </div>
-                        </button>
-                        <div style={{ fontSize: 12, color: '#56655E', marginTop: 1 }}>
-                          <span>
-                            {formatLocalizedDate(tx.occurredOn, language, country, {
-                              includeYear: true,
-                            })}
-                          </span>
-                          {isTransfer && <span> · Account transfer (excluded from Income/Expenses)</span>}
-                          {space === 'household' && (
-                            <span>
-                              {' '}
-                              ·{' '}
-                              {isIncome
-                                ? `Added by ${tx.payerName}`
-                                : isGoalContribution
-                                  ? `Savings · ${tx.payerName}`
-                                  : isTransfer
-                                    ? `Transfer · ${tx.payerName}`
-                                    : `Household expense · Paid by ${tx.payerName}`}
-                            </span>
-                          )}
-                          {tx.note ? <span> · {tx.note}</span> : null}
-                          {tx.recurring && tx.recurring !== 'none' && (
-                            <span
-                              style={{
-                                display: 'inline-flex',
-                                alignItems: 'center',
-                                gap: 3,
-                                marginLeft: 6,
-                                color: '#1F5744',
-                                fontWeight: 600,
-                              }}
-                            >
-                              <Repeat size={11} />
-                              <span>{tx.recurring}</span>
-                            </span>
-                          )}
-                        </div>
-                      </div>
-
+              return (
+                <div key={tx.id} className={styles.txRow}>
+                  {/* Title & concise subtext (date lives in its own column) */}
+                  <div style={{ minWidth: 0 }}>
+                    <button
+                      type="button"
+                      onClick={() => isOwn && onEditTransaction(tx)}
+                      style={{
+                        textAlign: 'left',
+                        cursor: isOwn ? 'pointer' : 'default',
+                        maxWidth: '100%',
+                      }}
+                      title={isOwn ? 'Click to view or edit entry' : undefined}
+                    >
                       <div
                         style={{
-                          display: 'inline-flex',
-                          alignItems: 'center',
-                          gap: 7,
-                          fontSize: 12.5,
-                          color: isGoalContribution ? '#2B8073' : '#1A2922',
-                          fontWeight: isGoalContribution ? 600 : 500,
-                        }}
-                      >
-                        <CatIcon size={14} color={visual.color} style={{ flexShrink: 0 }} />
-                        <span>{isGoalContribution ? 'Savings' : tx.category}</span>
-                      </div>
-
-                      <div style={{ fontSize: 12.5, color: '#7D8B84' }}>
-                        {tx.paymentMethod ?? '—'}
-                      </div>
-
-                      <div>
-                        <button
-                          type="button"
-                          disabled={!isOwn}
-                          onClick={() => isOwn && onRequestToggleVisibility(tx)}
-                          className={
-                            tx.visibility === 'shared' ? shared.badgeShared : shared.badgePersonal
-                          }
-                          title={
-                            isOwn ? 'Click to change Personal / Shared' : 'Shared by household member'
-                          }
-                          style={{ cursor: isOwn ? 'pointer' : 'default' }}
-                        >
-                          {tx.visibility === 'shared' ? <Users size={11} /> : <Lock size={11} />}
-                          <span>
-                            {tx.visibility === 'shared' ? t.sharedBadge : t.personalBadge}
-                          </span>
-                          {isOwn && (
-                            <span style={{ opacity: 0.7, marginLeft: 2 }}>
-                              {tx.visibility === 'shared' ? (
-                                <Eye size={10} />
-                              ) : (
-                                <EyeOff size={10} />
-                              )}
-                            </span>
-                          )}
-                        </button>
-                      </div>
-
-                      <div
-                        className="tabular-nums"
-                        style={{
-                          textAlign: 'right',
                           fontSize: 13.5,
                           fontWeight: 600,
-                          color: isIncome
-                            ? '#1F5744'
-                            : isGoalContribution
-                              ? '#2B8073'
-                              : isTransfer
-                                ? '#356E8E'
-                                : '#1A2922',
+                          color: '#1A2922',
                           whiteSpace: 'nowrap',
-                          minWidth: 82,
+                          overflow: 'hidden',
+                          textOverflow: 'ellipsis',
                         }}
                       >
-                        {isGoalContribution || isTransfer
-                          ? formatMoney(tx.amount, currency)
-                          : formatMoney(tx.amount, currency, {
-                              signed: true,
-                              positive: isIncome,
-                            })}
+                        {isGoalContribution ? `Goals · ${goalLabel}` : tx.title}
                       </div>
-
-                      <div>
-                        {isOwn ? (
-                          <button
-                            type="button"
-                            onClick={() => onEditTransaction(tx)}
-                            title="Edit entry"
+                    </button>
+                    {(subDetails.length > 0 || (tx.recurring && tx.recurring !== 'none')) && (
+                      <div style={{ fontSize: 12, color: '#7D8B84', marginTop: 1 }}>
+                        <span>{subDetails.join(' · ')}</span>
+                        {tx.recurring && tx.recurring !== 'none' && (
+                          <span
                             style={{
-                              padding: '4px 8px',
-                              borderRadius: 6,
-                              color: '#56655E',
-                              fontSize: 12,
-                              fontWeight: 600,
                               display: 'inline-flex',
                               alignItems: 'center',
-                              gap: 4,
+                              gap: 3,
+                              marginLeft: subDetails.length > 0 ? 6 : 0,
+                              color: '#1F5744',
+                              fontWeight: 600,
                             }}
                           >
-                            <Pencil size={13} />
-                            <span>Edit</span>
-                          </button>
-                        ) : (
-                          <span style={{ fontSize: 11.5, color: '#7D8B84' }}>View only</span>
+                            <Repeat size={11} />
+                            <span>{tx.recurring}</span>
+                          </span>
                         )}
                       </div>
+                    )}
+                  </div>
 
-                      <div>
-                        {isOwn ? (
-                          confirming ? (
-                            <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
-                              <button
-                                type="button"
-                                onClick={() => {
-                                  onDeleteTransaction(tx.id);
-                                  setConfirmDeleteId(null);
-                                }}
-                                style={{
-                                  padding: '4px 8px',
-                                  borderRadius: 6,
-                                  background: '#F8ECE8',
-                                  color: '#A75848',
-                                  fontSize: 11.5,
-                                  fontWeight: 700,
-                                }}
-                              >
-                                Confirm
-                              </button>
-                              <button
-                                type="button"
-                                onClick={() => setConfirmDeleteId(null)}
-                                style={{
-                                  padding: '4px 6px',
-                                  fontSize: 11.5,
-                                  color: '#56655E',
-                                }}
-                              >
-                                Cancel
-                              </button>
-                            </span>
-                          ) : (
+                  {/* Dedicated Date column */}
+                  <div className="tabular-nums" style={{ fontSize: 12.5, color: '#56655E' }}>
+                    {formatLocalizedDate(tx.occurredOn, language, country, {
+                      includeYear: true,
+                    })}
+                  </div>
+
+                  {/* Category */}
+                  <div
+                    style={{
+                      display: 'inline-flex',
+                      alignItems: 'center',
+                      gap: 7,
+                      fontSize: 12.5,
+                      color: isGoalContribution ? '#2B8073' : '#1A2922',
+                      fontWeight: isGoalContribution ? 600 : 500,
+                    }}
+                  >
+                    <CatIcon size={14} color={visual.color} style={{ flexShrink: 0 }} />
+                    <span>{isGoalContribution ? 'Goals' : tx.category}</span>
+                  </div>
+
+                  {/* Payment method */}
+                  <div style={{ fontSize: 12.5, color: '#7D8B84' }}>
+                    {tx.paymentMethod ?? '—'}
+                  </div>
+
+                  {/* Visibility */}
+                  <div>
+                    <button
+                      type="button"
+                      disabled={!isOwn}
+                      onClick={() => isOwn && onRequestToggleVisibility(tx)}
+                      className={
+                        tx.visibility === 'shared' ? shared.badgeShared : shared.badgePersonal
+                      }
+                      title={
+                        isOwn ? 'Click to change Personal / Shared' : 'Shared by household member'
+                      }
+                      style={{ cursor: isOwn ? 'pointer' : 'default' }}
+                    >
+                      {tx.visibility === 'shared' ? <Users size={11} /> : <Lock size={11} />}
+                      <span>{tx.visibility === 'shared' ? t.sharedBadge : t.personalBadge}</span>
+                      {isOwn && (
+                        <span style={{ opacity: 0.7, marginLeft: 2 }}>
+                          {tx.visibility === 'shared' ? <Eye size={10} /> : <EyeOff size={10} />}
+                        </span>
+                      )}
+                    </button>
+                  </div>
+
+                  {/* Amount */}
+                  <div
+                    className="tabular-nums"
+                    style={{
+                      textAlign: 'right',
+                      fontSize: 13.5,
+                      fontWeight: 600,
+                      color: isIncome
+                        ? '#1F5744'
+                        : isGoalContribution
+                          ? '#2B8073'
+                          : isTransfer
+                            ? '#356E8E'
+                            : '#1A2922',
+                      whiteSpace: 'nowrap',
+                      minWidth: 82,
+                    }}
+                  >
+                    {isGoalContribution || isTransfer
+                      ? formatMoney(tx.amount, currency)
+                      : formatMoney(tx.amount, currency, {
+                          signed: true,
+                          positive: isIncome,
+                        })}
+                  </div>
+
+                  {/* 3-dots action menu (Edit & Delete with icons) */}
+                  <div data-tx-menu style={{ position: 'relative', justifySelf: 'end' }}>
+                    {isOwn ? (
+                      <>
+                        <button
+                          type="button"
+                          onClick={() => setOpenMenuTxId(isMenuOpen ? null : tx.id)}
+                          aria-label={`Actions for ${tx.title}`}
+                          aria-expanded={isMenuOpen}
+                          style={{
+                            width: 30,
+                            height: 30,
+                            borderRadius: 7,
+                            display: 'grid',
+                            placeItems: 'center',
+                            color: '#56655E',
+                            background: isMenuOpen ? '#F4F3EE' : 'transparent',
+                          }}
+                        >
+                          <MoreHorizontal size={16} />
+                        </button>
+
+                        {isMenuOpen && (
+                          <div
+                            role="menu"
+                            style={{
+                              position: 'absolute',
+                              right: 0,
+                              top: 'calc(100% + 4px)',
+                              minWidth: 132,
+                              padding: 4,
+                              borderRadius: 9,
+                              background: '#FFFFFF',
+                              border: '1px solid #E2DFD6',
+                              boxShadow: '0 8px 20px rgba(26, 41, 34, 0.12)',
+                              zIndex: 25,
+                              display: 'flex',
+                              flexDirection: 'column',
+                              gap: 2,
+                            }}
+                          >
                             <button
                               type="button"
-                              onClick={() => setConfirmDeleteId(tx.id)}
-                              title="Remove entry"
+                              role="menuitem"
+                              onClick={() => {
+                                setOpenMenuTxId(null);
+                                onEditTransaction(tx);
+                              }}
                               style={{
-                                padding: 5,
+                                display: 'flex',
+                                alignItems: 'center',
+                                gap: 8,
+                                padding: '7px 10px',
                                 borderRadius: 6,
-                                color: '#A75848',
+                                fontSize: 12.5,
+                                fontWeight: 500,
+                                color: '#1A2922',
+                                textAlign: 'left',
                               }}
                             >
-                              <Trash2 size={14} />
+                              <Pencil size={13.5} color="#56655E" />
+                              <span>Edit</span>
                             </button>
-                          )
-                        ) : (
-                          <span style={{ fontSize: 11.5, color: '#7D8B84' }}>—</span>
+                            <button
+                              type="button"
+                              role="menuitem"
+                              onClick={() => {
+                                setOpenMenuTxId(null);
+                                onDeleteTransaction(tx.id);
+                              }}
+                              style={{
+                                display: 'flex',
+                                alignItems: 'center',
+                                gap: 8,
+                                padding: '7px 10px',
+                                borderRadius: 6,
+                                fontSize: 12.5,
+                                fontWeight: 500,
+                                color: '#A75848',
+                                textAlign: 'left',
+                              }}
+                            >
+                              <Trash2 size={13.5} color="#A75848" />
+                              <span>Delete</span>
+                            </button>
+                          </div>
                         )}
-                      </div>
-                    </div>
-                  );
-                })}
-              </div>
-            ))}
+                      </>
+                    ) : (
+                      <span style={{ fontSize: 11.5, color: '#7D8B84' }}>—</span>
+                    )}
+                  </div>
+                </div>
+              );
+            })}
           </div>
         )}
 
         <Pagination
           currentPage={safePage}
           totalItems={filtered.length}
+          pageSize={pageSize}
           onPageChange={setPage}
         />
       </section>

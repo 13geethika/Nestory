@@ -58,6 +58,7 @@ import type {
   SpaceKind,
   SplitMethod,
   Transaction,
+  TransactionKind,
   UserCategory,
 } from './types/finance';
 import { Sidebar } from './components/Sidebar';
@@ -81,9 +82,9 @@ import styles from './App.module.css';
 const DEFAULT_OVERVIEW_WIDGETS: OverviewWidgetConfig[] = [
   { id: 'summary', enabled: true },
   { id: 'expense_pie', enabled: true },
+  { id: 'goal_preview', enabled: true },
   { id: 'recent_tx', enabled: true },
   { id: 'budget_preview', enabled: false },
-  { id: 'goal_preview', enabled: false },
   { id: 'splits_preview', enabled: false },
 ];
 
@@ -122,6 +123,7 @@ export function App() {
     startIso: '2026-11-01',
     endIso: todayIso,
   });
+  const [txKindFilter, setTxKindFilter] = useState<'all' | TransactionKind>('all');
 
   const [overviewWidgets, setOverviewWidgets] = useState<OverviewWidgetConfig[]>(
     DEFAULT_OVERVIEW_WIDGETS
@@ -330,9 +332,8 @@ export function App() {
   const scopedGoals = useMemo(
     () =>
       goals.filter((g) => {
-        if (g.scope !== space) return false;
         if (space === 'personal') return g.ownerId === currentUser.id;
-        return g.householdId === activeHousehold?.id;
+        return g.scope === 'household' && g.householdId === activeHousehold?.id;
       }),
     [goals, space, currentUser.id, activeHousehold?.id]
   );
@@ -895,6 +896,42 @@ export function App() {
     setPendingShareTx(null);
   };
 
+  const handleToggleGoalVisibility = (goalId: string, householdId?: string) => {
+    const target = goals.find((g) => g.id === goalId);
+    if (!target) return;
+
+    const nextScope: SpaceKind = householdId
+      ? 'household'
+      : target.scope === 'household'
+        ? 'personal'
+        : 'household';
+    const nextHouseholdId =
+      nextScope === 'household'
+        ? householdId ?? activeHousehold?.id ?? memberHouseholds[0]?.id
+        : undefined;
+
+    if (nextScope === 'household' && !nextHouseholdId) return;
+
+    setGoals((prev) =>
+      prev.map((g) =>
+        g.id === goalId ? { ...g, scope: nextScope, householdId: nextHouseholdId } : g
+      )
+    );
+
+    const nextVisibility = nextScope === 'household' ? 'shared' : 'personal';
+    setTransactions((prev) =>
+      prev.map((tx) => {
+        if (tx.linkedGoalId !== goalId) return tx;
+        void updateTransactionVisibilityInSupabase(tx.id, nextVisibility);
+        return {
+          ...tx,
+          visibility: nextVisibility,
+          householdId: nextHouseholdId,
+        };
+      })
+    );
+  };
+
   const handleSendInvite = (email: string, role: 'member' | 'owner') => {
     if (!activeHousehold) return;
     const inv: Invitation = {
@@ -1044,12 +1081,19 @@ export function App() {
     title: string;
     targetAmount: number;
     targetDate?: string;
+    scope: SpaceKind;
+    householdId?: string;
   }): SavingsGoal => {
+    const resolvedHouseholdId =
+      draft.scope === 'household'
+        ? draft.householdId ?? activeHousehold?.id ?? memberHouseholds[0]?.id
+        : undefined;
+    const resolvedScope: SpaceKind = resolvedHouseholdId ? draft.scope : 'personal';
     const newGoal: SavingsGoal = {
       id: `sg-${Date.now()}`,
-      householdId: space === 'household' ? activeHousehold?.id : undefined,
+      householdId: resolvedHouseholdId,
       ownerId: currentUser.id,
-      scope: space,
+      scope: resolvedScope,
       title: draft.title,
       targetAmount: draft.targetAmount,
       timeframe: 'target_date',
@@ -1057,7 +1101,7 @@ export function App() {
       contributions: [],
     };
     setGoals((prev) => [newGoal, ...prev]);
-    void createGoalInSupabase(activeHousehold?.id, newGoal, activeCurrency);
+    void createGoalInSupabase(resolvedHouseholdId ?? activeHousehold?.id, newGoal, activeCurrency);
     return newGoal;
   };
 
@@ -1166,7 +1210,12 @@ export function App() {
         activeHousehold={activeHousehold}
         onOpenHouseholdAction={() => setHouseholdActionOpen(true)}
         activePage={activePage}
-        onSelectPage={setActivePage}
+        onSelectPage={(page) => {
+          if (page === 'transactions') {
+            setTxKindFilter('all');
+          }
+          setActivePage(page);
+        }}
         currentUser={currentUser}
         allUsers={users}
         onSwitchUser={handleSwitchUser}
@@ -1268,7 +1317,16 @@ export function App() {
               widgets={overviewWidgets}
               onOpenCustomize={() => setCustomizeOpen(true)}
               onResetWidgets={handleResetWidgets}
-              onNavigate={setActivePage}
+              onNavigate={(page) => {
+                if (page === 'transactions') {
+                  setTxKindFilter('all');
+                }
+                setActivePage(page);
+              }}
+              onOpenAllExpenses={() => {
+                setTxKindFilter('expense');
+                setActivePage('transactions');
+              }}
               onEditTransaction={(tx) => {
                 setEditingTx(tx);
                 setTxModalOpen(true);
@@ -1285,6 +1343,8 @@ export function App() {
               customCategories={customCategories}
               dateRange={txDateRange}
               onChangeDateRange={setTxDateRange}
+              kindFilter={txKindFilter}
+              onChangeKindFilter={setTxKindFilter}
               currency={activeCurrency}
               country={activeCountry}
               language={currentUser.language}
@@ -1321,11 +1381,14 @@ export function App() {
             <GoalsPage
               space={space}
               householdName={activeHousehold?.name}
+              households={memberHouseholds}
+              activeHousehold={activeHousehold}
               currency={activeCurrency}
               country={activeCountry}
               language={currentUser.language}
               currentUser={currentUser}
               goals={scopedGoals}
+              onToggleGoalVisibility={handleToggleGoalVisibility}
               onOpenAddSavings={(goalId) => {
                 setEditingTx(null);
                 setTxInitialKind('goal_contribution');
@@ -1445,7 +1508,8 @@ export function App() {
           open={newGoalOpen}
           onClose={() => setNewGoalOpen(false)}
           space={space}
-          householdId={activeHousehold?.id}
+          households={memberHouseholds}
+          activeHousehold={activeHousehold}
           currentUser={currentUser}
           currency={activeCurrency}
           onAddGoal={handleAddGoal}

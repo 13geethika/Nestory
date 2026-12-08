@@ -1,7 +1,6 @@
 import { useMemo, useState } from 'react';
 import {
   ArrowRight,
-  Lock,
   PiggyBank,
   SlidersHorizontal,
   Users,
@@ -32,7 +31,6 @@ import type {
   UserCategory,
 } from '../types/finance';
 import { CategorySpendingPie } from './CategorySpendingPie';
-import { Pagination } from './Pagination';
 import { PeriodControl } from './PeriodControl';
 import shared from './SharedStyles.module.css';
 import styles from './OverviewPage.module.css';
@@ -63,6 +61,7 @@ interface OverviewPageProps {
   onOpenCustomize: () => void;
   onResetWidgets: () => void;
   onNavigate: (page: NavPage) => void;
+  onOpenAllExpenses?: () => void;
   onEditTransaction: (tx: Transaction) => void;
 }
 
@@ -98,11 +97,11 @@ export function OverviewPage({
   onOpenCustomize,
   onResetWidgets,
   onNavigate,
+  onOpenAllExpenses,
   onEditTransaction,
 }: OverviewPageProps) {
   const [householdChartMode, setHouseholdChartMode] = useState<'household' | 'splits'>('household');
   const [selectedSliceName, setSelectedSliceName] = useState<string | null>(null);
-  const [txPage, setTxPage] = useState(1);
   const t = getTranslations(language);
   const period = periodSelection.granularity;
 
@@ -125,14 +124,6 @@ export function OverviewPage({
 
   const periodExpensesOnly = useMemo(
     () => periodTransactions.filter((tx) => tx.kind === 'expense'),
-    [periodTransactions]
-  );
-
-  const periodExpensesAndGoals = useMemo(
-    () =>
-      periodTransactions.filter(
-        (tx) => tx.kind === 'expense' || tx.kind === 'goal_contribution'
-      ),
     [periodTransactions]
   );
 
@@ -174,17 +165,11 @@ export function OverviewPage({
       });
   }, [space, activeHousehold, expenseGroups, currentUserId]);
 
-  const pageSize = 10;
   const isCategoryFiltered = categoryFilteredTransactions !== null;
   const displaySourceTransactions = isCategoryFiltered
     ? categoryFilteredTransactions
-    : periodExpensesAndGoals.slice(0, 4);
-  const totalTxPages = Math.max(1, Math.ceil(displaySourceTransactions.length / pageSize));
-  const safeTxPage = Math.min(txPage, totalTxPages);
-  const pagedTransactions = displaySourceTransactions.slice(
-    (safeTxPage - 1) * pageSize,
-    safeTxPage * pageSize
-  );
+    : periodExpensesOnly.slice(0, 3);
+  const pagedTransactions = displaySourceTransactions;
 
   const topTwoBudgets = metrics.categoryBudgets.slice(0, 2);
   const todayIso = getTodayLocalIso();
@@ -211,29 +196,28 @@ export function OverviewPage({
     (w) => w.enabled && (space === 'household' || w.id !== 'splits_preview')
   );
 
-  const renderWidgetCard = (id: OverviewWidgetConfig['id']) => {
+  const renderWidgetCard = (
+    id: OverviewWidgetConfig['id'],
+    cardStyle?: React.CSSProperties
+  ) => {
     if (id === 'expense_pie') {
       return (
-        <article
-          key={id}
-          className={shared.card}
-          style={{ display: 'flex', flexDirection: 'column', justifyContent: 'space-between' }}
-        >
-          <div>
-            <div className={shared.cardHeader} style={{ flexWrap: 'wrap', gap: 10 }}>
-              <div>
-                <h2 className={shared.cardTitle}>
-                  {showSplitsPie
-                    ? `Split expenses · ${activePeriodLabel}`
-                    : `Money out and set aside · ${activePeriodLabel}`}
-                </h2>
-                <p className={shared.cardSubtitle}>
-                  {showSplitsPie
-                    ? `Shared group expenses in ${activeHousehold?.currency ?? currency}`
-                    : `Expenses and goal savings for ${activePeriodLabel}`}
-                </p>
-              </div>
+        <article key={id} className={shared.card} style={cardStyle}>
+          <div className={shared.cardHeader} style={{ flexWrap: 'wrap', gap: 10 }}>
+            <div>
+              <h2 className={shared.cardTitle}>
+                {showSplitsPie
+                  ? `Split expenses · ${activePeriodLabel}`
+                  : `Category breakdown · ${activePeriodLabel}`}
+              </h2>
+              <p className={shared.cardSubtitle}>
+                {showSplitsPie
+                  ? `Shared group expenses in ${activeHousehold?.currency ?? currency}`
+                  : `Expenses and goals for ${activePeriodLabel}`}
+              </p>
+            </div>
 
+            <div style={{ display: 'inline-flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
               {space === 'household' && splitPie.slices.length > 0 && (
                 <div
                   className={`${styles.segmented} ${styles.segmentedCompact}`}
@@ -248,7 +232,6 @@ export function OverviewPage({
                     onClick={() => {
                       setHouseholdChartMode('household');
                       setSelectedSliceName(null);
-                      setTxPage(1);
                     }}
                   >
                     Household expenses
@@ -261,223 +244,200 @@ export function OverviewPage({
                     onClick={() => {
                       setHouseholdChartMode('splits');
                       setSelectedSliceName(null);
-                      setTxPage(1);
                     }}
                   >
                     Split expenses
                   </button>
                 </div>
               )}
+
+              <button
+                type="button"
+                className={shared.linkAction}
+                onClick={() => onNavigate(showSplitsPie ? 'splits' : 'reports')}
+              >
+                <span>{showSplitsPie ? 'Open splits' : 'Detailed report'}</span>
+                <ArrowRight size={14} />
+              </button>
             </div>
-
-            <CategorySpendingPie
-              slices={activePieSlices}
-              totalExpenses={activePieTotal}
-              currency={currency}
-              measureLabel={showSplitsPie ? 'split expenses' : 'money out and set aside'}
-              compact={false}
-              customCategories={customCategories}
-              selectedSliceName={activeSelectedSlice?.name ?? null}
-              onSelectSlice={
-                showSplitsPie
-                  ? undefined
-                  : (slice) => {
-                      setTxPage(1);
-                      setSelectedSliceName((prev) => (prev === slice.name ? null : slice.name));
-                    }
-              }
-            />
           </div>
 
-          <div className={styles.cardFooterLink}>
-            <span>
-              {showSplitsPie
-                ? 'Small split groups grouped under Other'
-                : 'Click a slice to inspect its transactions'}
-            </span>
-            <button
-              type="button"
-              className={shared.linkAction}
-              onClick={() => onNavigate(showSplitsPie ? 'splits' : 'reports')}
-            >
-              <span>{showSplitsPie ? 'Open splits' : 'Detailed report'}</span>
-              <ArrowRight size={14} />
-            </button>
-          </div>
+          <CategorySpendingPie
+            slices={activePieSlices}
+            totalExpenses={activePieTotal}
+            currency={currency}
+            measureLabel={showSplitsPie ? 'split expenses' : 'expenses and goals'}
+            compact={false}
+            legendPageSize={3}
+            customCategories={customCategories}
+            selectedSliceName={activeSelectedSlice?.name ?? null}
+            onSelectSlice={
+              showSplitsPie
+                ? undefined
+                : (slice) => {
+                    setSelectedSliceName((prev) => (prev === slice.name ? null : slice.name));
+                  }
+            }
+          />
         </article>
       );
     }
 
     if (id === 'recent_tx') {
       return (
-        <article
-          key={id}
-          className={shared.card}
-          style={{ display: 'flex', flexDirection: 'column', justifyContent: 'space-between' }}
-        >
-          <div>
-            <div className={shared.cardHeader} style={{ flexWrap: 'wrap', gap: 8 }}>
-              <div>
-                <h2
-                  className={shared.cardTitle}
-                  style={{ display: 'flex', alignItems: 'center', gap: 8 }}
-                >
-                  {activeSelectedSlice && (
-                    <span
-                      aria-hidden="true"
-                      style={{
-                        width: 10,
-                        height: 10,
-                        borderRadius: 3,
-                        backgroundColor: activeSelectedSlice.color,
-                        flexShrink: 0,
-                      }}
-                    />
-                  )}
-                  <span>
-                    {activeSelectedSlice
-                      ? activeSelectedSlice.isGoalSlice
-                        ? 'Goals savings'
-                        : `${activeSelectedSlice.name} expenses`
-                      : space === 'personal'
-                        ? 'Recent expenses & savings'
-                        : 'Household expenses & savings'}
-                  </span>
-                </h2>
-                <p className={`${shared.cardSubtitle} tabular-nums`}>
-                  {activeSelectedSlice
-                    ? `${displaySourceTransactions.length} ${
-                        activeSelectedSlice.isGoalSlice
-                          ? displaySourceTransactions.length === 1
-                            ? 'contribution'
-                            : 'contributions'
-                          : displaySourceTransactions.length === 1
-                            ? 'expense'
-                            : 'expenses'
-                      } · ${formatMoney(categoryTotal, currency)} (${activePeriodLabel})`
-                    : `Latest ${Math.min(4, periodExpensesAndGoals.length)} entries · ${activePeriodLabel}`}
-                </p>
-              </div>
-
-              <div style={{ display: 'inline-flex', alignItems: 'center', gap: 8 }}>
+        <article key={id} className={shared.card} style={cardStyle}>
+          <div className={shared.cardHeader} style={{ flexWrap: 'wrap', gap: 8 }}>
+            <div>
+              <h2
+                className={shared.cardTitle}
+                style={{ display: 'flex', alignItems: 'center', gap: 8 }}
+              >
                 {activeSelectedSlice && (
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setSelectedSliceName(null);
-                      setTxPage(1);
-                    }}
+                  <span
+                    aria-hidden="true"
                     style={{
-                      display: 'inline-flex',
-                      alignItems: 'center',
-                      gap: 4,
-                      padding: '4px 9px',
-                      borderRadius: 7,
-                      border: '1px solid #E7E5DE',
-                      background: '#FAFAF7',
-                      color: '#56655E',
-                      fontSize: 12,
-                      fontWeight: 600,
+                      width: 10,
+                      height: 10,
+                      borderRadius: 3,
+                      backgroundColor: activeSelectedSlice.color,
+                      flexShrink: 0,
                     }}
-                  >
-                    <X size={12} />
-                    <span>Show recent</span>
-                  </button>
+                  />
                 )}
-
-                <button
-                  type="button"
-                  className={shared.linkAction}
-                  onClick={() => onNavigate('transactions')}
-                >
-                  <span>{t.allTransactions}</span>
-                  <ArrowRight size={14} />
-                </button>
-              </div>
-            </div>
-
-            <div className={styles.plainList}>
-              {pagedTransactions.length === 0 ? (
-                <div style={{ padding: '18px 0', fontSize: 13, color: '#7D8B84' }}>
+                <span>
                   {activeSelectedSlice
-                    ? `No itemized ${activeSelectedSlice.name.toLowerCase()} expenses in ${activePeriodLabel}.`
-                    : `No expenses recorded for ${activePeriodLabel}.`}
-                </div>
-              ) : (
-                pagedTransactions.map((tx) => {
-                  const isGoalContribution = tx.kind === 'goal_contribution';
-                  const linkedGoal =
-                    isGoalContribution && tx.linkedGoalId
-                      ? savingsGoals.find((g) => g.id === tx.linkedGoalId)
-                      : undefined;
-                  const visual = resolveCategoryVisual(tx.category, customCategories);
-                  const Icon = getIconComponent(visual.icon);
-                  const isOwn = tx.payerId === currentUserId;
-                  return (
-                    <div key={tx.id} className={styles.plainRow}>
-                      <div className={styles.activityLeft}>
-                        <div className={styles.activityIcon} aria-hidden="true">
-                          <Icon size={15} strokeWidth={1.7} color={visual.color} />
-                        </div>
-                        <div style={{ minWidth: 0 }}>
-                          <button
-                            type="button"
-                            onClick={() => isOwn && onEditTransaction(tx)}
-                            style={{
-                              textAlign: 'left',
-                              cursor: isOwn ? 'pointer' : 'default',
-                              maxWidth: '100%',
-                            }}
-                            title={isOwn ? 'Click to edit entry' : undefined}
-                          >
-                            <span className={styles.activityTitle} style={{ display: 'block' }}>
-                              {isGoalContribution
-                                ? `Savings · ${linkedGoal?.title ?? tx.title}`
-                                : tx.title}
-                            </span>
-                          </button>
-                          <div className={styles.activityMetaRow}>
-                            <span>
-                              {formatShortDate(tx.occurredOn)}
-                              {!isGoalContribution && activeSelectedSlice?.groupedNames?.length
-                                ? ` · ${tx.category}`
-                                : ''}
-                              {space === 'household' ? ` · ${tx.payerName}` : ''}
-                            </span>
-                          </div>
-                        </div>
-                      </div>
-
-                      <div
-                        className={`${styles.activityAmount} tabular-nums`}
-                        style={isGoalContribution ? { color: '#2B8073' } : undefined}
-                      >
-                        {isGoalContribution
-                          ? formatMoney(tx.amount, currency)
-                          : formatMoney(tx.amount, currency, {
-                              signed: true,
-                              positive: false,
-                            })}
-                      </div>
-                    </div>
-                  );
-                })
+                    ? activeSelectedSlice.isGoalSlice
+                      ? 'Goals'
+                      : `${activeSelectedSlice.name} expenses`
+                    : space === 'personal'
+                      ? 'Recent expenses'
+                      : 'Household expenses'}
+                </span>
+              </h2>
+              {activeSelectedSlice && (
+                <p className={`${shared.cardSubtitle} tabular-nums`}>
+                  {`${displaySourceTransactions.length} ${
+                    activeSelectedSlice.isGoalSlice
+                      ? displaySourceTransactions.length === 1
+                        ? 'contribution'
+                        : 'contributions'
+                      : displaySourceTransactions.length === 1
+                        ? 'expense'
+                        : 'expenses'
+                  } · ${formatMoney(categoryTotal, currency)} (${activePeriodLabel})`}
+                </p>
               )}
             </div>
 
-            <Pagination
-              currentPage={safeTxPage}
-              totalItems={displaySourceTransactions.length}
-              onPageChange={setTxPage}
-            />
+            <div style={{ display: 'inline-flex', alignItems: 'center', gap: 8 }}>
+              {activeSelectedSlice && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setSelectedSliceName(null);
+                  }}
+                  style={{
+                    display: 'inline-flex',
+                    alignItems: 'center',
+                    gap: 4,
+                    padding: '4px 9px',
+                    borderRadius: 7,
+                    border: '1px solid #E7E5DE',
+                    background: '#FAFAF7',
+                    color: '#56655E',
+                    fontSize: 12,
+                    fontWeight: 600,
+                  }}
+                >
+                  <X size={12} />
+                  <span>Show recent</span>
+                </button>
+              )}
+
+              <button
+                type="button"
+                className={shared.linkAction}
+                onClick={() => {
+                  if (onOpenAllExpenses) {
+                    onOpenAllExpenses();
+                  } else {
+                    onNavigate('transactions');
+                  }
+                }}
+              >
+                <span>{t.allTransactions}</span>
+                <ArrowRight size={14} />
+              </button>
+            </div>
           </div>
 
-          <div className={styles.privacyNote}>
-            <Lock size={14} color="#56655E" style={{ flexShrink: 0, marginTop: 2 }} />
-            <span>
-              <strong style={{ color: '#1A2922', fontWeight: 600 }}>{t.privacyNoteStrong}</strong>{' '}
-              {t.privacyNoteBody}
-            </span>
+          <div className={styles.plainList}>
+            {pagedTransactions.length === 0 ? (
+              <div style={{ padding: '18px 0', fontSize: 13, color: '#7D8B84' }}>
+                {activeSelectedSlice
+                  ? `No itemized ${activeSelectedSlice.name.toLowerCase()} expenses in ${activePeriodLabel}.`
+                  : `No expenses recorded for ${activePeriodLabel}.`}
+              </div>
+            ) : (
+              pagedTransactions.map((tx) => {
+                const isGoalContribution = tx.kind === 'goal_contribution';
+                const linkedGoal =
+                  isGoalContribution && tx.linkedGoalId
+                    ? savingsGoals.find((g) => g.id === tx.linkedGoalId)
+                    : undefined;
+                const visual = resolveCategoryVisual(tx.category, customCategories);
+                const Icon = getIconComponent(visual.icon);
+                const isOwn = tx.payerId === currentUserId;
+                return (
+                  <div key={tx.id} className={styles.plainRow}>
+                    <div className={styles.activityLeft}>
+                      <div className={styles.activityIcon} aria-hidden="true">
+                        <Icon size={15} strokeWidth={1.7} color={visual.color} />
+                      </div>
+                      <div style={{ minWidth: 0 }}>
+                        <button
+                          type="button"
+                          onClick={() => isOwn && onEditTransaction(tx)}
+                          style={{
+                            textAlign: 'left',
+                            cursor: isOwn ? 'pointer' : 'default',
+                            maxWidth: '100%',
+                          }}
+                          title={isOwn ? 'Click to edit entry' : undefined}
+                        >
+                          <span className={styles.activityTitle} style={{ display: 'block' }}>
+                            {isGoalContribution
+                              ? `Goals · ${linkedGoal?.title ?? tx.title}`
+                              : tx.title}
+                          </span>
+                        </button>
+                        <div className={styles.activityMetaRow}>
+                          <span>
+                            {formatShortDate(tx.occurredOn)}
+                            {!isGoalContribution && activeSelectedSlice?.groupedNames?.length
+                              ? ` · ${tx.category}`
+                              : ''}
+                            {space === 'household' ? ` · ${tx.payerName}` : ''}
+                          </span>
+                        </div>
+                      </div>
+                    </div>
+
+                    <div
+                      className={`${styles.activityAmount} tabular-nums`}
+                      style={isGoalContribution ? { color: '#2B8073' } : undefined}
+                    >
+                      {isGoalContribution
+                        ? formatMoney(tx.amount, currency)
+                        : formatMoney(tx.amount, currency, {
+                            signed: true,
+                            positive: false,
+                          })}
+                    </div>
+                  </div>
+                );
+              })
+            )}
           </div>
         </article>
       );
@@ -528,66 +488,125 @@ export function OverviewPage({
     }
 
     if (id === 'goal_preview') {
+      const totalGoalsSaved = savingsGoals.reduce(
+        (sum, g) => sum + g.contributions.reduce((s, c) => s + c.amount, 0),
+        0
+      );
       return (
-        <article key={id} className={shared.card}>
+        <article key={id} className={shared.card} style={cardStyle}>
           <div className={shared.cardHeader}>
             <div>
-              <h2 className={shared.cardTitle}>Savings goal</h2>
-              <p className={shared.cardSubtitle}>
-                {savingsGoals.length} active goal{savingsGoals.length === 1 ? '' : 's'}
+              <h2 className={shared.cardTitle}>Goals</h2>
+              <p className={`${shared.cardSubtitle} tabular-nums`}>
+                {savingsGoals.length === 0
+                  ? 'No active goals yet'
+                  : `${formatMoney(totalGoalsSaved, currency)} saved · ${savingsGoals.length} goal${savingsGoals.length === 1 ? '' : 's'}`}
               </p>
             </div>
             <button
               type="button"
-              className={shared.linkAction}
               onClick={() => onNavigate('goals')}
+              aria-label="View all goals"
+              title="View all goals"
+              style={{
+                width: 30,
+                height: 30,
+                borderRadius: 8,
+                border: '1px solid #E7E5DE',
+                background: '#FAFAF7',
+                color: '#1F5744',
+                display: 'inline-flex',
+                alignItems: 'center',
+                justifyContent: 'center',
+                flexShrink: 0,
+              }}
             >
-              <span>Goals</span>
-              <ArrowRight size={14} />
+              <ArrowRight size={15} />
             </button>
           </div>
 
           {activeGoal && activeGoalProgress ? (
-            <div className={styles.goalRow}>
-              <div style={{ display: 'flex', alignItems: 'center', gap: 11, minWidth: 0, flex: 1 }}>
-                <div className={styles.goalIcon}>
-                  <PiggyBank size={16} strokeWidth={1.8} />
-                </div>
-                <div style={{ minWidth: 0, flex: 1 }}>
-                  <div style={{ fontSize: '13.5px', fontWeight: 600, color: '#1A2922' }}>
-                    {activeGoal.title}
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+              <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12 }}>
+                <div style={{ display: 'flex', alignItems: 'center', gap: 10, minWidth: 0, flex: 1 }}>
+                  <div className={styles.goalIcon}>
+                    <PiggyBank size={16} strokeWidth={1.8} />
                   </div>
-                  <div
-                    className="tabular-nums"
-                    style={{ fontSize: '12px', color: '#7D8B84', marginTop: 1 }}
-                  >
-                    Target {formatMoney(activeGoal.targetAmount, currency)}
-                    {activeGoal.targetDate
-                      ? ` · due ${formatLocalizedDate(activeGoal.targetDate, language, country, {
-                          includeYear: true,
-                        })}`
-                      : ''}
-                  </div>
-                  <div className={shared.progressTrack} style={{ marginTop: 8, height: 6 }}>
+                  <div style={{ minWidth: 0 }}>
+                    <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
+                      <span
+                        style={{
+                          fontSize: '13.5px',
+                          fontWeight: 600,
+                          color: '#1A2922',
+                          overflow: 'hidden',
+                          textOverflow: 'ellipsis',
+                          whiteSpace: 'nowrap',
+                        }}
+                      >
+                        {activeGoal.title}
+                      </span>
+                      {activeGoal.scope === 'household' && (
+                        <span
+                          style={{
+                            display: 'inline-flex',
+                            alignItems: 'center',
+                            gap: 3,
+                            padding: '1px 6px',
+                            borderRadius: 999,
+                            background: '#F7F1E2',
+                            color: '#8A651D',
+                            fontSize: 10.5,
+                            fontWeight: 600,
+                          }}
+                        >
+                          <Users size={10} />
+                          Shared
+                        </span>
+                      )}
+                    </div>
                     <div
-                      className={shared.progressFillForest}
-                      style={{
-                        width: `${activeGoalProgress.pct}%`,
-                      }}
-                    />
+                      className="tabular-nums"
+                      style={{ fontSize: '12px', color: '#7D8B84', marginTop: 1 }}
+                    >
+                      {formatMoney(activeGoalProgress.savedInPeriod, currency)} of{' '}
+                      {formatMoney(activeGoal.targetAmount, currency)}
+                      {activeGoal.targetDate
+                        ? ` · Due ${formatLocalizedDate(activeGoal.targetDate, language, country, {
+                            includeYear: true,
+                          })}`
+                        : ''}
+                    </div>
                   </div>
                 </div>
+
+                <span
+                  className="tabular-nums"
+                  style={{
+                    padding: '3px 8px',
+                    borderRadius: 999,
+                    fontSize: 11.5,
+                    fontWeight: 700,
+                    background: activeGoalProgress.pct >= 100 ? '#DDF3EC' : '#E8F1EC',
+                    color: '#1F5744',
+                    flexShrink: 0,
+                  }}
+                >
+                  {activeGoalProgress.pct}%
+                </span>
               </div>
 
-              <div
-                className="tabular-nums"
-                style={{ fontSize: '14px', fontWeight: 700, color: '#1A2922', flexShrink: 0 }}
-              >
-                {formatMoney(activeGoalProgress.savedInPeriod, currency)}
+              <div className={shared.progressTrack} style={{ height: 7 }}>
+                <div
+                  className={shared.progressFillForest}
+                  style={{
+                    width: `${activeGoalProgress.pct}%`,
+                  }}
+                />
               </div>
             </div>
           ) : (
-            <p style={{ fontSize: 13, color: '#7D8B84' }}>No savings goals yet.</p>
+            <p style={{ fontSize: 13, color: '#7D8B84' }}>No goals yet.</p>
           )}
         </article>
       );
@@ -673,7 +692,7 @@ export function OverviewPage({
         <div>
           <h1 className={styles.heading}>
             {space === 'personal'
-              ? `Personal overview · ${currentUserName}`
+              ? `Welcome back, ${currentUserName}`
               : `${activeHousehold?.name ?? 'Household'} overview`}
           </h1>
           <p className={styles.subheading}>
@@ -685,7 +704,7 @@ export function OverviewPage({
           </p>
         </div>
 
-        <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
+        <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
           {space === 'household' && activeHousehold && (
             <span
               style={{
@@ -706,25 +725,28 @@ export function OverviewPage({
             </span>
           )}
 
-          <button type="button" className={shared.secondaryBtn} onClick={onOpenCustomize}>
-            <SlidersHorizontal size={14} />
-            <span>Customize overview</span>
+          <PeriodControl
+            value={periodSelection}
+            onChange={(next) => {
+              setSelectedSliceName(null);
+              onChangePeriodSelection(next);
+            }}
+            availableYears={availableYears}
+            allowDaily
+            variant="dropdown"
+          />
+
+          <button
+            type="button"
+            className={shared.secondaryBtn}
+            onClick={onOpenCustomize}
+            aria-label="Customize overview"
+            title="Customize overview"
+            style={{ padding: '7px 10px' }}
+          >
+            <SlidersHorizontal size={15} />
           </button>
         </div>
-      </div>
-
-      {/* Single contextual Period control for Overview */}
-      <div>
-        <PeriodControl
-          value={periodSelection}
-          onChange={(next) => {
-            setSelectedSliceName(null);
-            setTxPage(1);
-            onChangePeriodSelection(next);
-          }}
-          availableYears={availableYears}
-          allowDaily
-        />
       </div>
 
       {blocks.length === 0 ? (
@@ -808,6 +830,54 @@ export function OverviewPage({
                 </span>
               </div>
             </section>
+          ) : block.ids.includes('expense_pie') &&
+            block.ids.includes('goal_preview') &&
+            block.ids.includes('recent_tx') ? (
+            <div key={`cards-${idx}`} style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
+              <section
+                className={`${styles.mainGrid} ${
+                  block.ids.indexOf('expense_pie') >
+                  Math.min(block.ids.indexOf('goal_preview'), block.ids.indexOf('recent_tx'))
+                    ? styles.mainGridPieWideRight
+                    : styles.mainGridPieWide
+                }`}
+                style={{ alignItems: 'stretch' }}
+              >
+                {block.ids.indexOf('expense_pie') <=
+                Math.min(block.ids.indexOf('goal_preview'), block.ids.indexOf('recent_tx')) ? (
+                  <>
+                    {renderWidgetCard('expense_pie', { height: '100%' })}
+                    <div style={{ display: 'flex', flexDirection: 'column', gap: 16, height: '100%' }}>
+                      {renderWidgetCard('goal_preview')}
+                      {renderWidgetCard('recent_tx', { flex: 1 })}
+                    </div>
+                  </>
+                ) : (
+                  <>
+                    <div style={{ display: 'flex', flexDirection: 'column', gap: 16, height: '100%' }}>
+                      {renderWidgetCard('goal_preview')}
+                      {renderWidgetCard('recent_tx', { flex: 1 })}
+                    </div>
+                    {renderWidgetCard('expense_pie', { height: '100%' })}
+                  </>
+                )}
+              </section>
+
+              {(() => {
+                const extraIds = block.ids.filter(
+                  (id) => id !== 'expense_pie' && id !== 'goal_preview' && id !== 'recent_tx'
+                );
+                if (extraIds.length === 0) return null;
+                return (
+                  <section
+                    className={styles.mainGrid}
+                    style={extraIds.length === 1 ? { gridTemplateColumns: '1fr' } : undefined}
+                  >
+                    {extraIds.map((id) => renderWidgetCard(id))}
+                  </section>
+                );
+              })()}
+            </div>
           ) : (
             <section
               key={`cards-${idx}`}
