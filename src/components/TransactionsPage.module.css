@@ -1,9 +1,20 @@
+.txTable {
+  width: 100%;
+}
+
 .txHeader {
   display: grid;
-  grid-template-columns: minmax(0, 1.35fr) minmax(96px, 0.55fr) minmax(125px, 0.75fr) minmax(105px, 0.65fr) auto auto 36px;
+  grid-template-columns:
+    minmax(175px, 1.8fr)
+    104px
+    minmax(120px, 0.9fr)
+    minmax(98px, 0.72fr)
+    108px
+    112px
+    36px;
   align-items: center;
-  gap: 12px;
-  padding: 6px 4px 10px;
+  column-gap: 24px;
+  padding: 8px 12px 12px;
   border-bottom: 1px solid var(--border-subtle);
   font-size: 11px;
   font-weight: 600;
@@ -14,15 +25,54 @@
 
 .txRow {
   display: grid;
-  grid-template-columns: minmax(0, 1.35fr) minmax(96px, 0.55fr) minmax(125px, 0.75fr) minmax(105px, 0.65fr) auto auto 36px;
+  grid-template-columns:
+    minmax(175px, 1.8fr)
+    104px
+    minmax(120px, 0.9fr)
+    minmax(98px, 0.72fr)
+    108px
+    112px
+    36px;
   align-items: center;
-  gap: 12px;
-  padding: 11px 4px;
+  column-gap: 24px;
+  padding: 13px 12px;
   border-bottom: 1px solid var(--border-divider);
+  transition: background-color 120ms ease;
+}
+
+.txRow:hover {
+  background: #FAFAF7;
 }
 
 .txRow:last-child {
   border-bottom: none;
+}
+
+.txColMain,
+.txColDate,
+.txColCat,
+.txColMethod,
+.txColVis,
+.txColAmount,
+.txColMenu {
+  min-width: 0;
+}
+
+@media (max-width: 1120px) {
+  .txHeader,
+  .txRow {
+    grid-template-columns:
+      minmax(150px, 1.6fr)
+      98px
+      minmax(112px, 0.85fr)
+      minmax(90px, 0.7fr)
+      104px
+      104px
+      34px;
+    column-gap: 16px;
+    padding-left: 8px;
+    padding-right: 8px;
+  }
 }
 
 @media (max-width: 960px) {
@@ -32,6 +82,45 @@
 
   .txRow {
     grid-template-columns: minmax(0, 1fr) auto 36px;
-    row-gap: 6px;
+    column-gap: 12px;
+    row-gap: 5px;
+    padding: 12px 6px;
+  }
+
+  .txColMain {
+    grid-column: 1;
+    grid-row: 1;
+  }
+
+  .txColAmount {
+    grid-column: 2;
+    grid-row: 1;
+  }
+
+  .txColMenu {
+    grid-column: 3;
+    grid-row: 1;
+  }
+
+  .txColDate {
+    grid-column: 1;
+    grid-row: 2;
+  }
+
+  .txColVis {
+    grid-column: 2 / 4;
+    grid-row: 2;
+    justify-self: end;
+  }
+
+  .txColCat {
+    grid-column: 1;
+    grid-row: 3;
+  }
+
+  .txColMethod {
+    grid-column: 2 / 4;
+    grid-row: 3;
+    justify-self: end;
   }
 }

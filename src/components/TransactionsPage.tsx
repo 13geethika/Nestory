@@ -723,7 +723,7 @@ export function TransactionsPage({
             )}
           </div>
         ) : (
-          <div>
+          <div className={styles.txTable}>
             <div className={styles.txHeader}>
               <span>Transaction</span>
               <span>Date</span>
@@ -731,7 +731,7 @@ export function TransactionsPage({
               <span>Method</span>
               <span>Visibility</span>
               <span style={{ textAlign: 'right' }}>Amount</span>
-              <span />
+              <span aria-hidden="true" />
             </div>
 
             {paginatedFiltered.map((tx) => {
@@ -764,14 +764,15 @@ export function TransactionsPage({
               return (
                 <div key={tx.id} className={styles.txRow}>
                   {/* Title & concise subtext (date lives in its own column) */}
-                  <div style={{ minWidth: 0 }}>
+                  <div className={styles.txColMain}>
                     <button
                       type="button"
                       onClick={() => isOwn && onEditTransaction(tx)}
                       style={{
+                        display: 'block',
+                        width: '100%',
                         textAlign: 'left',
                         cursor: isOwn ? 'pointer' : 'default',
-                        maxWidth: '100%',
                       }}
                       title={isOwn ? 'Click to view or edit entry' : undefined}
                     >
@@ -789,7 +790,16 @@ export function TransactionsPage({
                       </div>
                     </button>
                     {(subDetails.length > 0 || (tx.recurring && tx.recurring !== 'none')) && (
-                      <div style={{ fontSize: 12, color: '#7D8B84', marginTop: 1 }}>
+                      <div
+                        style={{
+                          fontSize: 12,
+                          color: '#7D8B84',
+                          marginTop: 2,
+                          whiteSpace: 'nowrap',
+                          overflow: 'hidden',
+                          textOverflow: 'ellipsis',
+                        }}
+                      >
                         <span>{subDetails.join(' · ')}</span>
                         {tx.recurring && tx.recurring !== 'none' && (
                           <span
@@ -811,7 +821,10 @@ export function TransactionsPage({
                   </div>
 
                   {/* Dedicated Date column */}
-                  <div className="tabular-nums" style={{ fontSize: 12.5, color: '#56655E' }}>
+                  <div
+                    className={`${styles.txColDate} tabular-nums`}
+                    style={{ fontSize: 12.5, color: '#56655E', whiteSpace: 'nowrap' }}
+                  >
                     {formatLocalizedDate(tx.occurredOn, language, country, {
                       includeYear: true,
                     })}
@@ -819,26 +832,44 @@ export function TransactionsPage({
 
                   {/* Category */}
                   <div
+                    className={styles.txColCat}
                     style={{
-                      display: 'inline-flex',
+                      display: 'flex',
                       alignItems: 'center',
-                      gap: 7,
+                      gap: 8,
                       fontSize: 12.5,
                       color: isGoalContribution ? '#2B8073' : '#1A2922',
                       fontWeight: isGoalContribution ? 600 : 500,
                     }}
                   >
                     <CatIcon size={14} color={visual.color} style={{ flexShrink: 0 }} />
-                    <span>{isGoalContribution ? 'Goals' : tx.category}</span>
+                    <span
+                      style={{
+                        overflow: 'hidden',
+                        textOverflow: 'ellipsis',
+                        whiteSpace: 'nowrap',
+                      }}
+                    >
+                      {isGoalContribution ? 'Goals' : tx.category}
+                    </span>
                   </div>
 
                   {/* Payment method */}
-                  <div style={{ fontSize: 12.5, color: '#7D8B84' }}>
+                  <div
+                    className={styles.txColMethod}
+                    style={{
+                      fontSize: 12.5,
+                      color: '#7D8B84',
+                      whiteSpace: 'nowrap',
+                      overflow: 'hidden',
+                      textOverflow: 'ellipsis',
+                    }}
+                  >
                     {tx.paymentMethod ?? '—'}
                   </div>
 
                   {/* Visibility */}
-                  <div>
+                  <div className={styles.txColVis}>
                     <button
                       type="button"
                       disabled={!isOwn}
@@ -849,7 +880,7 @@ export function TransactionsPage({
                       title={
                         isOwn ? 'Click to change Personal / Shared' : 'Shared by household member'
                       }
-                      style={{ cursor: isOwn ? 'pointer' : 'default' }}
+                      style={{ cursor: isOwn ? 'pointer' : 'default', whiteSpace: 'nowrap' }}
                     >
                       {tx.visibility === 'shared' ? <Users size={11} /> : <Lock size={11} />}
                       <span>{tx.visibility === 'shared' ? t.sharedBadge : t.personalBadge}</span>
@@ -863,7 +894,7 @@ export function TransactionsPage({
 
                   {/* Amount */}
                   <div
-                    className="tabular-nums"
+                    className={`${styles.txColAmount} tabular-nums`}
                     style={{
                       textAlign: 'right',
                       fontSize: 13.5,
@@ -876,7 +907,6 @@ export function TransactionsPage({
                             ? '#356E8E'
                             : '#1A2922',
                       whiteSpace: 'nowrap',
-                      minWidth: 82,
                     }}
                   >
                     {isGoalContribution || isTransfer
@@ -888,7 +918,15 @@ export function TransactionsPage({
                   </div>
 
                   {/* 3-dots action menu (Edit & Delete with icons) */}
-                  <div data-tx-menu style={{ position: 'relative', justifySelf: 'end' }}>
+                  <div
+                    data-tx-menu
+                    className={styles.txColMenu}
+                    style={{
+                      position: 'relative',
+                      display: 'flex',
+                      justifyContent: 'flex-end',
+                    }}
+                  >
                     {isOwn ? (
                       <>
                         <button
