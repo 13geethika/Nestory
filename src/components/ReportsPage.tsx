@@ -3,32 +3,48 @@ import {
   Bar,
   BarChart,
   CartesianGrid,
+  Cell,
+  LabelList,
+  Line,
+  LineChart,
   ResponsiveContainer,
   Tooltip,
   XAxis,
   YAxis,
 } from 'recharts';
-import { getIconComponent, resolveCategoryVisual } from '../lib/categoryRegistry';
-import { formatMoney } from '../lib/currency';
-import type { BudgetPerformanceStatus, PeriodBudgetPerformance } from '../lib/financeSelectors';
+import { formatMoney, getCurrencyPrefix, getTodayLocalIso } from '../lib/currency';
+import {
+  buildBudgetTrackingData,
+  buildGoalTrends12Months,
+  buildPeriodComparisonByCategory,
+  type BudgetTrackingCategoryMeta,
+  type ComparisonCategoryBarRow,
+  type ComparisonCategoryMeta,
+  type GoalTrendPoint,
+  type GoalTrendSeriesMeta,
+} from '../lib/financeSelectors';
 import { getTranslations } from '../lib/i18n';
+import { getPeriodBounds, getPreviousMonths } from '../lib/periodUtils';
 import type {
-  CashFlowMeasure,
-  CashFlowPoint,
+  BudgetPlan,
   CurrencyCode,
+  Household,
   LanguageCode,
-  PeriodGranularity,
   PeriodSelection,
+  SavingsGoal,
   SpaceKind,
+  Transaction,
   UserCategory,
 } from '../types/finance';
-import { CashFlowChart } from './CashFlowChart';
 import { PeriodControl } from './PeriodControl';
+import periodStyles from './PeriodControl.module.css';
 import shared from './SharedStyles.module.css';
 
 interface ReportsPageProps {
   space: SpaceKind;
   householdName?: string;
+  householdId?: string;
+  currentUserId: string;
   periodSelection: PeriodSelection;
   onChangePeriodSelection: (next: PeriodSelection) => void;
   availableYears: string[];
@@ -37,22 +53,171 @@ interface ReportsPageProps {
   language: LanguageCode;
   customCategories: UserCategory[];
   isDark?: boolean;
-  periodIncome: number;
-  periodExpenses: number;
-  budgetPerformance: PeriodBudgetPerformance;
-  trendSeries: CashFlowPoint[];
-  comparisonSeries: CashFlowPoint[];
+  goals: SavingsGoal[];
+  households: Household[];
+  budgetPlans: BudgetPlan[];
+  scopedTransactions: Transaction[];
 }
 
-interface ComparisonTooltipProps {
+function formatCompactMoney(amount: number, currency: CurrencyCode): string {
+  const prefix = getCurrencyPrefix(currency);
+  const abs = Math.abs(amount);
+  const sign = amount < 0 ? '-' : '';
+  if (abs >= 1000) {
+    const k = abs / 1000;
+    const formatted = Number.isInteger(k) ? String(k) : k.toFixed(1).replace(/\.0$/, '');
+    return `${sign}${prefix}${formatted}K`;
+  }
+  return `${sign}${prefix}${Math.round(abs)}`;
+}
+
+interface GoalTrendTooltipProps {
   active?: boolean;
-  payload?: Array<{ name?: string; value?: number; color?: string }>;
-  label?: string;
+  payload?: Array<{ payload?: GoalTrendPoint }>;
+  series: GoalTrendSeriesMeta[];
   currency: CurrencyCode;
 }
 
-function ComparisonTooltip({ active, payload, label, currency }: ComparisonTooltipProps) {
+function GoalTrendTooltip({ active, payload, series, currency }: GoalTrendTooltipProps) {
   if (!active || !payload || payload.length === 0) return null;
+  const row = payload[0]?.payload;
+  if (!row) return null;
+
+  return (
+    <div
+      style={{
+        backgroundColor: 'var(--bg-surface)',
+        border: '1px solid var(--border-subtle)',
+        borderRadius: 10,
+        padding: '10px 12px',
+        boxShadow: 'var(--shadow-popover)',
+        fontSize: '12.5px',
+        minWidth: 210,
+      }}
+    >
+      <div style={{ fontWeight: 600, color: 'var(--text-primary)', marginBottom: 6 }}>
+        {row.periodTitle}
+      </div>
+      {series.map((s) => {
+        const saved = row.savedByGoalId[s.id] ?? 0;
+        const pct = row.rawPctByGoalId[s.id] ?? 0;
+        return (
+          <div
+            key={s.id}
+            style={{
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'space-between',
+              gap: 12,
+              marginTop: 4,
+            }}
+          >
+            <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6, color: 'var(--text-secondary)' }}>
+              <span
+                style={{
+                  width: 8,
+                  height: 8,
+                  borderRadius: '50%',
+                  backgroundColor: s.color,
+                  flexShrink: 0,
+                }}
+              />
+              {s.label}
+            </span>
+            <span className="tabular-nums" style={{ fontWeight: 600, color: 'var(--text-primary)' }}>
+              {pct}% ({formatMoney(saved, currency)})
+            </span>
+          </div>
+        );
+      })}
+    </div>
+  );
+}
+
+interface BudgetYearTooltipProps {
+  active?: boolean;
+  payload?: Array<{ payload?: { periodTitle?: string; totalAllocated?: number } }>;
+  categories: BudgetTrackingCategoryMeta[];
+  currency: CurrencyCode;
+}
+
+function BudgetYearTooltip({ active, payload, categories, currency }: BudgetYearTooltipProps) {
+  if (!active || !payload || payload.length === 0) return null;
+  const row = payload[0]?.payload;
+  if (!row) return null;
+
+  return (
+    <div
+      style={{
+        backgroundColor: 'var(--bg-surface)',
+        border: '1px solid var(--border-subtle)',
+        borderRadius: 10,
+        padding: '10px 12px',
+        boxShadow: 'var(--shadow-popover)',
+        fontSize: '12.5px',
+        minWidth: 195,
+      }}
+    >
+      <div style={{ fontWeight: 600, color: 'var(--text-primary)', marginBottom: 6 }}>
+        {row.periodTitle}
+      </div>
+      {categories.map((cat) => (
+        <div
+          key={cat.category}
+          style={{
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'space-between',
+            gap: 12,
+            marginTop: 4,
+          }}
+        >
+          <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6, color: 'var(--text-secondary)' }}>
+            <span
+              style={{
+                width: 8,
+                height: 8,
+                borderRadius: 2,
+                backgroundColor: cat.color,
+                flexShrink: 0,
+              }}
+            />
+            {cat.category}
+          </span>
+          <span className="tabular-nums" style={{ fontWeight: 600, color: 'var(--text-primary)' }}>
+            {formatMoney(cat.limitAmount, currency)}
+          </span>
+        </div>
+      ))}
+      <div
+        style={{
+          marginTop: 7,
+          paddingTop: 6,
+          borderTop: '1px solid var(--border-divider)',
+          display: 'flex',
+          justifyContent: 'space-between',
+          fontWeight: 700,
+          color: 'var(--text-primary)',
+        }}
+      >
+        <span>Total monthly budget</span>
+        <span className="tabular-nums">{formatMoney(row.totalAllocated ?? 0, currency)}</span>
+      </div>
+    </div>
+  );
+}
+
+interface BudgetMonthTooltipProps {
+  active?: boolean;
+  payload?: Array<{ payload?: { category: string; amount: number; color: string } }>;
+  currency: CurrencyCode;
+}
+
+function BudgetMonthTooltip({ active, payload, currency }: BudgetMonthTooltipProps) {
+  if (!active || !payload || payload.length === 0) return null;
+  const item = payload[0]?.payload;
+  if (!item) return null;
+
   return (
     <div
       style={{
@@ -64,53 +229,206 @@ function ComparisonTooltip({ active, payload, label, currency }: ComparisonToolt
         fontSize: '12.5px',
       }}
     >
-      <div style={{ fontWeight: 600, color: 'var(--text-primary)', marginBottom: 4 }}>{label}</div>
-      {payload.map((entry) => (
-        <div
-          key={entry.name}
-          style={{ display: 'flex', justifyContent: 'space-between', gap: 14, marginTop: 2 }}
-        >
-          <span style={{ color: 'var(--text-secondary)' }}>{entry.name}</span>
-          <span className="tabular-nums" style={{ fontWeight: 600, color: 'var(--text-primary)' }}>
-            {formatMoney(entry.value ?? 0, currency)}
-          </span>
-        </div>
-      ))}
+      <div style={{ display: 'flex', alignItems: 'center', gap: 7, color: 'var(--text-secondary)' }}>
+        <span
+          style={{
+            width: 8,
+            height: 8,
+            borderRadius: 2,
+            backgroundColor: item.color,
+            flexShrink: 0,
+          }}
+        />
+        <span>{item.category}</span>
+      </div>
+      <div className="tabular-nums" style={{ fontWeight: 700, color: 'var(--text-primary)', marginTop: 4 }}>
+        {formatMoney(item.amount, currency)} budget
+      </div>
     </div>
   );
 }
 
-function getStatusColors(status: BudgetPerformanceStatus) {
-  if (status === 'Over limit') {
-    return {
-      fillClass: shared.progressFillTerracotta,
-      badgeBg: 'var(--accent-terracotta-soft)',
-      badgeColor: 'var(--accent-terracotta)',
-      badgeBorder: 'var(--accent-terracotta-border)',
-      textColor: 'var(--accent-terracotta)',
-    };
-  }
-  if (status === 'Near limit') {
-    return {
-      fillClass: shared.progressFillOchre,
-      badgeBg: 'var(--accent-ochre-soft)',
-      badgeColor: 'var(--accent-ochre-deep)',
-      badgeBorder: 'var(--accent-ochre-border)',
-      textColor: 'var(--accent-ochre-deep)',
-    };
-  }
-  return {
-    fillClass: shared.progressFillForest,
-    badgeBg: 'var(--accent-forest-soft)',
-    badgeColor: 'var(--accent-forest)',
-    badgeBorder: 'var(--accent-forest-border)',
-    textColor: 'var(--accent-forest)',
-  };
+interface CategoryBreakdownTooltipProps {
+  active?: boolean;
+  payload?: Array<{ payload?: ComparisonCategoryBarRow }>;
+  categories: ComparisonCategoryMeta[];
+  currency: CurrencyCode;
+}
+
+function CategoryBreakdownTooltip({
+  active,
+  payload,
+  categories,
+  currency,
+}: CategoryBreakdownTooltipProps) {
+  if (!active || !payload || payload.length === 0) return null;
+  const row = payload[0]?.payload;
+  if (!row) return null;
+
+  const activeCategories = categories.filter((c) => (row.amountByCat[c.name] ?? 0) > 0);
+
+  return (
+    <div
+      style={{
+        backgroundColor: 'var(--bg-surface)',
+        border: '1px solid var(--border-subtle)',
+        borderRadius: 10,
+        padding: '10px 12px',
+        boxShadow: 'var(--shadow-popover)',
+        fontSize: '12.5px',
+        minWidth: 215,
+      }}
+    >
+      <div
+        style={{
+          display: 'flex',
+          justifyContent: 'space-between',
+          gap: 14,
+          fontWeight: 600,
+          color: 'var(--text-primary)',
+          marginBottom: 6,
+        }}
+      >
+        <span>{row.label}</span>
+        <span className="tabular-nums">{formatMoney(row.totalAmount, currency)}</span>
+      </div>
+      {activeCategories.length === 0 ? (
+        <div style={{ color: 'var(--text-muted)' }}>No transactions recorded</div>
+      ) : (
+        activeCategories.map((cat) => {
+          const amt = row.amountByCat[cat.name] ?? 0;
+          const exactPct = row.totalAmount > 0 ? Math.round((amt / row.totalAmount) * 100) : 0;
+          return (
+            <div
+              key={cat.name}
+              style={{
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'space-between',
+                gap: 12,
+                marginTop: 4,
+              }}
+            >
+              <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6, color: 'var(--text-secondary)' }}>
+                <span
+                  style={{
+                    width: 8,
+                    height: 8,
+                    borderRadius: 2,
+                    backgroundColor: cat.color,
+                    flexShrink: 0,
+                  }}
+                />
+                {cat.name}
+              </span>
+              <span className="tabular-nums" style={{ fontWeight: 600, color: 'var(--text-primary)' }}>
+                {exactPct}% · {formatMoney(amt, currency)}
+              </span>
+            </div>
+          );
+        })
+      )}
+    </div>
+  );
+}
+
+interface LabelPropsLike {
+  x?: string | number;
+  y?: string | number;
+  width?: string | number;
+  height?: string | number;
+  value?: string | number | boolean | null;
+  index?: number;
+}
+
+function renderBudgetSegmentLabel(
+  props: LabelPropsLike,
+  limitAmount: number,
+  currency: CurrencyCode
+) {
+  const x = Number(props.x ?? 0);
+  const y = Number(props.y ?? 0);
+  const width = Number(props.width ?? 0);
+  const height = Number(props.height ?? 0);
+  if (height < 16 || width < 26 || limitAmount <= 0) return null;
+
+  return (
+    <text
+      x={x + width / 2}
+      y={y + height / 2 + 3.5}
+      textAnchor="middle"
+      fill="#FFFFFF"
+      fontSize={width < 34 ? 8.5 : 9.5}
+      fontWeight={600}
+      style={{ pointerEvents: 'none', textShadow: '0 1px 2px rgba(0,0,0,0.4)' }}
+    >
+      {formatCompactMoney(limitAmount, currency)}
+    </text>
+  );
+}
+
+function renderMonthBarTopLabel(props: LabelPropsLike, currency: CurrencyCode) {
+  const x = Number(props.x ?? 0);
+  const y = Number(props.y ?? 0);
+  const width = Number(props.width ?? 0);
+  const val = Number(props.value ?? 0);
+  if (val <= 0) return null;
+
+  return (
+    <text
+      x={x + width / 2}
+      y={y - 6}
+      textAnchor="middle"
+      fill="var(--text-primary)"
+      fontSize={11}
+      fontWeight={600}
+      style={{ pointerEvents: 'none' }}
+    >
+      {formatCompactMoney(val, currency)}
+    </text>
+  );
+}
+
+function renderCategoryPctLabel(
+  props: LabelPropsLike,
+  categoryName: string,
+  rows: ComparisonCategoryBarRow[]
+) {
+  const x = Number(props.x ?? 0);
+  const y = Number(props.y ?? 0);
+  const width = Number(props.width ?? 0);
+  const height = Number(props.height ?? 0);
+  const idx = Number(props.index ?? -1);
+  const row = rows[idx];
+  if (!row) return null;
+
+  const pct = row.displayPctByCat[categoryName] ?? 0;
+  if (pct <= 0 || height < 18 || width < 44) return null;
+
+  const fullText = `${categoryName} ${pct}%`;
+  const maxChars = Math.floor((width - 12) / 6.2);
+  const labelText = fullText.length <= maxChars ? fullText : `${pct}%`;
+
+  return (
+    <text
+      x={x + width / 2}
+      y={y + height / 2 + 3.5}
+      textAnchor="middle"
+      fill="#FFFFFF"
+      fontSize={10.5}
+      fontWeight={600}
+      style={{ pointerEvents: 'none', textShadow: '0 1px 2px rgba(0,0,0,0.45)' }}
+    >
+      {labelText}
+    </text>
+  );
 }
 
 export function ReportsPage({
   space,
   householdName,
+  householdId,
+  currentUserId,
   periodSelection,
   onChangePeriodSelection,
   availableYears,
@@ -119,48 +437,84 @@ export function ReportsPage({
   language,
   customCategories,
   isDark = false,
-  periodIncome,
-  periodExpenses,
-  budgetPerformance,
-  trendSeries,
-  comparisonSeries,
+  goals,
+  households,
+  budgetPlans,
+  scopedTransactions,
 }: ReportsPageProps) {
-  const [trendMeasure, setTrendMeasure] = useState<CashFlowMeasure>('expenses');
-
   const t = getTranslations(language);
-  const period = periodSelection.granularity;
 
-  const periodNounMap: Record<PeriodGranularity, string> = {
-    daily: 'Daily',
-    weekly: t.weekly,
-    monthly: t.monthly,
-    yearly: t.yearly,
-    custom: 'Custom period',
-  };
-  const periodNoun = periodNounMap[period];
+  const todayIso = getTodayLocalIso();
+  const defaultCurrentMonth = todayIso.slice(0, 7);
+  const defaultPrevMonth = getPreviousMonths(defaultCurrentMonth, 2)[0] ?? defaultCurrentMonth;
+  const defaultCurrentYear = todayIso.slice(0, 4);
+  const defaultPrevYear = String(Number(defaultCurrentYear) - 1);
 
-  const comparisonData = useMemo(
+  const [compareMode, setCompareMode] = useState<'month' | 'year'>('month');
+  const [compareMonthA, setCompareMonthA] = useState<string>(defaultPrevMonth);
+  const [compareMonthB, setCompareMonthB] = useState<string>(defaultCurrentMonth);
+  const [compareYearA, setCompareYearA] = useState<string>(defaultPrevYear);
+  const [compareYearB, setCompareYearB] = useState<string>(defaultCurrentYear);
+  const [includeIncome, setIncludeIncome] = useState<boolean>(true);
+  const [includeExpenses, setIncludeExpenses] = useState<boolean>(true);
+
+  const yearOptions = useMemo(() => {
+    const set = new Set<string>([defaultPrevYear, defaultCurrentYear, ...availableYears]);
+    for (const tx of scopedTransactions) {
+      const y = tx.occurredOn.slice(0, 4);
+      if (y) set.add(y);
+    }
+    return Array.from(set).sort((a, b) => a.localeCompare(b));
+  }, [availableYears, defaultCurrentYear, defaultPrevYear, scopedTransactions]);
+
+  const trendsEndMonth = useMemo(() => {
+    if (periodSelection.granularity === 'yearly') return `${periodSelection.yearKey}-12`;
+    if (periodSelection.granularity === 'monthly') return periodSelection.monthKey;
+    return getPeriodBounds(periodSelection).endIso.slice(0, 7);
+  }, [periodSelection]);
+
+  const goalTrendData = useMemo(
     () =>
-      comparisonSeries.map((pt) => ({
-        label: pt.label,
-        Income: pt.income,
-        Expenses: pt.expenses,
-        Savings: pt.income - pt.expenses,
-      })),
-    [comparisonSeries]
+      buildGoalTrends12Months({
+        goals,
+        households,
+        endMonthKey: trendsEndMonth,
+        isDark,
+      }),
+    [goals, households, trendsEndMonth, isDark]
   );
 
-  const comparisonSubtitle =
-    period === 'weekly'
-      ? `4-week comparison through ${activePeriodLabel}`
-      : period === 'monthly'
-        ? `4-month comparison through ${activePeriodLabel}`
-        : period === 'yearly'
-          ? `Multi-year comparison through ${activePeriodLabel}`
-          : `Selected range (${activePeriodLabel}) vs prior equal period`;
+  const budgetData = useMemo(
+    () =>
+      buildBudgetTrackingData({
+        budgetPlans,
+        space,
+        householdId,
+        currentUserId,
+        periodSelection,
+        customCategories,
+        isDark,
+      }),
+    [budgetPlans, space, householdId, currentUserId, periodSelection, customCategories, isDark]
+  );
 
-  const overallColors = getStatusColors(budgetPerformance.overallStatus);
-  const overallOver = budgetPerformance.totalRemaining < 0;
+  const periodAKey = compareMode === 'month' ? compareMonthA : compareYearA;
+  const periodBKey = compareMode === 'month' ? compareMonthB : compareYearB;
+
+  const comparison = useMemo(
+    () =>
+      buildPeriodComparisonByCategory({
+        scopedTransactions,
+        mode: compareMode,
+        periodA: periodAKey,
+        periodB: periodBKey,
+        customCategories,
+        isDark,
+      }),
+    [scopedTransactions, compareMode, periodAKey, periodBKey, customCategories, isDark]
+  );
+
+  const isBudgetYearly = periodSelection.granularity === 'yearly';
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
@@ -192,394 +546,1043 @@ export function ReportsPage({
         />
       </div>
 
-      {/* Trends + Budget performance */}
+      {/* Top Grid: Trends (Goal progress · Last 12 months) + Budget Tracking */}
       <div
         style={{
           display: 'grid',
-          gridTemplateColumns: 'repeat(auto-fit, minmax(340px, 1fr))',
+          gridTemplateColumns: 'repeat(auto-fit, minmax(380px, 1fr))',
           gap: 16,
           alignItems: 'stretch',
         }}
       >
-        <section className={shared.card} style={{ padding: '18px 20px' }}>
-          <div className={shared.cardHeader} style={{ marginBottom: 10 }}>
-            <div>
-              <h2 className={shared.cardTitle}>Trends · {activePeriodLabel}</h2>
-              <p className="tabular-nums" style={{ fontSize: 12.5, color: 'var(--text-secondary)', marginTop: 2 }}>
-                {periodNoun} {trendMeasure === 'income' ? 'income' : 'expenses'}:{' '}
-                <strong
-                  style={{
-                    color:
-                      trendMeasure === 'income'
-                        ? 'var(--accent-forest)'
-                        : 'var(--accent-terracotta)',
-                  }}
-                >
-                  {formatMoney(
-                    trendMeasure === 'income' ? periodIncome : periodExpenses,
-                    currency
-                  )}
-                </strong>
+        {/* Trends: Goal progress */}
+        <section
+          className={shared.card}
+          style={{ display: 'flex', flexDirection: 'column', justifyContent: 'space-between' }}
+        >
+          <div>
+            <div
+              style={{
+                paddingBottom: 12,
+                marginBottom: 14,
+                borderBottom: '1px solid var(--border-divider)',
+              }}
+            >
+              <h2 className={shared.cardTitle}>Trends</h2>
+            </div>
+
+            <div style={{ marginBottom: 12 }}>
+              <div style={{ fontSize: 14.5, fontWeight: 600, color: 'var(--text-primary)' }}>
+                Goal progress · Last 12 months
+              </div>
+              <p className={shared.cardSubtitle}>
+                Cumulative progress toward each goal&apos;s target.
               </p>
             </div>
 
-            <div
-              style={{
-                display: 'inline-flex',
-                background: 'var(--bg-segmented)',
-                border: '1px solid var(--border-subtle)',
-                borderRadius: 8,
-                padding: 2.5,
-              }}
-              role="group"
-              aria-label="Trend measure"
-            >
-              {(['expenses', 'income'] as CashFlowMeasure[]).map((m) => (
-                <button
-                  key={m}
-                  type="button"
-                  onClick={() => setTrendMeasure(m)}
-                  style={{
-                    padding: '4px 9px',
-                    borderRadius: 6,
-                    fontSize: 11.5,
-                    fontWeight: trendMeasure === m ? 600 : 500,
-                    background: trendMeasure === m ? 'var(--bg-surface)' : 'transparent',
-                    color: trendMeasure === m ? 'var(--text-primary)' : 'var(--text-secondary)',
-                  }}
-                >
-                  {m === 'income' ? t.income : t.expenses}
-                </button>
-              ))}
-            </div>
-          </div>
-
-          <CashFlowChart
-            data={trendSeries}
-            currency={currency}
-            measure={trendMeasure}
-            height={215}
-          />
-        </section>
-
-        <section
-          className={shared.card}
-          style={{
-            padding: '18px 20px',
-            display: 'flex',
-            flexDirection: 'column',
-            gap: 14,
-          }}
-        >
-          <div className={shared.cardHeader} style={{ marginBottom: 0 }}>
-            <div>
-              <h2 className={shared.cardTitle}>Budget performance · {activePeriodLabel}</h2>
-              <p className={shared.cardSubtitle}>{budgetPerformance.scaleNote}</p>
-            </div>
-            {budgetPerformance.categories.length > 0 && (
-              <span
-                style={{
-                  padding: '2px 9px',
-                  borderRadius: 999,
-                  fontSize: 11,
-                  fontWeight: 600,
-                  background: overallColors.badgeBg,
-                  color: overallColors.badgeColor,
-                  border: `1px solid ${overallColors.badgeBorder}`,
-                  whiteSpace: 'nowrap',
-                }}
-              >
-                {budgetPerformance.overallStatus}
-              </span>
-            )}
-          </div>
-
-          {budgetPerformance.categories.length === 0 ? (
-            <div style={{ padding: '20px 0', fontSize: 13, color: 'var(--text-secondary)' }}>
-              No spending limits set yet. Add category limits in Budgets to track performance here.
-            </div>
-          ) : (
-            <>
-              {/* Overall budget summary */}
+            {goalTrendData.series.length === 0 ? (
               <div
                 style={{
-                  padding: '11px 13px',
-                  borderRadius: 10,
-                  background: 'var(--bg-field)',
-                  border: '1px solid var(--border-subtle)',
+                  minHeight: 220,
                   display: 'flex',
-                  flexDirection: 'column',
-                  gap: 8,
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  textAlign: 'center',
+                  color: 'var(--text-muted)',
+                  fontSize: 13,
+                  background: 'var(--bg-inset)',
+                  borderRadius: 10,
+                  padding: 20,
                 }}
               >
-                <div
-                  className="tabular-nums"
-                  style={{
-                    display: 'flex',
-                    alignItems: 'baseline',
-                    justifyContent: 'space-between',
-                    gap: 10,
-                    flexWrap: 'wrap',
-                  }}
-                >
-                  <span style={{ fontSize: 13, color: 'var(--text-primary)' }}>
-                    <strong>{formatMoney(budgetPerformance.totalSpentInBudgeted, currency)}</strong>{' '}
-                    <span style={{ color: 'var(--text-secondary)' }}>
-                      spent of {formatMoney(budgetPerformance.totalBudgetLimit, currency)} budgeted
-                    </span>
-                  </span>
-                  <span
-                    style={{
-                      fontSize: 12.5,
-                      fontWeight: 600,
-                      color: overallColors.textColor,
-                    }}
-                  >
-                    {overallOver
-                      ? `${formatMoney(Math.abs(budgetPerformance.totalRemaining), currency)} over limit`
-                      : `${formatMoney(budgetPerformance.totalRemaining, currency)} remaining`}
-                  </span>
-                </div>
-
-                <div className={shared.progressTrack} style={{ height: 7 }}>
-                  <div
-                    className={overallColors.fillClass}
-                    style={{ width: `${Math.min(100, budgetPerformance.overallPct)}%` }}
-                  />
-                </div>
-
-                <div
-                  className="tabular-nums"
-                  style={{
-                    display: 'flex',
-                    alignItems: 'center',
-                    justifyContent: 'space-between',
-                    gap: 8,
-                    fontSize: 11.5,
-                    color: 'var(--text-secondary)',
-                    flexWrap: 'wrap',
-                  }}
-                >
-                  <span>{budgetPerformance.overallPct}% of total budget used</span>
-                  <span>
-                    {budgetPerformance.onTrackCount} On track · {budgetPerformance.nearLimitCount}{' '}
-                    Near limit · {budgetPerformance.overLimitCount} Over limit
-                  </span>
-                </div>
+                No goals available yet. Create a savings goal on the Goals page to track 12-month progress.
               </div>
-
-              {/* Per-category horizontal progress bars */}
-              <div style={{ display: 'flex', flexDirection: 'column', gap: 11 }}>
-                {budgetPerformance.categories.map((cat) => {
-                  const colors = getStatusColors(cat.status);
-                  const visual = resolveCategoryVisual(cat.category, customCategories, isDark);
-                  const CatIcon = getIconComponent(visual.icon);
-                  const isOverCat = cat.remaining < 0;
-                  const fillWidth = Math.min(100, Math.max(0, cat.pct));
-
-                  return (
-                    <div key={cat.id} style={{ display: 'flex', flexDirection: 'column', gap: 5 }}>
-                      <div
-                        style={{
-                          display: 'flex',
-                          alignItems: 'center',
-                          justifyContent: 'space-between',
-                          gap: 10,
-                        }}
-                      >
-                        <div style={{ display: 'flex', alignItems: 'center', gap: 7, minWidth: 0 }}>
-                          <CatIcon size={14} color={visual.color} style={{ flexShrink: 0 }} />
-                          <span
-                            style={{
-                              fontSize: 13,
-                              fontWeight: 600,
-                              color: 'var(--text-primary)',
-                              whiteSpace: 'nowrap',
-                              overflow: 'hidden',
-                              textOverflow: 'ellipsis',
-                            }}
-                          >
-                            {cat.category}
-                          </span>
-                        </div>
-
-                        <div
-                          className="tabular-nums"
-                          style={{
-                            display: 'inline-flex',
-                            alignItems: 'center',
-                            gap: 8,
-                            flexShrink: 0,
+            ) : (
+              <>
+                <div style={{ width: '100%', height: 235 }}>
+                  <ResponsiveContainer width="100%" height="100%">
+                    <LineChart
+                      data={goalTrendData.points}
+                      margin={{ top: 10, right: 14, left: -12, bottom: 4 }}
+                    >
+                      <CartesianGrid
+                        vertical={false}
+                        stroke="var(--border-divider)"
+                        strokeDasharray="3 3"
+                      />
+                      <XAxis
+                        dataKey="label"
+                        axisLine={{ stroke: 'var(--border-subtle)' }}
+                        tickLine={false}
+                        interval={0}
+                        tick={{ fill: 'var(--text-muted)', fontSize: 11 }}
+                      />
+                      <YAxis
+                        domain={[0, 100]}
+                        ticks={[0, 25, 50, 75, 100]}
+                        tickFormatter={(v) => `${v}%`}
+                        axisLine={{ stroke: 'var(--border-subtle)' }}
+                        tickLine={{ stroke: 'var(--border-subtle)' }}
+                        tick={{ fill: 'var(--text-muted)', fontSize: 11 }}
+                        width={46}
+                      />
+                      <Tooltip
+                        content={<GoalTrendTooltip series={goalTrendData.series} currency={currency} />}
+                      />
+                      {goalTrendData.series.map((s) => (
+                        <Line
+                          key={s.id}
+                          type="monotone"
+                          dataKey={s.id}
+                          name={s.label}
+                          stroke={s.color}
+                          strokeWidth={2.2}
+                          dot={false}
+                          activeDot={{
+                            r: 4,
+                            strokeWidth: 2,
+                            fill: 'var(--bg-surface)',
+                            stroke: s.color,
                           }}
-                        >
-                          <span style={{ fontSize: 12.5, color: 'var(--text-secondary)' }}>
-                            <strong style={{ color: 'var(--text-primary)' }}>
-                              {formatMoney(cat.spent, currency)}
-                            </strong>{' '}
-                            / {formatMoney(cat.limit, currency)}
-                          </span>
-                          <span
-                            style={{
-                              padding: '1.5px 7px',
-                              borderRadius: 999,
-                              fontSize: 11,
-                              fontWeight: 600,
-                              background: colors.badgeBg,
-                              color: colors.badgeColor,
-                              border: `1px solid ${colors.badgeBorder}`,
-                            }}
-                          >
-                            {cat.status}
-                          </span>
-                        </div>
-                      </div>
+                          isAnimationActive={false}
+                        />
+                      ))}
+                    </LineChart>
+                  </ResponsiveContainer>
+                </div>
 
-                      <div className={shared.progressTrack} style={{ height: 6 }}>
-                        <div className={colors.fillClass} style={{ width: `${fillWidth}%` }} />
-                      </div>
-
-                      <div
-                        className="tabular-nums"
+                <div
+                  style={{
+                    display: 'flex',
+                    flexWrap: 'wrap',
+                    justifyContent: 'center',
+                    gap: '8px 16px',
+                    marginTop: 10,
+                  }}
+                >
+                  {goalTrendData.series.map((s) => (
+                    <span
+                      key={s.id}
+                      style={{
+                        display: 'inline-flex',
+                        alignItems: 'center',
+                        gap: 6,
+                        fontSize: 12.5,
+                        color: 'var(--text-secondary)',
+                      }}
+                    >
+                      <span
                         style={{
-                          display: 'flex',
+                          display: 'inline-flex',
                           alignItems: 'center',
-                          justifyContent: 'space-between',
-                          gap: 8,
-                          fontSize: 11.5,
+                          justifyContent: 'center',
+                          width: 14,
+                          height: 2,
+                          backgroundColor: s.color,
+                          position: 'relative',
                         }}
                       >
-                        <span style={{ color: 'var(--text-muted)' }}>
-                          {cat.pct}% used · near limit at {cat.nearThreshold}%
-                        </span>
-                        <span style={{ fontWeight: 600, color: colors.textColor }}>
-                          {isOverCat
-                            ? `${formatMoney(Math.abs(cat.remaining), currency)} over limit`
-                            : `${formatMoney(cat.remaining, currency)} remaining`}
-                        </span>
-                      </div>
-                    </div>
-                  );
-                })}
+                        <span
+                          style={{
+                            width: 7,
+                            height: 7,
+                            borderRadius: '50%',
+                            backgroundColor: 'var(--bg-surface)',
+                            border: `2px solid ${s.color}`,
+                          }}
+                        />
+                      </span>
+                      {s.label}
+                    </span>
+                  ))}
+                </div>
+              </>
+            )}
+          </div>
+        </section>
+
+        {/* Budget Tracking */}
+        <section
+          className={shared.card}
+          style={{ display: 'flex', flexDirection: 'column', justifyContent: 'space-between' }}
+        >
+          <div>
+            <div className={shared.cardHeader} style={{ marginBottom: 12 }}>
+              <div>
+                <h2 className={shared.cardTitle}>Budget Tracking</h2>
+                <p className={shared.cardSubtitle}>
+                  {isBudgetYearly
+                    ? `Monthly budget allocations by category · ${periodSelection.yearKey} (${formatMoney(budgetData.totalAllocated, currency)}/mo)`
+                    : `Budget allocations by category · ${activePeriodLabel} (${formatMoney(budgetData.totalAllocated, currency)} total)`}
+                </p>
               </div>
-            </>
-          )}
+            </div>
+
+            {budgetData.categories.length === 0 ? (
+              <div
+                style={{
+                  minHeight: 230,
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  textAlign: 'center',
+                  color: 'var(--text-muted)',
+                  fontSize: 13,
+                  background: 'var(--bg-inset)',
+                  borderRadius: 10,
+                  padding: 20,
+                }}
+              >
+                No budgets configured in this space yet. Set category limits on the Budgets page to view allocations here.
+              </div>
+            ) : isBudgetYearly ? (
+              <>
+                <div style={{ width: '100%', height: 245 }}>
+                  <ResponsiveContainer width="100%" height="100%">
+                    <BarChart
+                      data={budgetData.yearlyRows}
+                      margin={{ top: 10, right: 6, left: -4, bottom: 4 }}
+                      barCategoryGap="20%"
+                    >
+                      <CartesianGrid
+                        vertical={false}
+                        stroke="var(--border-divider)"
+                        strokeDasharray="3 3"
+                      />
+                      <XAxis
+                        dataKey="label"
+                        axisLine={{ stroke: 'var(--border-subtle)' }}
+                        tickLine={false}
+                        interval={0}
+                        tick={{ fill: 'var(--text-muted)', fontSize: 11 }}
+                      />
+                      <YAxis
+                        tickFormatter={(v) => formatCompactMoney(Number(v), currency)}
+                        axisLine={{ stroke: 'var(--border-subtle)' }}
+                        tickLine={{ stroke: 'var(--border-subtle)' }}
+                        tick={{ fill: 'var(--text-muted)', fontSize: 11 }}
+                        width={58}
+                      />
+                      <Tooltip
+                        content={
+                          <BudgetYearTooltip categories={budgetData.categories} currency={currency} />
+                        }
+                        cursor={{ fill: 'var(--bg-hover)' }}
+                      />
+                      {budgetData.categories.map((cat) => (
+                        <Bar
+                          key={cat.category}
+                          dataKey={cat.category}
+                          name={cat.category}
+                          stackId="budget"
+                          fill={cat.color}
+                          isAnimationActive={false}
+                        >
+                          <LabelList
+                            dataKey={cat.category}
+                            content={(props) =>
+                              renderBudgetSegmentLabel(props, cat.limitAmount, currency)
+                            }
+                          />
+                        </Bar>
+                      ))}
+                    </BarChart>
+                  </ResponsiveContainer>
+                </div>
+
+                <div
+                  style={{
+                    display: 'flex',
+                    flexWrap: 'wrap',
+                    justifyContent: 'center',
+                    gap: '8px 14px',
+                    marginTop: 10,
+                  }}
+                >
+                  {budgetData.categories.map((cat) => (
+                    <span
+                      key={cat.category}
+                      style={{
+                        display: 'inline-flex',
+                        alignItems: 'center',
+                        gap: 6,
+                        fontSize: 12,
+                        color: 'var(--text-secondary)',
+                      }}
+                    >
+                      <span
+                        style={{
+                          width: 10,
+                          height: 10,
+                          borderRadius: 2.5,
+                          backgroundColor: cat.color,
+                          flexShrink: 0,
+                        }}
+                      />
+                      {cat.category}
+                    </span>
+                  ))}
+                </div>
+              </>
+            ) : (
+              <>
+                <div style={{ width: '100%', height: 245 }}>
+                  <ResponsiveContainer width="100%" height="100%">
+                    <BarChart
+                      data={budgetData.monthlyRows}
+                      margin={{ top: 24, right: 10, left: -4, bottom: 4 }}
+                      barCategoryGap="28%"
+                    >
+                      <CartesianGrid
+                        vertical={false}
+                        stroke="var(--border-divider)"
+                        strokeDasharray="3 3"
+                      />
+                      <XAxis
+                        dataKey="category"
+                        axisLine={{ stroke: 'var(--border-subtle)' }}
+                        tickLine={false}
+                        interval={0}
+                        tick={{ fill: 'var(--text-muted)', fontSize: 11 }}
+                      />
+                      <YAxis
+                        tickFormatter={(v) => formatCompactMoney(Number(v), currency)}
+                        axisLine={{ stroke: 'var(--border-subtle)' }}
+                        tickLine={{ stroke: 'var(--border-subtle)' }}
+                        tick={{ fill: 'var(--text-muted)', fontSize: 11 }}
+                        width={58}
+                      />
+                      <Tooltip
+                        content={<BudgetMonthTooltip currency={currency} />}
+                        cursor={{ fill: 'var(--bg-hover)' }}
+                      />
+                      <Bar dataKey="amount" radius={[6, 6, 0, 0]} isAnimationActive={false}>
+                        {budgetData.monthlyRows.map((entry) => (
+                          <Cell key={entry.category} fill={entry.color} />
+                        ))}
+                        <LabelList
+                          dataKey="amount"
+                          content={(props) => renderMonthBarTopLabel(props, currency)}
+                        />
+                      </Bar>
+                    </BarChart>
+                  </ResponsiveContainer>
+                </div>
+
+                <div
+                  style={{
+                    display: 'flex',
+                    flexWrap: 'wrap',
+                    justifyContent: 'center',
+                    gap: '8px 14px',
+                    marginTop: 10,
+                  }}
+                >
+                  {budgetData.categories.map((cat) => (
+                    <span
+                      key={cat.category}
+                      style={{
+                        display: 'inline-flex',
+                        alignItems: 'center',
+                        gap: 6,
+                        fontSize: 12,
+                        color: 'var(--text-secondary)',
+                      }}
+                    >
+                      <span
+                        style={{
+                          width: 10,
+                          height: 10,
+                          borderRadius: 2.5,
+                          backgroundColor: cat.color,
+                          flexShrink: 0,
+                        }}
+                      />
+                      {cat.category}
+                    </span>
+                  ))}
+                </div>
+              </>
+            )}
+          </div>
         </section>
       </div>
 
       {/* Period comparison */}
-      <section className={shared.card} style={{ padding: '18px 20px' }}>
-        <div className={shared.cardHeader} style={{ marginBottom: 12 }}>
-          <div>
-            <h2 className={shared.cardTitle}>Period comparison</h2>
-            <p className={shared.cardSubtitle}>{comparisonSubtitle}</p>
-          </div>
-        </div>
-
+      <section className={shared.card}>
         <div
           style={{
-            display: 'grid',
-            gridTemplateColumns: 'repeat(auto-fit, minmax(280px, 1fr))',
-            gap: 20,
-            alignItems: 'center',
+            display: 'flex',
+            alignItems: 'flex-start',
+            justifyContent: 'space-between',
+            gap: 14,
+            flexWrap: 'wrap',
+            marginBottom: 14,
           }}
         >
-          <div style={{ width: '100%', height: 185 }}>
-            <ResponsiveContainer width="100%" height="100%">
-              <BarChart data={comparisonData} margin={{ top: 8, right: 8, left: 0, bottom: 2 }}>
-                <CartesianGrid vertical={false} stroke="var(--border-divider)" strokeDasharray="3 3" />
-                <XAxis
-                  dataKey="label"
-                  axisLine={{ stroke: 'var(--border-subtle)' }}
-                  tickLine={false}
-                  tick={{ fill: 'var(--text-muted)', fontSize: 11.5 }}
-                />
-                <YAxis hide />
-                <Tooltip content={<ComparisonTooltip currency={currency} />} />
-                <Bar
-                  dataKey="Income"
-                  fill={isDark ? '#3FA87B' : '#1F5744'}
-                  radius={[5, 5, 0, 0]}
-                />
-                <Bar
-                  dataKey="Expenses"
-                  fill={isDark ? '#E0B354' : '#C7983E'}
-                  radius={[5, 5, 0, 0]}
-                />
-              </BarChart>
-            </ResponsiveContainer>
+          <div>
+            <h2 className={shared.cardTitle}>Period comparison</h2>
+            <p className={shared.cardSubtitle}>
+              {comparison.periodALabel} vs {comparison.periodBLabel}
+            </p>
           </div>
 
-          <div style={{ overflowX: 'auto' }}>
-            <table style={{ width: '100%', borderCollapse: 'collapse', textAlign: 'left' }}>
-              <thead>
-                <tr
-                  style={{
-                    borderBottom: '1px solid var(--border-subtle)',
-                    fontSize: 11,
-                    textTransform: 'uppercase',
-                    letterSpacing: '0.06em',
-                    color: 'var(--text-muted)',
-                  }}
-                >
-                  <th style={{ padding: '6px 6px' }}>Period</th>
-                  <th style={{ padding: '6px 6px', textAlign: 'right' }}>Income</th>
-                  <th style={{ padding: '6px 6px', textAlign: 'right' }}>Expenses</th>
-                  <th style={{ padding: '6px 6px', textAlign: 'right' }}>Savings</th>
-                </tr>
-              </thead>
-              <tbody>
-                {comparisonData.map((row) => {
-                  const overspent = row.Savings < 0;
-                  return (
-                    <tr key={row.label} style={{ borderBottom: '1px solid var(--border-divider)' }}>
-                      <td style={{ padding: '8px 6px', fontSize: 12.5, fontWeight: 600 }}>
-                        {row.label}
-                      </td>
-                      <td
-                        className="tabular-nums"
-                        style={{
-                          padding: '8px 6px',
-                          textAlign: 'right',
-                          fontSize: 12.5,
-                          color: 'var(--accent-forest)',
-                          fontWeight: 600,
-                        }}
-                      >
-                        {formatMoney(row.Income, currency)}
-                      </td>
-                      <td
-                        className="tabular-nums"
-                        style={{
-                          padding: '8px 6px',
-                          textAlign: 'right',
-                          fontSize: 12.5,
-                          color: 'var(--accent-terracotta)',
-                          fontWeight: 600,
-                        }}
-                      >
-                        {formatMoney(row.Expenses, currency)}
-                      </td>
-                      <td
-                        className="tabular-nums"
-                        style={{
-                          padding: '8px 6px',
-                          textAlign: 'right',
-                          fontSize: 12.5,
-                          fontWeight: 700,
-                          color: overspent ? 'var(--accent-terracotta)' : 'var(--accent-forest)',
-                        }}
-                      >
-                        {overspent
-                          ? `-${formatMoney(Math.abs(row.Savings), currency)}`
-                          : formatMoney(row.Savings, currency)}
-                      </td>
-                    </tr>
-                  );
-                })}
-              </tbody>
-            </table>
+          <div
+            style={{
+              display: 'flex',
+              alignItems: 'flex-end',
+              gap: 10,
+              flexWrap: 'wrap',
+            }}
+          >
+            <div className={periodStyles.modeGroup} role="tablist" aria-label="Comparison granularity">
+              {(['month', 'year'] as const).map((m) => {
+                const active = compareMode === m;
+                return (
+                  <button
+                    key={m}
+                    type="button"
+                    role="tab"
+                    aria-selected={active}
+                    className={`${periodStyles.modeBtn} ${active ? periodStyles.modeBtnActive : ''}`}
+                    onClick={() => setCompareMode(m)}
+                  >
+                    {m === 'month' ? 'Month' : 'Year'}
+                  </button>
+                );
+              })}
+            </div>
+
+            {compareMode === 'month' ? (
+              <div style={{ display: 'flex', alignItems: 'flex-end', gap: 10, flexWrap: 'wrap' }}>
+                <label style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
+                  <span style={{ fontSize: 11, fontWeight: 600, color: 'var(--text-muted)' }}>
+                    First month
+                  </span>
+                  <input
+                    type="month"
+                    aria-label="First month"
+                    value={compareMonthA}
+                    onChange={(e) => {
+                      if (/^\d{4}-\d{2}$/.test(e.target.value)) setCompareMonthA(e.target.value);
+                    }}
+                    style={{
+                      height: 34,
+                      padding: '0 10px',
+                      borderRadius: 9,
+                      border: '1px solid var(--border-subtle)',
+                      backgroundColor: 'var(--bg-surface)',
+                      color: 'var(--text-primary)',
+                      fontSize: 12.5,
+                      fontWeight: 500,
+                      colorScheme: isDark ? 'dark' : 'light',
+                    }}
+                  />
+                </label>
+
+                <label style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
+                  <span style={{ fontSize: 11, fontWeight: 600, color: 'var(--text-muted)' }}>
+                    Second month
+                  </span>
+                  <input
+                    type="month"
+                    aria-label="Second month"
+                    value={compareMonthB}
+                    onChange={(e) => {
+                      if (/^\d{4}-\d{2}$/.test(e.target.value)) setCompareMonthB(e.target.value);
+                    }}
+                    style={{
+                      height: 34,
+                      padding: '0 10px',
+                      borderRadius: 9,
+                      border: '1px solid var(--border-subtle)',
+                      backgroundColor: 'var(--bg-surface)',
+                      color: 'var(--text-primary)',
+                      fontSize: 12.5,
+                      fontWeight: 500,
+                      colorScheme: isDark ? 'dark' : 'light',
+                    }}
+                  />
+                </label>
+              </div>
+            ) : (
+              <div style={{ display: 'flex', alignItems: 'flex-end', gap: 10, flexWrap: 'wrap' }}>
+                <label style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
+                  <span style={{ fontSize: 11, fontWeight: 600, color: 'var(--text-muted)' }}>
+                    First year
+                  </span>
+                  <select
+                    aria-label="First year"
+                    value={compareYearA}
+                    onChange={(e) => setCompareYearA(e.target.value)}
+                    style={{
+                      height: 34,
+                      minWidth: 108,
+                      padding: '0 10px',
+                      borderRadius: 9,
+                      border: '1px solid var(--border-subtle)',
+                      backgroundColor: 'var(--bg-surface)',
+                      color: 'var(--text-primary)',
+                      fontSize: 12.5,
+                      fontWeight: 500,
+                      cursor: 'pointer',
+                    }}
+                  >
+                    {yearOptions.map((y) => (
+                      <option key={y} value={y}>
+                        {y}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+
+                <label style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
+                  <span style={{ fontSize: 11, fontWeight: 600, color: 'var(--text-muted)' }}>
+                    Second year
+                  </span>
+                  <select
+                    aria-label="Second year"
+                    value={compareYearB}
+                    onChange={(e) => setCompareYearB(e.target.value)}
+                    style={{
+                      height: 34,
+                      minWidth: 108,
+                      padding: '0 10px',
+                      borderRadius: 9,
+                      border: '1px solid var(--border-subtle)',
+                      backgroundColor: 'var(--bg-surface)',
+                      color: 'var(--text-primary)',
+                      fontSize: 12.5,
+                      fontWeight: 500,
+                      cursor: 'pointer',
+                    }}
+                  >
+                    {yearOptions.map((y) => (
+                      <option key={y} value={y}>
+                        {y}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+              </div>
+            )}
           </div>
         </div>
+
+        {/* Include / Exclude Toggles */}
+        <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap', marginBottom: 14 }}>
+          <button
+            type="button"
+            aria-pressed={includeIncome}
+            onClick={() => setIncludeIncome((prev) => !prev)}
+            style={{
+              display: 'inline-flex',
+              alignItems: 'center',
+              gap: 7,
+              padding: '6px 12px',
+              borderRadius: 999,
+              fontSize: 12.5,
+              fontWeight: 600,
+              backgroundColor: includeIncome ? 'var(--accent-forest-soft)' : 'var(--bg-inset)',
+              color: includeIncome ? 'var(--accent-forest)' : 'var(--text-muted)',
+              border: includeIncome
+                ? '1.5px solid var(--accent-forest)'
+                : '1px solid var(--border-subtle)',
+              transition: 'all 140ms ease',
+            }}
+          >
+            <span
+              style={{
+                width: 7,
+                height: 7,
+                borderRadius: '50%',
+                backgroundColor: includeIncome ? 'var(--accent-forest)' : 'var(--text-muted)',
+                opacity: includeIncome ? 1 : 0.45,
+              }}
+            />
+            {includeIncome ? 'Income included' : 'Income excluded'}
+          </button>
+
+          <button
+            type="button"
+            aria-pressed={includeExpenses}
+            onClick={() => setIncludeExpenses((prev) => !prev)}
+            style={{
+              display: 'inline-flex',
+              alignItems: 'center',
+              gap: 7,
+              padding: '6px 12px',
+              borderRadius: 999,
+              fontSize: 12.5,
+              fontWeight: 600,
+              backgroundColor: includeExpenses ? 'var(--accent-ochre-soft)' : 'var(--bg-inset)',
+              color: includeExpenses ? 'var(--accent-ochre-deep)' : 'var(--text-muted)',
+              border: includeExpenses
+                ? '1.5px solid var(--accent-ochre)'
+                : '1px solid var(--border-subtle)',
+              transition: 'all 140ms ease',
+            }}
+          >
+            <span
+              style={{
+                width: 7,
+                height: 7,
+                borderRadius: '50%',
+                backgroundColor: includeExpenses ? 'var(--accent-ochre)' : 'var(--text-muted)',
+                opacity: includeExpenses ? 1 : 0.45,
+              }}
+            />
+            {includeExpenses ? 'Expenses included' : 'Expenses excluded'}
+          </button>
+        </div>
+
+        {!includeIncome && !includeExpenses ? (
+          <div
+            style={{
+              padding: '28px 20px',
+              borderRadius: 12,
+              background: 'var(--bg-inset)',
+              border: '1px dashed var(--border-subtle)',
+              textAlign: 'center',
+              color: 'var(--text-muted)',
+              fontSize: 13.5,
+            }}
+          >
+            Both Income and Expenses are currently excluded. Enable at least one toggle above to compare periods.
+          </div>
+        ) : (
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
+            {/* Period summary cards */}
+            <div
+              style={{
+                display: 'grid',
+                gridTemplateColumns: 'repeat(auto-fit, minmax(260px, 1fr))',
+                gap: 12,
+              }}
+            >
+              {comparison.totals.map((tot, idx) => {
+                const netNegative = tot.net < 0;
+                return (
+                  <div
+                    key={`${tot.periodKey}-${idx}`}
+                    style={{
+                      background: 'var(--bg-inset)',
+                      border: '1px solid var(--border-subtle)',
+                      borderRadius: 12,
+                      padding: '14px 16px',
+                      display: 'flex',
+                      flexDirection: 'column',
+                      gap: 7,
+                    }}
+                  >
+                    <div style={{ fontSize: 14, fontWeight: 700, color: 'var(--text-primary)' }}>
+                      {tot.label}
+                    </div>
+                    {includeIncome && (
+                      <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 12.5 }}>
+                        <span style={{ color: 'var(--text-secondary)' }}>Income</span>
+                        <span
+                          className="tabular-nums"
+                          style={{ fontWeight: 700, color: 'var(--accent-forest)' }}
+                        >
+                          {formatMoney(tot.income, currency)}
+                        </span>
+                      </div>
+                    )}
+                    {includeExpenses && (
+                      <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 12.5 }}>
+                        <span style={{ color: 'var(--text-secondary)' }}>Expenses</span>
+                        <span
+                          className="tabular-nums"
+                          style={{ fontWeight: 700, color: 'var(--accent-ochre-deep)' }}
+                        >
+                          {formatMoney(tot.expenses, currency)}
+                        </span>
+                      </div>
+                    )}
+                    {includeIncome && includeExpenses && (
+                      <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 12.5 }}>
+                        <span style={{ color: 'var(--text-secondary)' }}>Net</span>
+                        <span
+                          className="tabular-nums"
+                          style={{
+                            fontWeight: 700,
+                            color: netNegative
+                              ? 'var(--accent-terracotta)'
+                              : 'var(--accent-forest)',
+                          }}
+                        >
+                          {netNegative
+                            ? `-${formatMoney(Math.abs(tot.net), currency)}`
+                            : formatMoney(tot.net, currency)}
+                        </span>
+                      </div>
+                    )}
+                  </div>
+                );
+              })}
+            </div>
+
+            {/* Category Percentage Breakdown Charts */}
+            <div
+              style={{
+                display: 'grid',
+                gridTemplateColumns:
+                  includeIncome && includeExpenses
+                    ? 'repeat(auto-fit, minmax(320px, 1fr))'
+                    : '1fr',
+                gap: 12,
+              }}
+            >
+              {includeIncome && (
+                <div
+                  style={{
+                    border: '1px solid var(--border-subtle)',
+                    borderRadius: 12,
+                    padding: '14px 16px',
+                    background: 'var(--bg-surface)',
+                  }}
+                >
+                  <div style={{ marginBottom: 10 }}>
+                    <div style={{ fontSize: 13.5, fontWeight: 700, color: 'var(--text-primary)' }}>
+                      Income by category
+                    </div>
+                    <p style={{ fontSize: 12, color: 'var(--text-muted)', marginTop: 2 }}>
+                      Each color is an income category; hover smaller segments for exact percentages.
+                    </p>
+                  </div>
+
+                  {comparison.incomeCategories.length === 0 ? (
+                    <div
+                      style={{
+                        height: 195,
+                        display: 'flex',
+                        alignItems: 'center',
+                        justifyContent: 'center',
+                        color: 'var(--text-muted)',
+                        fontSize: 12.5,
+                        background: 'var(--bg-inset)',
+                        borderRadius: 8,
+                      }}
+                    >
+                      No income recorded in {comparison.periodALabel} or {comparison.periodBLabel}.
+                    </div>
+                  ) : (
+                    <>
+                      <div style={{ width: '100%', height: 205 }}>
+                        <ResponsiveContainer width="100%" height="100%">
+                          <BarChart
+                            data={comparison.incomeRows}
+                            margin={{ top: 8, right: 8, left: -12, bottom: 2 }}
+                            barCategoryGap="24%"
+                          >
+                            <CartesianGrid
+                              vertical={false}
+                              stroke="var(--border-divider)"
+                              strokeDasharray="3 3"
+                            />
+                            <XAxis
+                              dataKey="label"
+                              axisLine={{ stroke: 'var(--border-subtle)' }}
+                              tickLine={false}
+                              tick={{ fill: 'var(--text-muted)', fontSize: 11.5 }}
+                            />
+                            <YAxis
+                              domain={[0, 100]}
+                              ticks={[0, 25, 50, 75, 100]}
+                              tickFormatter={(v) => `${v}%`}
+                              axisLine={{ stroke: 'var(--border-subtle)' }}
+                              tickLine={{ stroke: 'var(--border-subtle)' }}
+                              tick={{ fill: 'var(--text-muted)', fontSize: 11 }}
+                              width={46}
+                            />
+                            <Tooltip
+                              content={
+                                <CategoryBreakdownTooltip
+                                  categories={comparison.incomeCategories}
+                                  currency={currency}
+                                />
+                              }
+                              cursor={{ fill: 'var(--bg-hover)' }}
+                            />
+                            {comparison.incomeCategories.map((cat) => (
+                              <Bar
+                                key={cat.name}
+                                dataKey={cat.name}
+                                name={cat.name}
+                                stackId="incomePct"
+                                fill={cat.color}
+                                isAnimationActive={false}
+                              >
+                                <LabelList
+                                  dataKey={cat.name}
+                                  content={(props) =>
+                                    renderCategoryPctLabel(props, cat.name, comparison.incomeRows)
+                                  }
+                                />
+                              </Bar>
+                            ))}
+                          </BarChart>
+                        </ResponsiveContainer>
+                      </div>
+
+                      <div
+                        style={{
+                          display: 'flex',
+                          flexWrap: 'wrap',
+                          justifyContent: 'center',
+                          gap: '8px 14px',
+                          marginTop: 8,
+                        }}
+                      >
+                        {comparison.incomeCategories.map((cat) => (
+                          <span
+                            key={cat.name}
+                            style={{
+                              display: 'inline-flex',
+                              alignItems: 'center',
+                              gap: 6,
+                              fontSize: 12,
+                              color: 'var(--text-secondary)',
+                            }}
+                          >
+                            <span
+                              style={{
+                                width: 10,
+                                height: 10,
+                                borderRadius: 2.5,
+                                backgroundColor: cat.color,
+                                flexShrink: 0,
+                              }}
+                            />
+                            {cat.name}
+                          </span>
+                        ))}
+                      </div>
+                    </>
+                  )}
+                </div>
+              )}
+
+              {includeExpenses && (
+                <div
+                  style={{
+                    border: '1px solid var(--border-subtle)',
+                    borderRadius: 12,
+                    padding: '14px 16px',
+                    background: 'var(--bg-surface)',
+                  }}
+                >
+                  <div style={{ marginBottom: 10 }}>
+                    <div style={{ fontSize: 13.5, fontWeight: 700, color: 'var(--text-primary)' }}>
+                      Expenses by category
+                    </div>
+                    <p style={{ fontSize: 12, color: 'var(--text-muted)', marginTop: 2 }}>
+                      Each color is an expense category; hover smaller segments for exact percentages.
+                    </p>
+                  </div>
+
+                  {comparison.expenseCategories.length === 0 ? (
+                    <div
+                      style={{
+                        height: 195,
+                        display: 'flex',
+                        alignItems: 'center',
+                        justifyContent: 'center',
+                        color: 'var(--text-muted)',
+                        fontSize: 12.5,
+                        background: 'var(--bg-inset)',
+                        borderRadius: 8,
+                      }}
+                    >
+                      No expenses recorded in {comparison.periodALabel} or {comparison.periodBLabel}.
+                    </div>
+                  ) : (
+                    <>
+                      <div style={{ width: '100%', height: 205 }}>
+                        <ResponsiveContainer width="100%" height="100%">
+                          <BarChart
+                            data={comparison.expenseRows}
+                            margin={{ top: 8, right: 8, left: -12, bottom: 2 }}
+                            barCategoryGap="24%"
+                          >
+                            <CartesianGrid
+                              vertical={false}
+                              stroke="var(--border-divider)"
+                              strokeDasharray="3 3"
+                            />
+                            <XAxis
+                              dataKey="label"
+                              axisLine={{ stroke: 'var(--border-subtle)' }}
+                              tickLine={false}
+                              tick={{ fill: 'var(--text-muted)', fontSize: 11.5 }}
+                            />
+                            <YAxis
+                              domain={[0, 100]}
+                              ticks={[0, 25, 50, 75, 100]}
+                              tickFormatter={(v) => `${v}%`}
+                              axisLine={{ stroke: 'var(--border-subtle)' }}
+                              tickLine={{ stroke: 'var(--border-subtle)' }}
+                              tick={{ fill: 'var(--text-muted)', fontSize: 11 }}
+                              width={46}
+                            />
+                            <Tooltip
+                              content={
+                                <CategoryBreakdownTooltip
+                                  categories={comparison.expenseCategories}
+                                  currency={currency}
+                                />
+                              }
+                              cursor={{ fill: 'var(--bg-hover)' }}
+                            />
+                            {comparison.expenseCategories.map((cat) => (
+                              <Bar
+                                key={cat.name}
+                                dataKey={cat.name}
+                                name={cat.name}
+                                stackId="expensePct"
+                                fill={cat.color}
+                                isAnimationActive={false}
+                              >
+                                <LabelList
+                                  dataKey={cat.name}
+                                  content={(props) =>
+                                    renderCategoryPctLabel(props, cat.name, comparison.expenseRows)
+                                  }
+                                />
+                              </Bar>
+                            ))}
+                          </BarChart>
+                        </ResponsiveContainer>
+                      </div>
+
+                      <div
+                        style={{
+                          display: 'flex',
+                          flexWrap: 'wrap',
+                          justifyContent: 'center',
+                          gap: '8px 14px',
+                          marginTop: 8,
+                        }}
+                      >
+                        {comparison.expenseCategories.map((cat) => (
+                          <span
+                            key={cat.name}
+                            style={{
+                              display: 'inline-flex',
+                              alignItems: 'center',
+                              gap: 6,
+                              fontSize: 12,
+                              color: 'var(--text-secondary)',
+                            }}
+                          >
+                            <span
+                              style={{
+                                width: 10,
+                                height: 10,
+                                borderRadius: 2.5,
+                                backgroundColor: cat.color,
+                                flexShrink: 0,
+                              }}
+                            />
+                            {cat.name}
+                          </span>
+                        ))}
+                      </div>
+                    </>
+                  )}
+                </div>
+              )}
+            </div>
+
+            {/* Period Comparison Summary Table */}
+            <div style={{ overflowX: 'auto', marginTop: 2 }}>
+              <table style={{ width: '100%', borderCollapse: 'collapse', textAlign: 'left' }}>
+                <thead>
+                  <tr
+                    style={{
+                      borderBottom: '1px solid var(--border-subtle)',
+                      fontSize: 11,
+                      textTransform: 'uppercase',
+                      letterSpacing: '0.06em',
+                      color: 'var(--text-muted)',
+                    }}
+                  >
+                    <th style={{ padding: '7px 8px' }}>Period</th>
+                    {includeIncome && <th style={{ padding: '7px 8px', textAlign: 'right' }}>Income</th>}
+                    {includeExpenses && (
+                      <th style={{ padding: '7px 8px', textAlign: 'right' }}>Expenses</th>
+                    )}
+                    {includeIncome && includeExpenses && (
+                      <th style={{ padding: '7px 8px', textAlign: 'right' }}>Net</th>
+                    )}
+                  </tr>
+                </thead>
+                <tbody>
+                  {comparison.totals.map((row, idx) => {
+                    const overspent = row.net < 0;
+                    return (
+                      <tr
+                        key={`${row.periodKey}-${idx}`}
+                        style={{ borderBottom: '1px solid var(--border-divider)' }}
+                      >
+                        <td style={{ padding: '9px 8px', fontSize: 12.5, fontWeight: 600 }}>
+                          {row.label}
+                        </td>
+                        {includeIncome && (
+                          <td
+                            className="tabular-nums"
+                            style={{
+                              padding: '9px 8px',
+                              textAlign: 'right',
+                              fontSize: 12.5,
+                              color: 'var(--accent-forest)',
+                              fontWeight: 600,
+                            }}
+                          >
+                            {formatMoney(row.income, currency)}
+                          </td>
+                        )}
+                        {includeExpenses && (
+                          <td
+                            className="tabular-nums"
+                            style={{
+                              padding: '9px 8px',
+                              textAlign: 'right',
+                              fontSize: 12.5,
+                              color: 'var(--accent-terracotta)',
+                              fontWeight: 600,
+                            }}
+                          >
+                            {formatMoney(row.expenses, currency)}
+                          </td>
+                        )}
+                        {includeIncome && includeExpenses && (
+                          <td
+                            className="tabular-nums"
+                            style={{
+                              padding: '9px 8px',
+                              textAlign: 'right',
+                              fontSize: 12.5,
+                              fontWeight: 700,
+                              color: overspent
+                                ? 'var(--accent-terracotta)'
+                                : 'var(--accent-forest)',
+                            }}
+                          >
+                            {overspent
+                              ? `-${formatMoney(Math.abs(row.net), currency)}`
+                              : formatMoney(row.net, currency)}
+                          </td>
+                        )}
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
+          </div>
+        )}
       </section>
     </div>
   );

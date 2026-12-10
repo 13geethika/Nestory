@@ -19,9 +19,6 @@ import {
 } from './lib/categoryRegistry';
 import { buildMoneyOutAndSetAsidePieSlices } from './lib/categoryPie';
 import {
-  buildPeriodComparisonPoints,
-  buildPeriodTrendSeries,
-  computeBudgetPerformanceForPeriod,
   computeGoalProgressForPeriod,
   computeScopeMetrics,
   getScopedTransactions,
@@ -470,7 +467,6 @@ export function App() {
     [scopedTransactions]
   );
 
-  const currencyMultiplier = activeCurrency === 'INR' && space === 'personal' ? 62 : 1;
 
   const scopedGoals = useMemo(
     () =>
@@ -534,63 +530,6 @@ export function App() {
       pieTotal: pie.totalOutAndSetAside,
     };
   }, [overviewTransactions, scopedGoals, customCategories, isDark]);
-
-  // Reports derived data (follows reportsPeriod only)
-  const reportsTransactions = useMemo(
-    () =>
-      getTransactionsForPeriodSelection({
-        transactions,
-        space,
-        householdId: activeHousehold?.id,
-        periodSelection: reportsPeriod,
-        currentUserId: currentUser.id,
-      }),
-    [transactions, space, activeHousehold?.id, reportsPeriod, currentUser.id]
-  );
-
-  const reportsSummary = useMemo(() => {
-    const incTx = reportsTransactions.filter((t) => t.kind === 'income');
-    const expTx = reportsTransactions.filter((t) => t.kind === 'expense');
-    return {
-      income: incTx.reduce((s, t) => s + t.amount, 0),
-      spent: expTx.reduce((s, t) => s + t.amount, 0),
-    };
-  }, [reportsTransactions]);
-
-  const reportsBudgetPerformance = useMemo(
-    () =>
-      computeBudgetPerformanceForPeriod({
-        budgetPlans,
-        periodTransactions: reportsTransactions,
-        periodSelection: reportsPeriod,
-        space,
-        householdId: activeHousehold?.id,
-        currentUserId: currentUser.id,
-      }),
-    [budgetPlans, reportsTransactions, reportsPeriod, space, activeHousehold?.id, currentUser.id]
-  );
-
-  const trendSeries = useMemo(
-    () =>
-      buildPeriodTrendSeries({
-        scopedTransactions,
-        periodSelection: reportsPeriod,
-        space,
-        currencyMultiplier,
-      }),
-    [scopedTransactions, reportsPeriod, space, currencyMultiplier]
-  );
-
-  const comparisonSeries = useMemo(
-    () =>
-      buildPeriodComparisonPoints({
-        scopedTransactions,
-        periodSelection: reportsPeriod,
-        space,
-        currencyMultiplier,
-      }),
-    [scopedTransactions, reportsPeriod, space, currencyMultiplier]
-  );
 
   // Budgets derived data (follows budgetsMonth only)
   const budgetsMetrics = useMemo(
@@ -1637,6 +1576,8 @@ export function App() {
             <ReportsPage
               space={space}
               householdName={activeHousehold?.name}
+              householdId={activeHousehold?.id}
+              currentUserId={currentUser.id}
               periodSelection={reportsPeriod}
               onChangePeriodSelection={setReportsPeriod}
               availableYears={availableYears}
@@ -1645,11 +1586,10 @@ export function App() {
               language={currentUser.language}
               customCategories={customCategories}
               isDark={isDark}
-              periodIncome={reportsSummary.income}
-              periodExpenses={reportsSummary.spent}
-              budgetPerformance={reportsBudgetPerformance}
-              trendSeries={trendSeries}
-              comparisonSeries={comparisonSeries}
+              goals={scopedGoals}
+              households={memberHouseholds}
+              budgetPlans={budgetPlans}
+              scopedTransactions={scopedTransactions}
             />
           )}
         </main>

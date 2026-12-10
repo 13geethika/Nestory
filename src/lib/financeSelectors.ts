@@ -1,11 +1,11 @@
-import { BASE_CASH_FLOW } from '../data/sampleData';
+import { resolveCategoryVisual, adaptColorForTheme } from './categoryRegistry';
 import type {
   BudgetCategory,
   BudgetPlan,
   BudgetTone,
-  CashFlowPoint,
   CountryCode,
   ExpenseGroup,
+  Household,
   LanguageCode,
   MonthKey,
   PeriodSelection,
@@ -14,14 +14,12 @@ import type {
   SplitAllocation,
   SplitMethod,
   Transaction,
+  UserCategory,
 } from '../types/finance';
 import {
-  addDaysIso,
-  formatConciseRange,
   formatDayHeader,
   formatShortDate,
   formatShortMonthYear,
-  getMonthBounds,
   getPeriodBounds,
   getPreviousMonths,
   isIsoDateInRange,
@@ -139,308 +137,330 @@ export function groupTransactionsByDayOrRange(params: {
     });
 }
 
-export function buildPeriodTrendSeries(params: {
-  scopedTransactions: Transaction[];
-  periodSelection: PeriodSelection;
-  space: SpaceKind;
-  currencyMultiplier?: number;
-}): CashFlowPoint[] {
-  const { scopedTransactions, periodSelection, space, currencyMultiplier = 1 } = params;
-  const { granularity } = periodSelection;
+const REPORT_MONTH_SHORT = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 
-  const sumRange = (startIso: string, endIso: string) => {
-    let income = 0;
-    let expenses = 0;
-    let savings = 0;
-    for (const tx of scopedTransactions) {
-      if (tx.occurredOn >= startIso && tx.occurredOn <= endIso) {
-        if (tx.kind === 'income') income += tx.amount;
-        else if (tx.kind === 'expense') expenses += tx.amount;
-        else if (tx.kind === 'goal_contribution') savings += tx.amount;
-      }
-    }
-    return { income, expenses, savings };
-  };
+const GOAL_TREND_PALETTE = [
+  '#1F5744',
+  '#6E4C7A',
+  '#2B8073',
+  '#356E8E',
+  '#B85D49',
+  '#9E6E1E',
+  '#9C4962',
+  '#8F6235',
+];
 
-  if (granularity === 'daily') {
-    const points: CashFlowPoint[] = [];
-    for (let offset = -6; offset <= 0; offset += 1) {
-      const dayIso = addDaysIso(periodSelection.dateIso, offset);
-      const totals = sumRange(dayIso, dayIso);
-      points.push({
-        label: formatShortDate(dayIso),
-        periodTitle: formatShortDate(dayIso, { includeYear: true, includeWeekday: true }),
-        income: totals.income,
-        expenses: totals.expenses,
-        savings: totals.savings,
-      });
-    }
-    return points;
-  }
-
-  if (granularity === 'weekly') {
-    const { startIso } = getPeriodBounds(periodSelection);
-    const points: CashFlowPoint[] = [];
-    for (let i = 0; i < 7; i += 1) {
-      const dayIso = addDaysIso(startIso, i);
-      const totals = sumRange(dayIso, dayIso);
-      points.push({
-        label: formatShortDate(dayIso),
-        periodTitle: formatShortDate(dayIso, { includeYear: true, includeWeekday: true }),
-        income: totals.income,
-        expenses: totals.expenses,
-        savings: totals.savings,
-      });
-    }
-    return points;
-  }
-
-  if (granularity === 'monthly') {
-    const { startIso, endIso } = getMonthBounds(periodSelection.monthKey);
-    const lastDayNum = Number(endIso.slice(8, 10)) || 30;
-    const ranges: Array<[number, number]> = [
-      [1, 7],
-      [8, 14],
-      [15, 21],
-      [22, lastDayNum],
-    ];
-    return ranges.map(([d1, d2]) => {
-      const prefix = startIso.slice(0, 8);
-      const rStart = `${prefix}${String(d1).padStart(2, '0')}`;
-      const rEnd = `${prefix}${String(d2).padStart(2, '0')}`;
-      const totals = sumRange(rStart, rEnd);
-      return {
-        label: `${formatShortDate(rStart).split(' ')[0]} ${d1}–${d2}`,
-        periodTitle: formatConciseRange(rStart, rEnd),
-        income: totals.income,
-        expenses: totals.expenses,
-        savings: totals.savings,
-      };
-    });
-  }
-
-  if (granularity === 'yearly') {
-    const year = periodSelection.yearKey;
-    const months = [
-      '01', '02', '03', '04', '05', '06',
-      '07', '08', '09', '10', '11', '12',
-    ];
-    const shortNames = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
-
-    // Use historical monthly baseline for 2026 Jun-Aug if no detailed transactions exist, and real transactions whenever present
-    const baseline2026 = BASE_CASH_FLOW[space].monthly;
-    const baselineMap = new Map<string, { income: number; expenses: number }>([
-      ['2026-06', { income: baseline2026[0]?.income ?? 0, expenses: baseline2026[0]?.expenses ?? 0 }],
-      ['2026-07', { income: baseline2026[1]?.income ?? 0, expenses: baseline2026[1]?.expenses ?? 0 }],
-      ['2026-08', { income: baseline2026[2]?.income ?? 0, expenses: baseline2026[2]?.expenses ?? 0 }],
-    ]);
-
-    return months.map((mm, idx) => {
-      const mKey = `${year}-${mm}`;
-      const { startIso, endIso } = getMonthBounds(mKey);
-      const txTotals = sumRange(startIso, endIso);
-      const hasTx = txTotals.income > 0 || txTotals.expenses > 0;
-      const fallback = baselineMap.get(mKey);
-
-      const income = hasTx
-        ? txTotals.income
-        : fallback
-          ? Math.round(fallback.income * currencyMultiplier)
-          : year === '2025'
-            ? Math.round((space === 'personal' ? 5100 : 7800) * currencyMultiplier)
-            : 0;
-      const expenses = hasTx
-        ? txTotals.expenses
-        : fallback
-          ? Math.round(fallback.expenses * currencyMultiplier)
-          : year === '2025'
-            ? Math.round((space === 'personal' ? 2450 : 5050) * currencyMultiplier)
-            : 0;
-
-      return {
-        label: shortNames[idx],
-        periodTitle: formatShortMonthYear(mKey),
-        income,
-        expenses,
-        savings: txTotals.savings,
-      };
-    });
-  }
-
-  // Custom period
-  const { startIso, endIso } = getPeriodBounds(periodSelection);
-  const startDate = parseIsoDate(startIso);
-  const endDate = parseIsoDate(endIso);
-  const totalDays = Math.max(
-    1,
-    Math.round((endDate.getTime() - startDate.getTime()) / (1000 * 60 * 60 * 24)) + 1
-  );
-
-  if (totalDays <= 14) {
-    const points: CashFlowPoint[] = [];
-    for (let i = 0; i < totalDays; i += 1) {
-      const dayIso = addDaysIso(startIso, i);
-      const totals = sumRange(dayIso, dayIso);
-      points.push({
-        label: formatShortDate(dayIso),
-        periodTitle: formatShortDate(dayIso, { includeYear: true, includeWeekday: true }),
-        income: totals.income,
-        expenses: totals.expenses,
-        savings: totals.savings,
-      });
-    }
-    return points;
-  }
-
-  // Split longer custom ranges into up to 6 even buckets
-  const bucketCount = Math.min(6, Math.max(3, Math.ceil(totalDays / 7)));
-  const bucketSize = Math.ceil(totalDays / bucketCount);
-  const points: CashFlowPoint[] = [];
-  for (let i = 0; i < totalDays; i += bucketSize) {
-    const bStart = addDaysIso(startIso, i);
-    const bEndOffset = Math.min(totalDays - 1, i + bucketSize - 1);
-    const bEnd = addDaysIso(startIso, bEndOffset);
-    const totals = sumRange(bStart, bEnd);
-    points.push({
-      label: formatShortDate(bStart),
-      periodTitle: formatConciseRange(bStart, bEnd),
-      income: totals.income,
-      expenses: totals.expenses,
-      savings: totals.savings,
-    });
-  }
-  return points;
+export interface GoalTrendSeriesMeta {
+  id: string;
+  label: string;
+  color: string;
+  targetAmount: number;
 }
 
-export function buildPeriodComparisonPoints(params: {
-  scopedTransactions: Transaction[];
-  periodSelection: PeriodSelection;
-  space: SpaceKind;
-  currencyMultiplier?: number;
-}): CashFlowPoint[] {
-  const { scopedTransactions, periodSelection, space, currencyMultiplier = 1 } = params;
-  const { granularity } = periodSelection;
+export type GoalTrendPoint = {
+  monthKey: string;
+  label: string;
+  periodTitle: string;
+  savedByGoalId: Record<string, number>;
+  rawPctByGoalId: Record<string, number>;
+} & Record<string, number | string | Record<string, number>>;
 
-  const sumRange = (startIso: string, endIso: string) => {
+export function buildGoalTrends12Months(params: {
+  goals: SavingsGoal[];
+  households: Household[];
+  endMonthKey: string;
+  isDark: boolean;
+}): {
+  series: GoalTrendSeriesMeta[];
+  points: GoalTrendPoint[];
+} {
+  const { goals, households, endMonthKey, isDark } = params;
+  const months = getPreviousMonths(endMonthKey, 12);
+  const sameYear = months.length === 12 && months[0].slice(0, 4) === months[11].slice(0, 4);
+
+  const titleCounts = new Map<string, number>();
+  for (const g of goals) {
+    const key = g.title.trim().toLowerCase();
+    titleCounts.set(key, (titleCounts.get(key) ?? 0) + 1);
+  }
+
+  const householdNameById = new Map(households.map((h) => [h.id, h.name]));
+
+  const series: GoalTrendSeriesMeta[] = goals.map((g, idx) => {
+    const isDuplicateTitle = (titleCounts.get(g.title.trim().toLowerCase()) ?? 0) > 1;
+    const scopeName =
+      g.scope === 'personal'
+        ? 'Personal'
+        : householdNameById.get(g.householdId ?? '') ?? 'Shared';
+    const label = isDuplicateTitle ? `${g.title} (${scopeName})` : g.title;
+    const baseHex = GOAL_TREND_PALETTE[idx % GOAL_TREND_PALETTE.length];
+    return {
+      id: g.id,
+      label,
+      color: adaptColorForTheme(baseHex, isDark),
+      targetAmount: g.targetAmount,
+    };
+  });
+
+  const points: GoalTrendPoint[] = months.map((mKey) => {
+    const monthNum = Number(mKey.slice(5, 7)) || 1;
+    const shortMonth = REPORT_MONTH_SHORT[monthNum - 1] ?? mKey.slice(5, 7);
+    const label = sameYear ? shortMonth : `${shortMonth} '${mKey.slice(2, 4)}`;
+
+    const savedByGoalId: Record<string, number> = {};
+    const rawPctByGoalId: Record<string, number> = {};
+    const point: GoalTrendPoint = {
+      monthKey: mKey,
+      label,
+      periodTitle: formatShortMonthYear(mKey),
+      savedByGoalId,
+      rawPctByGoalId,
+    };
+
+    for (const g of goals) {
+      let cumulative = 0;
+      for (const c of g.contributions) {
+        if (c.dateIso.slice(0, 7) <= mKey) {
+          cumulative += c.amount;
+        }
+      }
+      const rawPct = g.targetAmount > 0 ? Math.round((cumulative / g.targetAmount) * 100) : 0;
+      const clampedPct = Math.max(0, Math.min(100, rawPct));
+      savedByGoalId[g.id] = cumulative;
+      rawPctByGoalId[g.id] = rawPct;
+      point[g.id] = clampedPct;
+    }
+
+    return point;
+  });
+
+  return { series, points };
+}
+
+export interface BudgetTrackingCategoryMeta {
+  category: string;
+  limitAmount: number;
+  color: string;
+}
+
+export type BudgetTrackingYearlyRow = {
+  monthKey: string;
+  label: string;
+  periodTitle: string;
+  totalAllocated: number;
+} & Record<string, number | string>;
+
+export interface BudgetTrackingMonthlyRow {
+  category: string;
+  amount: number;
+  color: string;
+}
+
+export function buildBudgetTrackingData(params: {
+  budgetPlans: BudgetPlan[];
+  space: SpaceKind;
+  householdId?: string;
+  currentUserId: string;
+  periodSelection: PeriodSelection;
+  customCategories: UserCategory[];
+  isDark: boolean;
+}): {
+  categories: BudgetTrackingCategoryMeta[];
+  yearlyRows: BudgetTrackingYearlyRow[];
+  monthlyRows: BudgetTrackingMonthlyRow[];
+  totalAllocated: number;
+} {
+  const { budgetPlans, space, householdId, currentUserId, periodSelection, customCategories, isDark } = params;
+
+  const scopedPlans = budgetPlans
+    .filter((bp) => {
+      if (bp.scope !== space) return false;
+      if (space === 'personal') return bp.ownerId === currentUserId;
+      return bp.householdId === householdId;
+    })
+    .slice()
+    .sort((a, b) => a.category.localeCompare(b.category));
+
+  const categories: BudgetTrackingCategoryMeta[] = scopedPlans.map((bp) => ({
+    category: bp.category,
+    limitAmount: bp.limitAmount,
+    color: resolveCategoryVisual(bp.category, customCategories, isDark).color,
+  }));
+
+  const totalAllocated = categories.reduce((sum, c) => sum + c.limitAmount, 0);
+
+  const anchorEndMonth =
+    periodSelection.granularity === 'yearly'
+      ? `${periodSelection.yearKey}-12`
+      : periodSelection.granularity === 'monthly'
+        ? periodSelection.monthKey
+        : getPeriodBounds(periodSelection).endIso.slice(0, 7);
+
+  const months12 = getPreviousMonths(anchorEndMonth, 12);
+  const sameYear = months12.length === 12 && months12[0].slice(0, 4) === months12[11].slice(0, 4);
+
+  const yearlyRows: BudgetTrackingYearlyRow[] = months12.map((mKey) => {
+    const monthNum = Number(mKey.slice(5, 7)) || 1;
+    const shortMonth = REPORT_MONTH_SHORT[monthNum - 1] ?? mKey.slice(5, 7);
+    const label = sameYear ? shortMonth : `${shortMonth} '${mKey.slice(2, 4)}`;
+    const row: BudgetTrackingYearlyRow = {
+      monthKey: mKey,
+      label,
+      periodTitle: formatShortMonthYear(mKey),
+      totalAllocated,
+    };
+    for (const cat of categories) {
+      row[cat.category] = cat.limitAmount;
+    }
+    return row;
+  });
+
+  const monthlyRows: BudgetTrackingMonthlyRow[] = categories.map((cat) => ({
+    category: cat.category,
+    amount: cat.limitAmount,
+    color: cat.color,
+  }));
+
+  return {
+    categories,
+    yearlyRows,
+    monthlyRows,
+    totalAllocated,
+  };
+}
+
+export interface PeriodComparisonTotals {
+  periodKey: string;
+  label: string;
+  income: number;
+  expenses: number;
+  net: number;
+}
+
+export interface ComparisonCategoryMeta {
+  name: string;
+  color: string;
+}
+
+export type ComparisonCategoryBarRow = {
+  periodKey: string;
+  label: string;
+  totalAmount: number;
+  amountByCat: Record<string, number>;
+  displayPctByCat: Record<string, number>;
+} & Record<string, number | string | Record<string, number>>;
+
+export function buildPeriodComparisonByCategory(params: {
+  scopedTransactions: Transaction[];
+  mode: 'month' | 'year';
+  periodA: string;
+  periodB: string;
+  customCategories: UserCategory[];
+  isDark: boolean;
+}): {
+  periodALabel: string;
+  periodBLabel: string;
+  totals: [PeriodComparisonTotals, PeriodComparisonTotals];
+  incomeCategories: ComparisonCategoryMeta[];
+  incomeRows: [ComparisonCategoryBarRow, ComparisonCategoryBarRow];
+  expenseCategories: ComparisonCategoryMeta[];
+  expenseRows: [ComparisonCategoryBarRow, ComparisonCategoryBarRow];
+} {
+  const { scopedTransactions, mode, periodA, periodB, customCategories, isDark } = params;
+
+  const formatKeyLabel = (key: string) => (mode === 'month' ? formatShortMonthYear(key) : key);
+  const matchesKey = (tx: Transaction, key: string) =>
+    mode === 'month' ? tx.occurredOn.slice(0, 7) === key : tx.occurredOn.slice(0, 4) === key;
+
+  const txA = scopedTransactions.filter((t) => matchesKey(t, periodA));
+  const txB = scopedTransactions.filter((t) => matchesKey(t, periodB));
+
+  const sumTotals = (txs: Transaction[], periodKey: string): PeriodComparisonTotals => {
     let income = 0;
     let expenses = 0;
-    let savings = 0;
-    for (const tx of scopedTransactions) {
-      if (tx.occurredOn >= startIso && tx.occurredOn <= endIso) {
-        if (tx.kind === 'income') income += tx.amount;
-        else if (tx.kind === 'expense') expenses += tx.amount;
-        else if (tx.kind === 'goal_contribution') savings += tx.amount;
-      }
+    for (const t of txs) {
+      if (t.kind === 'income') income += t.amount;
+      else if (t.kind === 'expense') expenses += t.amount;
     }
-    return { income, expenses, savings };
+    return {
+      periodKey,
+      label: formatKeyLabel(periodKey),
+      income,
+      expenses,
+      net: income - expenses,
+    };
   };
 
-  if (granularity === 'daily') {
-    const points: CashFlowPoint[] = [];
-    for (let offset = -3; offset <= 0; offset += 1) {
-      const dayIso = addDaysIso(periodSelection.dateIso, offset);
-      const totals = sumRange(dayIso, dayIso);
-      points.push({
-        label: formatShortDate(dayIso),
-        periodTitle: formatShortDate(dayIso, { includeYear: true }),
-        income: totals.income,
-        expenses: totals.expenses,
-        savings: totals.savings,
-      });
+  const buildBreakdown = (kind: 'income' | 'expense') => {
+    const mapA = new Map<string, number>();
+    const mapB = new Map<string, number>();
+    const categorySet = new Set<string>();
+
+    for (const t of txA) {
+      if (t.kind === kind && t.amount > 0) {
+        categorySet.add(t.category);
+        mapA.set(t.category, (mapA.get(t.category) ?? 0) + t.amount);
+      }
     }
-    return points;
-  }
-
-  if (granularity === 'weekly') {
-    const points: CashFlowPoint[] = [];
-    for (let w = -3; w <= 0; w += 1) {
-      const wStart = addDaysIso(periodSelection.weekStartIso, w * 7);
-      const wEnd = addDaysIso(wStart, 6);
-      const totals = sumRange(wStart, wEnd);
-      points.push({
-        label: formatShortDate(wStart),
-        periodTitle: formatConciseRange(wStart, wEnd),
-        income: totals.income,
-        expenses: totals.expenses,
-        savings: totals.savings,
-      });
+    for (const t of txB) {
+      if (t.kind === kind && t.amount > 0) {
+        categorySet.add(t.category);
+        mapB.set(t.category, (mapB.get(t.category) ?? 0) + t.amount);
+      }
     }
-    return points;
-  }
 
-  if (granularity === 'monthly') {
-    const months = getPreviousMonths(periodSelection.monthKey, 4);
-    const baseMonthly = BASE_CASH_FLOW[space].monthly;
-    const baseMap = new Map<string, { income: number; expenses: number }>([
-      ['2026-06', baseMonthly[0]],
-      ['2026-07', baseMonthly[1]],
-      ['2026-08', baseMonthly[2]],
-    ]);
+    const categoryNames = Array.from(categorySet).sort((a, b) => a.localeCompare(b));
+    const categories: ComparisonCategoryMeta[] = categoryNames.map((name) => ({
+      name,
+      color: resolveCategoryVisual(name, customCategories, isDark).color,
+    }));
 
-    return months.map((mKey) => {
-      const { startIso, endIso } = getMonthBounds(mKey);
-      const totals = sumRange(startIso, endIso);
-      const hasTx = totals.income > 0 || totals.expenses > 0;
-      const fallback = baseMap.get(mKey);
-      return {
-        label: formatShortMonthYear(mKey),
-        periodTitle: formatShortMonthYear(mKey),
-        income: hasTx ? totals.income : fallback ? Math.round(fallback.income * currencyMultiplier) : 0,
-        expenses: hasTx ? totals.expenses : fallback ? Math.round(fallback.expenses * currencyMultiplier) : 0,
-        savings: totals.savings,
+    const buildRow = (periodKey: string, map: Map<string, number>): ComparisonCategoryBarRow => {
+      let total = 0;
+      for (const amt of map.values()) total += amt;
+
+      const amountByCat: Record<string, number> = {};
+      const displayPctByCat: Record<string, number> = {};
+      const row: ComparisonCategoryBarRow = {
+        periodKey,
+        label: formatKeyLabel(periodKey),
+        totalAmount: total,
+        amountByCat,
+        displayPctByCat,
       };
-    });
-  }
 
-  if (granularity === 'yearly') {
-    const targetYear = Number(periodSelection.yearKey) || 2026;
-    const baseYears = new Map(BASE_CASH_FLOW[space].yearly.map((y) => [y.label, y]));
-    const years = [targetYear - 3, targetYear - 2, targetYear - 1, targetYear].map(String);
+      for (const cat of categoryNames) {
+        const amt = map.get(cat) ?? 0;
+        const rawPct = total > 0 ? (amt / total) * 100 : 0;
+        amountByCat[cat] = amt;
+        displayPctByCat[cat] = total > 0 ? Math.round(rawPct) : 0;
+        row[cat] = rawPct;
+      }
 
-    return years.map((yr) => {
-      const totals = sumRange(`${yr}-01-01`, `${yr}-12-31`);
-      const baseline = baseYears.get(yr);
-      return {
-        label: yr,
-        periodTitle: yr,
-        income: baseline
-          ? Math.round(baseline.income * currencyMultiplier)
-          : totals.income,
-        expenses: baseline
-          ? Math.round(baseline.expenses * currencyMultiplier)
-          : totals.expenses,
-        savings: totals.savings,
-      };
-    });
-  }
+      return row;
+    };
 
-  // Custom period: compare prior equal-length period vs selected range
-  const { startIso, endIso } = getPeriodBounds(periodSelection);
-  const s = parseIsoDate(startIso);
-  const e = parseIsoDate(endIso);
-  const spanDays = Math.max(1, Math.round((e.getTime() - s.getTime()) / (1000 * 60 * 60 * 24)) + 1);
-  const prevEnd = addDaysIso(startIso, -1);
-  const prevStart = addDaysIso(startIso, -spanDays);
+    return {
+      categories,
+      rows: [buildRow(periodA, mapA), buildRow(periodB, mapB)] as [
+        ComparisonCategoryBarRow,
+        ComparisonCategoryBarRow,
+      ],
+    };
+  };
 
-  const prevTotals = sumRange(prevStart, prevEnd);
-  const currTotals = sumRange(startIso, endIso);
+  const incomeData = buildBreakdown('income');
+  const expenseData = buildBreakdown('expense');
 
-  return [
-    {
-      label: formatConciseRange(prevStart, prevEnd),
-      periodTitle: `Previous ${spanDays}d (${formatConciseRange(prevStart, prevEnd)})`,
-      income: prevTotals.income,
-      expenses: prevTotals.expenses,
-      savings: prevTotals.savings,
-    },
-    {
-      label: formatConciseRange(startIso, endIso),
-      periodTitle: `Selected (${formatConciseRange(startIso, endIso)})`,
-      income: currTotals.income,
-      expenses: currTotals.expenses,
-      savings: currTotals.savings,
-    },
-  ];
+  return {
+    periodALabel: formatKeyLabel(periodA),
+    periodBLabel: formatKeyLabel(periodB),
+    totals: [sumTotals(txA, periodA), sumTotals(txB, periodB)],
+    incomeCategories: incomeData.categories,
+    incomeRows: incomeData.rows,
+    expenseCategories: expenseData.categories,
+    expenseRows: expenseData.rows,
+  };
 }
 
 export function getVisibleTransactions(params: {
