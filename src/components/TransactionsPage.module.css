@@ -41,7 +41,7 @@
 }
 
 .txRow:hover {
-  background: #FAFAF7;
+  background: var(--bg-hover-row);
 }
 
 .txRow:last-child {

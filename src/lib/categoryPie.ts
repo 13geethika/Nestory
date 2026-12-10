@@ -9,7 +9,7 @@ import type {
   UserCategory,
   YearKey,
 } from '../types/finance';
-import { resolveCategoryVisual } from './categoryRegistry';
+import { adaptColorForTheme, resolveCategoryVisual } from './categoryRegistry';
 
 export interface PieSlice {
   name: string;
@@ -56,39 +56,46 @@ const OTHER_COLOR = '#6E7570'; // Distinct neutral slate for grouped "Other"
 function pickDistinctColor(
   categoryName: string,
   usedColors: Set<string>,
-  customCategories: UserCategory[] = []
+  customCategories: UserCategory[] = [],
+  isDark = false
 ): string {
   if (categoryName === 'Other') {
-    return OTHER_COLOR;
+    return adaptColorForTheme(OTHER_COLOR, isDark);
   }
   const custom = customCategories.find(
     (c) => c.name.toLowerCase() === categoryName.toLowerCase()
   );
-  if (custom && !usedColors.has(custom.color)) {
-    usedColors.add(custom.color);
-    return custom.color;
+  if (custom) {
+    const adaptedCustom = adaptColorForTheme(custom.color, isDark);
+    if (!usedColors.has(adaptedCustom)) {
+      usedColors.add(adaptedCustom);
+      return adaptedCustom;
+    }
   }
-  const preferred =
+  const rawPreferred =
     CATEGORY_COLOR_MAP[categoryName] ?? resolveCategoryVisual(categoryName, customCategories).color;
+  const preferred = rawPreferred ? adaptColorForTheme(rawPreferred, isDark) : '';
   if (preferred && !usedColors.has(preferred)) {
     usedColors.add(preferred);
     return preferred;
   }
   for (const candidate of DISTINCT_PALETTE) {
-    if (!usedColors.has(candidate)) {
-      usedColors.add(candidate);
-      return candidate;
+    const adapted = adaptColorForTheme(candidate, isDark);
+    if (!usedColors.has(adapted)) {
+      usedColors.add(adapted);
+      return adapted;
     }
   }
   const idx = usedColors.size % DISTINCT_PALETTE.length;
-  return DISTINCT_PALETTE[idx];
+  return adaptColorForTheme(DISTINCT_PALETTE[idx], isDark);
 }
 
 export function sliceFromSorted(
   sorted: { category: string; amount: number }[],
   periodIncome: number,
   maxPrimary: number,
-  customCategories: UserCategory[] = []
+  customCategories: UserCategory[] = [],
+  isDark = false
 ): { slices: PieSlice[]; totalExpenses: number } {
   const total = sorted.reduce((sum, item) => sum + item.amount, 0);
   const safeTotal = total || 1;
@@ -118,7 +125,7 @@ export function sliceFromSorted(
     value: item.amount,
     pctOfExpenses: Math.round((item.amount / safeTotal) * 100),
     pctOfIncome: Math.round((item.amount / safeIncome) * 100),
-    color: pickDistinctColor(item.category, usedColors, customCategories),
+    color: pickDistinctColor(item.category, usedColors, customCategories, isDark),
   }));
 
   if (groupedIntoOther.length > 0) {
@@ -132,7 +139,7 @@ export function sliceFromSorted(
       value: otherAmount,
       pctOfExpenses: Math.round((otherAmount / safeTotal) * 100),
       pctOfIncome: Math.round((otherAmount / safeIncome) * 100),
-      color: OTHER_COLOR,
+      color: adaptColorForTheme(OTHER_COLOR, isDark),
       groupedNames: otherNames.length > 0 ? otherNames : undefined,
     });
   }
@@ -275,7 +282,7 @@ export function buildMoneyOutAndSetAsidePieSlices(
   transactions: Transaction[],
   goals: SavingsGoal[],
   periodIncome: number,
-  options?: { maxPrimary?: number; customCategories?: UserCategory[] }
+  options?: { maxPrimary?: number; customCategories?: UserCategory[]; isDark?: boolean }
 ): {
   slices: PieSlice[];
   totalOutAndSetAside: number;
@@ -283,6 +290,7 @@ export function buildMoneyOutAndSetAsidePieSlices(
   totalSetAside: number;
 } {
   const maxPrimary = options?.maxPrimary ?? 4;
+  const isDark = options?.isDark ?? false;
   const expenseGrouped = new Map<string, number>();
   const goalGrouped = new Map<string, number>();
 
@@ -304,7 +312,8 @@ export function buildMoneyOutAndSetAsidePieSlices(
     sortedExpenses,
     periodIncome,
     maxPrimary,
-    options?.customCategories
+    options?.customCategories,
+    isDark
   );
 
   const totalExpenses = expenseResult.totalExpenses;
@@ -332,7 +341,7 @@ export function buildMoneyOutAndSetAsidePieSlices(
       value: totalSetAside,
       pctOfExpenses: Math.round((totalSetAside / safeCombined) * 100),
       pctOfIncome: Math.round((totalSetAside / safeIncome) * 100),
-      color: '#2B8073',
+      color: adaptColorForTheme('#2B8073', isDark),
       isGoalSlice: true,
       groupedNames: goalNames.length > 1 ? goalNames : undefined,
     });

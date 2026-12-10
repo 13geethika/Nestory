@@ -52,6 +52,7 @@ interface TransactionsPageProps {
   transactions: Transaction[];
   goals?: SavingsGoal[];
   customCategories: UserCategory[];
+  isDark?: boolean;
   dateRange: TxDateRangeFilter;
   onChangeDateRange: (next: TxDateRangeFilter) => void;
   kindFilter?: 'all' | TransactionKind;
@@ -74,6 +75,7 @@ export function TransactionsPage({
   transactions,
   goals = [],
   customCategories,
+  isDark = false,
   dateRange,
   onChangeDateRange,
   kindFilter: controlledKindFilter,
@@ -261,7 +263,7 @@ export function TransactionsPage({
         <h1 style={{ fontSize: 24, fontWeight: 700, letterSpacing: '-0.025em' }}>
           {t.navTransactions}
         </h1>
-        <p style={{ fontSize: 13.5, color: '#56655E', marginTop: 4 }}>
+        <p style={{ fontSize: 13.5, color: 'var(--text-secondary)', marginTop: 4 }}>
           {space === 'personal'
             ? `Your Personal and shared transactions (${activeRangeLabel}).`
             : `Shared entries in ${householdName ?? 'this household'} (${activeRangeLabel}). Private items never appear here.`}
@@ -273,8 +275,8 @@ export function TransactionsPage({
           style={{
             padding: '10px 14px',
             borderRadius: 10,
-            background: '#F4F3EE',
-            border: '1px solid #D5D2C8',
+            background: 'var(--bg-inset)',
+            border: '1px solid var(--border-strong)',
             display: 'flex',
             alignItems: 'center',
             justifyContent: 'space-between',
@@ -313,7 +315,7 @@ export function TransactionsPage({
           <div style={{ position: 'relative', flex: '1 1 220px', maxWidth: 300 }}>
             <Search
               size={14}
-              color="#7D8B84"
+              color="var(--text-muted)"
               style={{ position: 'absolute', left: 10, top: '50%', transform: 'translateY(-50%)' }}
             />
             <input
@@ -328,8 +330,9 @@ export function TransactionsPage({
                 width: '100%',
                 padding: '7.5px 10px 7.5px 32px',
                 borderRadius: 8,
-                border: '1px solid #E7E5DE',
-                background: '#FAFAF7',
+                border: '1px solid var(--border-subtle)',
+                background: 'var(--bg-field)',
+                color: 'var(--text-primary)',
                 fontSize: 13,
               }}
             />
@@ -343,11 +346,11 @@ export function TransactionsPage({
                 gap: 6,
                 padding: '6px 9px',
                 borderRadius: 8,
-                border: '1px solid #E7E5DE',
-                background: '#FAFAF7',
+                border: '1px solid var(--border-subtle)',
+                background: 'var(--bg-field)',
               }}
             >
-              <Calendar size={13} color="#1F5744" />
+              <Calendar size={13} color="var(--accent-forest)" />
               <select
                 aria-label="Date range"
                 value={dateRange.mode}
@@ -357,7 +360,7 @@ export function TransactionsPage({
                   background: 'transparent',
                   fontSize: 12.5,
                   fontWeight: 600,
-                  color: '#1A2922',
+                  color: 'var(--text-primary)',
                   cursor: 'pointer',
                 }}
               >
@@ -378,8 +381,8 @@ export function TransactionsPage({
                   gap: 6,
                   padding: '4px 8px',
                   borderRadius: 8,
-                  border: '1px solid #E7E5DE',
-                  background: '#FFFFFF',
+                  border: '1px solid var(--border-subtle)',
+                  background: 'var(--bg-surface)',
                 }}
               >
                 <input
@@ -398,10 +401,10 @@ export function TransactionsPage({
                     border: 'none',
                     background: 'transparent',
                     fontSize: 12,
-                    color: '#1A2922',
+                    color: 'var(--text-primary)',
                   }}
                 />
-                <span style={{ fontSize: 12, color: '#7D8B84' }}>to</span>
+                <span style={{ fontSize: 12, color: 'var(--text-muted)' }}>to</span>
                 <input
                   type="date"
                   aria-label="To date"
@@ -418,7 +421,7 @@ export function TransactionsPage({
                     border: 'none',
                     background: 'transparent',
                     fontSize: 12,
-                    color: '#1A2922',
+                    color: 'var(--text-primary)',
                   }}
                 />
               </div>
@@ -437,10 +440,10 @@ export function TransactionsPage({
                   borderRadius: 8,
                   border:
                     activeFilterCount > 0 || filtersOpen
-                      ? '1px solid #1F5744'
-                      : '1px solid #E7E5DE',
-                  background: activeFilterCount > 0 ? '#E8F1EC' : '#FAFAF7',
-                  color: activeFilterCount > 0 ? '#1F5744' : '#1A2922',
+                      ? '1px solid var(--accent-forest)'
+                      : '1px solid var(--border-subtle)',
+                  background: activeFilterCount > 0 ? 'var(--accent-forest-soft)' : 'var(--bg-field)',
+                  color: activeFilterCount > 0 ? 'var(--accent-forest)' : 'var(--text-primary)',
                   fontSize: 12.5,
                   fontWeight: 600,
                 }}
@@ -453,8 +456,8 @@ export function TransactionsPage({
                     style={{
                       padding: '1px 6px',
                       borderRadius: 999,
-                      background: '#1F5744',
-                      color: '#FFFFFF',
+                      background: 'var(--accent-forest-fill)',
+                      color: 'var(--text-on-accent)',
                       fontSize: 11,
                       fontWeight: 700,
                     }}
@@ -473,9 +476,9 @@ export function TransactionsPage({
                     width: 280,
                     padding: 14,
                     borderRadius: 12,
-                    background: '#FFFFFF',
-                    border: '1px solid #E2DFD6',
-                    boxShadow: '0 10px 26px rgba(26, 41, 34, 0.12)',
+                    background: 'var(--bg-surface)',
+                    border: '1px solid var(--border-strong)',
+                    boxShadow: 'var(--shadow-popover)',
                     zIndex: 30,
                     display: 'flex',
                     flexDirection: 'column',
@@ -489,14 +492,14 @@ export function TransactionsPage({
                       justifyContent: 'space-between',
                     }}
                   >
-                    <span style={{ fontSize: 12.5, fontWeight: 700, color: '#1A2922' }}>
+                    <span style={{ fontSize: 12.5, fontWeight: 700, color: 'var(--text-primary)' }}>
                       Filter transactions
                     </span>
                     {activeFilterCount > 0 && (
                       <button
                         type="button"
                         onClick={resetAllFilters}
-                        style={{ fontSize: 11.5, fontWeight: 600, color: '#1F5744' }}
+                        style={{ fontSize: 11.5, fontWeight: 600, color: 'var(--accent-forest)' }}
                       >
                         Reset
                       </button>
@@ -508,7 +511,7 @@ export function TransactionsPage({
                       style={{
                         fontSize: 11,
                         fontWeight: 600,
-                        color: '#7D8B84',
+                        color: 'var(--text-muted)',
                         marginBottom: 6,
                         textTransform: 'uppercase',
                         letterSpacing: '0.05em',
@@ -539,9 +542,11 @@ export function TransactionsPage({
                               borderRadius: 999,
                               fontSize: 12,
                               fontWeight: active ? 600 : 500,
-                              border: active ? '1px solid #1F5744' : '1px solid #E7E5DE',
-                              background: active ? '#E8F1EC' : '#FAFAF7',
-                              color: active ? '#1F5744' : '#56655E',
+                              border: active
+                                ? '1px solid var(--accent-forest)'
+                                : '1px solid var(--border-subtle)',
+                              background: active ? 'var(--accent-forest-soft)' : 'var(--bg-field)',
+                              color: active ? 'var(--accent-forest)' : 'var(--text-secondary)',
                             }}
                           >
                             {opt.label}
@@ -558,7 +563,7 @@ export function TransactionsPage({
                         display: 'block',
                         fontSize: 11,
                         fontWeight: 600,
-                        color: '#7D8B84',
+                        color: 'var(--text-muted)',
                         marginBottom: 6,
                         textTransform: 'uppercase',
                         letterSpacing: '0.05em',
@@ -577,8 +582,9 @@ export function TransactionsPage({
                         width: '100%',
                         padding: '7px 9px',
                         borderRadius: 8,
-                        border: '1px solid #E7E5DE',
-                        background: '#FAFAF7',
+                        border: '1px solid var(--border-subtle)',
+                        background: 'var(--bg-field)',
+                        color: 'var(--text-primary)',
                         fontSize: 12.5,
                       }}
                     >
@@ -597,7 +603,7 @@ export function TransactionsPage({
                         style={{
                           fontSize: 11,
                           fontWeight: 600,
-                          color: '#7D8B84',
+                          color: 'var(--text-muted)',
                           marginBottom: 6,
                           textTransform: 'uppercase',
                           letterSpacing: '0.05em',
@@ -627,9 +633,11 @@ export function TransactionsPage({
                                 borderRadius: 999,
                                 fontSize: 12,
                                 fontWeight: active ? 600 : 500,
-                                border: active ? '1px solid #1F5744' : '1px solid #E7E5DE',
-                                background: active ? '#E8F1EC' : '#FAFAF7',
-                                color: active ? '#1F5744' : '#56655E',
+                                border: active
+                                  ? '1px solid var(--accent-forest)'
+                                  : '1px solid var(--border-subtle)',
+                                background: active ? 'var(--accent-forest-soft)' : 'var(--bg-field)',
+                                color: active ? 'var(--accent-forest)' : 'var(--text-secondary)',
                               }}
                             >
                               {opt.label}
@@ -655,7 +663,7 @@ export function TransactionsPage({
                   padding: '6px 8px',
                   borderRadius: 8,
                   fontSize: 12,
-                  color: '#56655E',
+                  color: 'var(--text-secondary)',
                 }}
               >
                 <X size={12} />
@@ -678,22 +686,29 @@ export function TransactionsPage({
               padding: '9px 12px',
               marginBottom: 14,
               borderRadius: 9,
-              background: '#F4F3EE',
-              border: '1px solid #E7E5DE',
+              background: 'var(--bg-inset)',
+              border: '1px solid var(--border-subtle)',
               fontSize: 12.5,
             }}
           >
-            <span style={{ fontWeight: 600, color: '#1A2922' }}>
+            <span style={{ fontWeight: 600, color: 'var(--text-primary)' }}>
               Summary for {activeRangeLabel}
             </span>
             <div style={{ display: 'inline-flex', gap: 14, flexWrap: 'wrap', fontWeight: 600 }}>
-              <span style={{ color: '#1F5744' }}>
+              <span style={{ color: 'var(--accent-forest)' }}>
                 Income {formatMoney(singleDayTotals.income, currency)}
               </span>
-              <span style={{ color: '#A75848' }}>
+              <span style={{ color: 'var(--accent-terracotta)' }}>
                 Expenses {formatMoney(singleDayTotals.expenses, currency)}
               </span>
-              <span style={{ color: singleDayTotals.savings < 0 ? '#A75848' : '#1F5744' }}>
+              <span
+                style={{
+                  color:
+                    singleDayTotals.savings < 0
+                      ? 'var(--accent-terracotta)'
+                      : 'var(--accent-forest)',
+                }}
+              >
                 Savings{' '}
                 {singleDayTotals.savings < 0
                   ? `-${formatMoney(Math.abs(singleDayTotals.savings), currency)}`
@@ -705,7 +720,7 @@ export function TransactionsPage({
 
         {/* Clean table list with dedicated Date column and 3-dot row menu */}
         {paginatedFiltered.length === 0 ? (
-          <div style={{ padding: '28px 8px', textAlign: 'center', color: '#7D8B84' }}>
+          <div style={{ padding: '28px 8px', textAlign: 'center', color: 'var(--text-muted)' }}>
             <p>No matching transactions for {activeRangeLabel}.</p>
             {(dateRange.mode !== 'all' || activeFilterCount > 0 || search.trim()) && (
               <button
@@ -744,7 +759,7 @@ export function TransactionsPage({
                   ? goals.find((g) => g.id === tx.linkedGoalId)
                   : undefined;
               const goalLabel = linkedGoal?.title ?? tx.title;
-              const visual = resolveCategoryVisual(tx.category, customCategories);
+              const visual = resolveCategoryVisual(tx.category, customCategories, isDark);
               const CatIcon = getIconComponent(visual.icon);
               const isMenuOpen = openMenuTxId === tx.id;
               const subDetails = [
@@ -780,7 +795,7 @@ export function TransactionsPage({
                         style={{
                           fontSize: 13.5,
                           fontWeight: 600,
-                          color: '#1A2922',
+                          color: 'var(--text-primary)',
                           whiteSpace: 'nowrap',
                           overflow: 'hidden',
                           textOverflow: 'ellipsis',
@@ -793,7 +808,7 @@ export function TransactionsPage({
                       <div
                         style={{
                           fontSize: 12,
-                          color: '#7D8B84',
+                          color: 'var(--text-muted)',
                           marginTop: 2,
                           whiteSpace: 'nowrap',
                           overflow: 'hidden',
@@ -808,7 +823,7 @@ export function TransactionsPage({
                               alignItems: 'center',
                               gap: 3,
                               marginLeft: subDetails.length > 0 ? 6 : 0,
-                              color: '#1F5744',
+                              color: 'var(--accent-forest)',
                               fontWeight: 600,
                             }}
                           >
@@ -823,7 +838,7 @@ export function TransactionsPage({
                   {/* Dedicated Date column */}
                   <div
                     className={`${styles.txColDate} tabular-nums`}
-                    style={{ fontSize: 12.5, color: '#56655E', whiteSpace: 'nowrap' }}
+                    style={{ fontSize: 12.5, color: 'var(--text-secondary)', whiteSpace: 'nowrap' }}
                   >
                     {formatLocalizedDate(tx.occurredOn, language, country, {
                       includeYear: true,
@@ -838,7 +853,7 @@ export function TransactionsPage({
                       alignItems: 'center',
                       gap: 8,
                       fontSize: 12.5,
-                      color: isGoalContribution ? '#2B8073' : '#1A2922',
+                      color: isGoalContribution ? 'var(--accent-teal)' : 'var(--text-primary)',
                       fontWeight: isGoalContribution ? 600 : 500,
                     }}
                   >
@@ -859,7 +874,7 @@ export function TransactionsPage({
                     className={styles.txColMethod}
                     style={{
                       fontSize: 12.5,
-                      color: '#7D8B84',
+                      color: 'var(--text-muted)',
                       whiteSpace: 'nowrap',
                       overflow: 'hidden',
                       textOverflow: 'ellipsis',
@@ -900,12 +915,12 @@ export function TransactionsPage({
                       fontSize: 13.5,
                       fontWeight: 600,
                       color: isIncome
-                        ? '#1F5744'
+                        ? 'var(--accent-forest)'
                         : isGoalContribution
-                          ? '#2B8073'
+                          ? 'var(--accent-teal)'
                           : isTransfer
-                            ? '#356E8E'
-                            : '#1A2922',
+                            ? 'var(--accent-slate)'
+                            : 'var(--text-primary)',
                       whiteSpace: 'nowrap',
                     }}
                   >
@@ -940,8 +955,8 @@ export function TransactionsPage({
                             borderRadius: 7,
                             display: 'grid',
                             placeItems: 'center',
-                            color: '#56655E',
-                            background: isMenuOpen ? '#F4F3EE' : 'transparent',
+                            color: 'var(--text-secondary)',
+                            background: isMenuOpen ? 'var(--bg-inset)' : 'transparent',
                           }}
                         >
                           <MoreHorizontal size={16} />
@@ -957,9 +972,9 @@ export function TransactionsPage({
                               minWidth: 132,
                               padding: 4,
                               borderRadius: 9,
-                              background: '#FFFFFF',
-                              border: '1px solid #E2DFD6',
-                              boxShadow: '0 8px 20px rgba(26, 41, 34, 0.12)',
+                              background: 'var(--bg-surface)',
+                              border: '1px solid var(--border-strong)',
+                              boxShadow: 'var(--shadow-popover)',
                               zIndex: 25,
                               display: 'flex',
                               flexDirection: 'column',
@@ -981,11 +996,11 @@ export function TransactionsPage({
                                 borderRadius: 6,
                                 fontSize: 12.5,
                                 fontWeight: 500,
-                                color: '#1A2922',
+                                color: 'var(--text-primary)',
                                 textAlign: 'left',
                               }}
                             >
-                              <Pencil size={13.5} color="#56655E" />
+                              <Pencil size={13.5} color="var(--text-secondary)" />
                               <span>Edit</span>
                             </button>
                             <button
@@ -1003,18 +1018,18 @@ export function TransactionsPage({
                                 borderRadius: 6,
                                 fontSize: 12.5,
                                 fontWeight: 500,
-                                color: '#A75848',
+                                color: 'var(--accent-terracotta)',
                                 textAlign: 'left',
                               }}
                             >
-                              <Trash2 size={13.5} color="#A75848" />
+                              <Trash2 size={13.5} color="var(--accent-terracotta)" />
                               <span>Delete</span>
                             </button>
                           </div>
                         )}
                       </>
                     ) : (
-                      <span style={{ fontSize: 11.5, color: '#7D8B84' }}>—</span>
+                      <span style={{ fontSize: 11.5, color: 'var(--text-muted)' }}>—</span>
                     )}
                   </div>
                 </div>

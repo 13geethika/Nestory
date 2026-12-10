@@ -140,7 +140,7 @@ export function PeriodControl({
 
       {value.granularity === 'weekly' && (
         <div className={styles.pickerBox}>
-          <Calendar size={13} color="#1F5744" />
+          <Calendar size={13} color="var(--accent-forest)" />
           <select
             aria-label="Select week"
             className={styles.select}
@@ -163,7 +163,7 @@ export function PeriodControl({
 
       {value.granularity === 'monthly' && (
         <div className={styles.pickerBox}>
-          <Calendar size={13} color="#1F5744" />
+          <Calendar size={13} color="var(--accent-forest)" />
           <select
             aria-label="Select month"
             className={styles.select}
@@ -186,7 +186,7 @@ export function PeriodControl({
 
       {value.granularity === 'yearly' && (
         <div className={styles.pickerBox}>
-          <Calendar size={13} color="#1F5744" />
+          <Calendar size={13} color="var(--accent-forest)" />
           <select
             aria-label="Select year"
             className={styles.select}

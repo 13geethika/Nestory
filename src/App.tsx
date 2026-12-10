@@ -1,4 +1,5 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
+import { Home } from 'lucide-react';
 import {
   INITIAL_BUDGET_PLANS,
   INITIAL_HOUSEHOLDS,
@@ -54,6 +55,7 @@ import type {
   PeriodSelection,
   SavingsGoal,
   SpaceKind,
+  ThemePreference,
   Transaction,
   TransactionKind,
   UserCategory,
@@ -65,6 +67,7 @@ import { TransactionsPage, type TxDateRangeFilter } from './components/Transacti
 import { BudgetsPage } from './components/BudgetsPage';
 import { GoalsPage } from './components/GoalsPage';
 import { ReportsPage } from './components/ReportsPage';
+import { SettingsModal } from './components/SettingsModal';
 import {
   CustomizeOverviewModal,
   HouseholdActionModal,
@@ -74,6 +77,20 @@ import {
   TransactionModal,
 } from './components/Modals';
 import styles from './App.module.css';
+
+const THEME_STORAGE_KEY = 'nestwise-theme';
+
+function readStoredTheme(): ThemePreference {
+  try {
+    const raw = window.localStorage.getItem(THEME_STORAGE_KEY);
+    if (raw === 'system' || raw === 'light' || raw === 'dark') {
+      return raw;
+    }
+  } catch {
+    // ignore storage errors
+  }
+  return 'system';
+}
 
 const DEFAULT_OVERVIEW_WIDGETS: OverviewWidgetConfig[] = [
   { id: 'summary', enabled: true },
@@ -155,6 +172,37 @@ export function App() {
   const [inviteHouseholdId, setInviteHouseholdId] = useState<string | null>(null);
   const [newGoalOpen, setNewGoalOpen] = useState(false);
   const [editingGoal, setEditingGoal] = useState<SavingsGoal | null>(null);
+  const [settingsOpen, setSettingsOpen] = useState(false);
+  const [loggedOut, setLoggedOut] = useState(false);
+  const [themePreference, setThemePreference] = useState<ThemePreference>(readStoredTheme);
+  const [systemPrefersDark, setSystemPrefersDark] = useState<boolean>(() => {
+    if (typeof window === 'undefined' || !window.matchMedia) return false;
+    return window.matchMedia('(prefers-color-scheme: dark)').matches;
+  });
+
+  useEffect(() => {
+    if (typeof window === 'undefined' || !window.matchMedia) return;
+    const mql = window.matchMedia('(prefers-color-scheme: dark)');
+    const handleChange = (e: MediaQueryListEvent) => {
+      setSystemPrefersDark(e.matches);
+    };
+    mql.addEventListener('change', handleChange);
+    return () => mql.removeEventListener('change', handleChange);
+  }, []);
+
+  const resolvedTheme: 'light' | 'dark' =
+    themePreference === 'system' ? (systemPrefersDark ? 'dark' : 'light') : themePreference;
+  const isDark = resolvedTheme === 'dark';
+
+  useEffect(() => {
+    document.documentElement.dataset.theme = resolvedTheme;
+    document.documentElement.style.colorScheme = resolvedTheme;
+    try {
+      window.localStorage.setItem(THEME_STORAGE_KEY, themePreference);
+    } catch {
+      // ignore storage errors
+    }
+  }, [resolvedTheme, themePreference]);
 
   const currentUser = useMemo(
     () => users.find((u) => u.id === currentUserId) ?? users[0],
@@ -243,6 +291,7 @@ export function App() {
     setCurrentUserId(userId);
     setSpace('personal');
     setActivePage('overview');
+    setLoggedOut(false);
   };
 
   const handleChangeCurrency = (nextCurrency: CurrencyCode) => {
@@ -256,14 +305,105 @@ export function App() {
     );
   };
 
-  const handleChangeLanguage = (language: LanguageCode) => {
-    setUsers((prev) => prev.map((u) => (u.id === currentUser.id ? { ...u, language } : u)));
+  const handleSaveAccountSettings = (updates: {
+    name: string;
+    language: LanguageCode;
+    currency: CurrencyCode;
+    theme: ThemePreference;
+  }) => {
+    const trimmed = updates.name.trim();
+    const parts = trimmed.split(/\s+/).filter(Boolean);
+    const nextFirstName = parts[0] || currentUser.firstName;
+    const nextInitials =
+      parts
+        .map((p) => p[0])
+        .join('')
+        .slice(0, 2)
+        .toUpperCase() || currentUser.initials;
+
+    setUsers((prev) =>
+      prev.map((u) =>
+        u.id === currentUser.id
+          ? {
+              ...u,
+              name: trimmed,
+              firstName: nextFirstName,
+              initials: nextInitials,
+              language: updates.language,
+            }
+          : u
+      )
+    );
     setHouseholds((prev) =>
       prev.map((h) => ({
         ...h,
-        members: h.members.map((m) => (m.id === currentUser.id ? { ...m, language } : m)),
+        members: h.members.map((m) =>
+          m.id === currentUser.id
+            ? {
+                ...m,
+                name: trimmed,
+                firstName: nextFirstName,
+                initials: nextInitials,
+                language: updates.language,
+              }
+            : m
+        ),
       }))
     );
+    setPersonalCurrency(updates.currency);
+    setThemePreference(updates.theme);
+  };
+
+  const handleRenameGroup = (householdId: string, nextName: string) => {
+    const trimmed = nextName.trim();
+    if (!trimmed) return;
+    setHouseholds((prev) =>
+      prev.map((h) => (h.id === householdId ? { ...h, name: trimmed } : h))
+    );
+  };
+
+  const handleLeaveGroup = (householdId: string) => {
+    const targetHousehold = households.find((h) => h.id === householdId);
+    if (!targetHousehold) return;
+    const isOwner = targetHousehold.members.find((m) => m.id === currentUser.id)?.role === 'owner';
+    if (isOwner) return;
+
+    setHouseholds((prev) =>
+      prev.map((h) =>
+        h.id === householdId
+          ? { ...h, members: h.members.filter((m) => m.id !== currentUser.id) }
+          : h
+      )
+    );
+    if (activeHouseholdId === householdId) {
+      setSpace('personal');
+      setActivePage('overview');
+    }
+  };
+
+  const handleDeleteGroup = (householdId: string) => {
+    const targetHousehold = households.find((h) => h.id === householdId);
+    const isOwner = targetHousehold?.members.find((m) => m.id === currentUser.id)?.role === 'owner';
+    if (!targetHousehold || !isOwner) return;
+
+    setHouseholds((prev) => prev.filter((h) => h.id !== householdId));
+    setBudgetPlans((prev) => prev.filter((bp) => bp.householdId !== householdId));
+    setInvitations((prev) => prev.filter((inv) => inv.householdId !== householdId));
+    setNotifications((prev) => prev.filter((n) => n.householdId !== householdId));
+    setTransactions((prev) =>
+      prev.map((tx) =>
+        tx.householdId === householdId
+          ? { ...tx, visibility: 'personal', householdId: undefined }
+          : tx
+      )
+    );
+    setGoals((prev) =>
+      prev.map((g) =>
+        g.householdId === householdId ? { ...g, scope: 'personal', householdId: undefined } : g
+      )
+    );
+    setSpace('personal');
+    setActivePage('overview');
   };
 
   const handleCreateHousehold = (
@@ -384,6 +524,7 @@ export function App() {
     const pie = buildMoneyOutAndSetAsidePieSlices(overviewTransactions, scopedGoals, income, {
       maxPrimary: 6,
       customCategories,
+      isDark,
     });
     return {
       income,
@@ -392,7 +533,7 @@ export function App() {
       pieSlices: pie.slices,
       pieTotal: pie.totalOutAndSetAside,
     };
-  }, [overviewTransactions, scopedGoals, customCategories]);
+  }, [overviewTransactions, scopedGoals, customCategories, isDark]);
 
   // Reports derived data (follows reportsPeriod only)
   const reportsTransactions = useMemo(
@@ -1190,6 +1331,102 @@ export function App() {
     return newGoal;
   };
 
+  if (loggedOut) {
+    return (
+      <div
+        style={{
+          minHeight: '100vh',
+          display: 'grid',
+          placeItems: 'center',
+          padding: 20,
+          background: 'var(--bg-canvas)',
+        }}
+      >
+        <section
+          style={{
+            width: '100%',
+            maxWidth: 380,
+            padding: '26px 24px',
+            borderRadius: 16,
+            background: 'var(--bg-surface)',
+            border: '1px solid var(--border-subtle)',
+            boxShadow: 'var(--shadow-popover)',
+            display: 'flex',
+            flexDirection: 'column',
+            gap: 16,
+          }}
+        >
+          <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+            <div
+              style={{
+                width: 34,
+                height: 34,
+                borderRadius: 10,
+                background: 'var(--accent-forest-fill)',
+                color: '#FFFFFF',
+                display: 'grid',
+                placeItems: 'center',
+              }}
+            >
+              <Home size={17} />
+            </div>
+            <div>
+              <h1 style={{ fontSize: 18, fontWeight: 700, color: 'var(--text-primary)' }}>
+                Nestwise
+              </h1>
+              <p style={{ fontSize: 12.5, color: 'var(--text-secondary)' }}>
+                You logged out. Choose an account to sign back in.
+              </p>
+            </div>
+          </div>
+
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+            {users.map((u) => (
+              <button
+                key={u.id}
+                type="button"
+                onClick={() => handleSwitchUser(u.id)}
+                style={{
+                  display: 'flex',
+                  alignItems: 'center',
+                  gap: 11,
+                  padding: '10px 12px',
+                  borderRadius: 10,
+                  border: '1px solid var(--border-subtle)',
+                  background: 'var(--bg-field)',
+                  textAlign: 'left',
+                }}
+              >
+                <div
+                  style={{
+                    width: 34,
+                    height: 34,
+                    borderRadius: '50%',
+                    background: 'var(--bg-avatar)',
+                    color: 'var(--text-primary)',
+                    fontSize: 12.5,
+                    fontWeight: 700,
+                    display: 'grid',
+                    placeItems: 'center',
+                    flexShrink: 0,
+                  }}
+                >
+                  {u.initials}
+                </div>
+                <div style={{ minWidth: 0 }}>
+                  <div style={{ fontSize: 13.5, fontWeight: 600, color: 'var(--text-primary)' }}>
+                    {u.name}
+                  </div>
+                  <div style={{ fontSize: 12, color: 'var(--text-muted)' }}>{u.email}</div>
+                </div>
+              </button>
+            ))}
+          </div>
+        </section>
+      </div>
+    );
+  }
+
   return (
     <div className={styles.shell}>
       <Sidebar
@@ -1206,12 +1443,9 @@ export function App() {
           setActivePage(page);
         }}
         currentUser={currentUser}
-        allUsers={users}
-        onSwitchUser={handleSwitchUser}
-        onChangeLanguage={handleChangeLanguage}
         currency={activeCurrency}
-        onChangeCurrency={handleChangeCurrency}
         onOpenInviteModal={(householdId) => setInviteHouseholdId(householdId)}
+        onOpenSettings={() => setSettingsOpen(true)}
         mobileOpen={mobileSidebarOpen}
         onCloseMobile={() => setMobileSidebarOpen(false)}
       />
@@ -1242,41 +1476,42 @@ export function App() {
 
         <main className={styles.content}>
           {reminderToast && (
-            <div
-              role="status"
-              style={{
-                display: 'flex',
-                alignItems: 'center',
-                justifyContent: 'space-between',
-                gap: '12px',
-                padding: '10px 14px',
-                marginBottom: '14px',
-                borderRadius: '10px',
-                border: '1px solid #d5e0da',
-                background: '#f5f8f6',
-                fontSize: '0.84rem',
-                color: '#1b2621',
-              }}
-            >
-              <div>
-                <strong>{reminderToast.title}</strong> — {reminderToast.detail}
-              </div>
-              <button
-                type="button"
-                onClick={() => setReminderToast(null)}
+              <div
+                role="status"
                 style={{
-                  border: '1px solid #d5e0da',
-                  background: '#ffffff',
-                  borderRadius: '7px',
-                  padding: '4px 10px',
-                  fontSize: '0.78rem',
-                  cursor: 'pointer',
-                  flexShrink: 0,
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'space-between',
+                  gap: '12px',
+                  padding: '10px 14px',
+                  marginBottom: '14px',
+                  borderRadius: '10px',
+                  border: '1px solid var(--accent-forest-border)',
+                  background: 'var(--accent-forest-soft)',
+                  fontSize: '0.84rem',
+                  color: 'var(--text-primary)',
                 }}
               >
-                Dismiss
-              </button>
-            </div>
+                <div>
+                  <strong>{reminderToast.title}</strong> — {reminderToast.detail}
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setReminderToast(null)}
+                  style={{
+                    border: '1px solid var(--border-strong)',
+                    background: 'var(--bg-surface)',
+                    color: 'var(--text-primary)',
+                    borderRadius: '7px',
+                    padding: '4px 10px',
+                    fontSize: '0.78rem',
+                    cursor: 'pointer',
+                    flexShrink: 0,
+                  }}
+                >
+                  Dismiss
+                </button>
+              </div>
           )}
 
           {activePage === 'overview' && (
@@ -1293,6 +1528,7 @@ export function App() {
               currentUserName={currentUser.firstName}
               currentUserId={currentUser.id}
               customCategories={customCategories}
+              isDark={isDark}
               periodIncome={overviewSummary.income}
               periodIncomeContributors={overviewSummary.incomeContributors}
               periodSpent={overviewSummary.spent}
@@ -1328,6 +1564,7 @@ export function App() {
               transactions={scopedTransactions}
               goals={scopedGoals}
               customCategories={customCategories}
+              isDark={isDark}
               dateRange={txDateRange}
               onChangeDateRange={setTxDateRange}
               kindFilter={txKindFilter}
@@ -1358,6 +1595,7 @@ export function App() {
               language={currentUser.language}
               currentUserId={currentUser.id}
               customCategories={customCategories}
+              isDark={isDark}
               metrics={budgetsMetrics}
               onSetBudgetLimit={handleSetBudgetLimit}
               onAddBudgetCategory={handleAddBudgetCategory}
@@ -1406,6 +1644,7 @@ export function App() {
               currency={activeCurrency}
               language={currentUser.language}
               customCategories={customCategories}
+              isDark={isDark}
               periodIncome={reportsSummary.income}
               periodExpenses={reportsSummary.spent}
               budgetPerformance={reportsBudgetPerformance}
@@ -1434,6 +1673,7 @@ export function App() {
           initialKind={txInitialKind}
           initialGoalId={txInitialGoalId}
           customCategories={customCategories}
+          isDark={isDark}
           scopedGoals={scopedGoals}
           onCreateQuickGoal={handleCreateQuickGoal}
           onSaveCustomCategory={handleSaveCustomCategory}
@@ -1501,6 +1741,30 @@ export function App() {
           editingGoal={editingGoal}
           onAddGoal={handleAddGoal}
           onUpdateGoal={handleUpdateGoal}
+        />
+      )}
+
+      {settingsOpen && (
+        <SettingsModal
+          key={`${currentUser.id}-${space}-${activeHousehold?.id ?? 'personal'}`}
+          open={settingsOpen}
+          onClose={() => setSettingsOpen(false)}
+          space={space}
+          activeHousehold={activeHousehold}
+          currentUser={currentUser}
+          themePreference={themePreference}
+          personalCurrency={personalCurrency}
+          onChangeTheme={setThemePreference}
+          onSaveAccountSettings={handleSaveAccountSettings}
+          onLogout={() => {
+            setSettingsOpen(false);
+            setLoggedOut(true);
+          }}
+          onRenameGroup={handleRenameGroup}
+          onOpenInviteForGroup={(householdId) => setInviteHouseholdId(householdId)}
+          onRemoveGroupMember={handleRemoveMember}
+          onLeaveGroup={handleLeaveGroup}
+          onDeleteGroup={handleDeleteGroup}
         />
       )}
     </div>

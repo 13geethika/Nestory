@@ -101,9 +101,12 @@ export function TopBar({
             borderRadius: 999,
             fontSize: 11.5,
             fontWeight: 600,
-            background: space === 'personal' ? '#E8F1EC' : '#F7F1E2',
-            color: space === 'personal' ? '#1F5744' : '#9C7222',
-            border: space === 'personal' ? '1px solid #CDE0D5' : '1px solid #E8D9B5',
+            background: space === 'personal' ? 'var(--accent-forest-soft)' : 'var(--accent-ochre-soft)',
+            color: space === 'personal' ? 'var(--accent-forest)' : 'var(--accent-ochre-deep)',
+            border:
+              space === 'personal'
+                ? '1px solid var(--accent-forest-border)'
+                : '1px solid var(--accent-ochre-border)',
             whiteSpace: 'nowrap',
           }}
         >
@@ -155,7 +158,7 @@ export function TopBar({
                 <span style={{ fontWeight: 600, fontSize: '13px' }}>Notifications</span>
                 <button
                   type="button"
-                  style={{ fontSize: '12px', color: '#1F5744', fontWeight: 600 }}
+                  style={{ fontSize: '12px', color: 'var(--accent-forest)', fontWeight: 600 }}
                   onClick={onMarkAllRead}
                 >
                   Mark all read
@@ -163,7 +166,7 @@ export function TopBar({
               </div>
               <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
                 {notifications.length === 0 ? (
-                  <p style={{ fontSize: 12, color: '#7D8B84', padding: '8px 4px' }}>
+                  <p style={{ fontSize: 12, color: 'var(--text-muted)', padding: '8px 4px' }}>
                     No notifications in this space.
                   </p>
                 ) : (
@@ -179,15 +182,15 @@ export function TopBar({
                           gap: 8,
                           fontSize: '12.5px',
                           fontWeight: 600,
-                          color: '#1A2922',
+                          color: 'var(--text-primary)',
                         }}
                       >
                         <span>{n.title}</span>
-                        <span style={{ fontSize: '11px', color: '#7D8B84', fontWeight: 500 }}>
+                        <span style={{ fontSize: '11px', color: 'var(--text-muted)', fontWeight: 500 }}>
                           {n.timeLabel}
                         </span>
                       </div>
-                      <p style={{ fontSize: '12px', color: '#56655E', marginTop: 2 }}>{n.detail}</p>
+                      <p style={{ fontSize: '12px', color: 'var(--text-secondary)', marginTop: 2 }}>{n.detail}</p>
                     </div>
                   ))
                 )}

@@ -33,10 +33,10 @@ export function Pagination({
         flexWrap: 'wrap',
         marginTop: 14,
         paddingTop: 12,
-        borderTop: '1px solid #EFEDE7',
+        borderTop: '1px solid var(--border-divider)',
       }}
     >
-      <span className="tabular-nums" style={{ fontSize: 12, color: '#7D8B84' }}>
+      <span className="tabular-nums" style={{ fontSize: 12, color: 'var(--text-muted)' }}>
         Showing {startItem}–{endItem} of {totalItems}
       </span>
 
@@ -50,11 +50,11 @@ export function Pagination({
             width: 28,
             height: 28,
             borderRadius: 7,
-            border: '1px solid #E7E5DE',
-            background: '#FFFFFF',
+            border: '1px solid var(--border-subtle)',
+            background: 'var(--bg-surface)',
             display: 'grid',
             placeItems: 'center',
-            color: safePage <= 1 ? '#C7C4BA' : '#56655E',
+            color: safePage <= 1 ? 'var(--text-disabled)' : 'var(--text-secondary)',
             cursor: safePage <= 1 ? 'default' : 'pointer',
           }}
         >
@@ -69,9 +69,9 @@ export function Pagination({
             height: 28,
             padding: '0 9px',
             borderRadius: 7,
-            border: '1px solid #1F5744',
-            background: '#1F5744',
-            color: '#FFFFFF',
+            border: '1px solid var(--accent-forest-fill)',
+            background: 'var(--accent-forest-fill)',
+            color: 'var(--text-on-accent)',
             fontSize: 12,
             fontWeight: 600,
             display: 'grid',
@@ -90,11 +90,11 @@ export function Pagination({
             width: 28,
             height: 28,
             borderRadius: 7,
-            border: '1px solid #E7E5DE',
-            background: '#FFFFFF',
+            border: '1px solid var(--border-subtle)',
+            background: 'var(--bg-surface)',
             display: 'grid',
             placeItems: 'center',
-            color: safePage >= totalPages ? '#C7C4BA' : '#56655E',
+            color: safePage >= totalPages ? 'var(--text-disabled)' : 'var(--text-secondary)',
             cursor: safePage >= totalPages ? 'default' : 'pointer',
           }}
         >

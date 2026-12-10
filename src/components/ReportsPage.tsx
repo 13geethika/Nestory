@@ -36,6 +36,7 @@ interface ReportsPageProps {
   currency: CurrencyCode;
   language: LanguageCode;
   customCategories: UserCategory[];
+  isDark?: boolean;
   periodIncome: number;
   periodExpenses: number;
   budgetPerformance: PeriodBudgetPerformance;
@@ -55,22 +56,22 @@ function ComparisonTooltip({ active, payload, label, currency }: ComparisonToolt
   return (
     <div
       style={{
-        backgroundColor: '#FFFFFF',
-        border: '1px solid #E7E5DE',
+        backgroundColor: 'var(--bg-surface)',
+        border: '1px solid var(--border-subtle)',
         borderRadius: 10,
         padding: '9px 12px',
-        boxShadow: '0 8px 20px rgba(26, 41, 34, 0.08)',
+        boxShadow: 'var(--shadow-popover)',
         fontSize: '12.5px',
       }}
     >
-      <div style={{ fontWeight: 600, color: '#1A2922', marginBottom: 4 }}>{label}</div>
+      <div style={{ fontWeight: 600, color: 'var(--text-primary)', marginBottom: 4 }}>{label}</div>
       {payload.map((entry) => (
         <div
           key={entry.name}
           style={{ display: 'flex', justifyContent: 'space-between', gap: 14, marginTop: 2 }}
         >
-          <span style={{ color: '#56655E' }}>{entry.name}</span>
-          <span className="tabular-nums" style={{ fontWeight: 600, color: '#1A2922' }}>
+          <span style={{ color: 'var(--text-secondary)' }}>{entry.name}</span>
+          <span className="tabular-nums" style={{ fontWeight: 600, color: 'var(--text-primary)' }}>
             {formatMoney(entry.value ?? 0, currency)}
           </span>
         </div>
@@ -83,27 +84,27 @@ function getStatusColors(status: BudgetPerformanceStatus) {
   if (status === 'Over limit') {
     return {
       fillClass: shared.progressFillTerracotta,
-      badgeBg: '#F8ECE8',
-      badgeColor: '#A75848',
-      badgeBorder: '#E8C9C0',
-      textColor: '#A75848',
+      badgeBg: 'var(--accent-terracotta-soft)',
+      badgeColor: 'var(--accent-terracotta)',
+      badgeBorder: 'var(--accent-terracotta-border)',
+      textColor: 'var(--accent-terracotta)',
     };
   }
   if (status === 'Near limit') {
     return {
       fillClass: shared.progressFillOchre,
-      badgeBg: '#F7F1E2',
-      badgeColor: '#9C7222',
-      badgeBorder: '#E8D9B5',
-      textColor: '#9C7222',
+      badgeBg: 'var(--accent-ochre-soft)',
+      badgeColor: 'var(--accent-ochre-deep)',
+      badgeBorder: 'var(--accent-ochre-border)',
+      textColor: 'var(--accent-ochre-deep)',
     };
   }
   return {
     fillClass: shared.progressFillForest,
-    badgeBg: '#E8F1EC',
-    badgeColor: '#1F5744',
-    badgeBorder: '#CDE0D5',
-    textColor: '#1F5744',
+    badgeBg: 'var(--accent-forest-soft)',
+    badgeColor: 'var(--accent-forest)',
+    badgeBorder: 'var(--accent-forest-border)',
+    textColor: 'var(--accent-forest)',
   };
 }
 
@@ -117,6 +118,7 @@ export function ReportsPage({
   currency,
   language,
   customCategories,
+  isDark = false,
   periodIncome,
   periodExpenses,
   budgetPerformance,
@@ -175,7 +177,7 @@ export function ReportsPage({
           <h1 style={{ fontSize: 24, fontWeight: 700, letterSpacing: '-0.025em' }}>
             {t.navReports}
           </h1>
-          <p style={{ fontSize: 13.5, color: '#56655E', marginTop: 4 }}>
+          <p style={{ fontSize: 13.5, color: 'var(--text-secondary)', marginTop: 4 }}>
             {space === 'personal'
               ? `Personal trends, budgets, and comparisons for ${activePeriodLabel} (${currency})`
               : `${householdName ?? 'Household'} trends, budgets, and comparisons for ${activePeriodLabel} (${currency})`}
@@ -203,9 +205,16 @@ export function ReportsPage({
           <div className={shared.cardHeader} style={{ marginBottom: 10 }}>
             <div>
               <h2 className={shared.cardTitle}>Trends · {activePeriodLabel}</h2>
-              <p className="tabular-nums" style={{ fontSize: 12.5, color: '#56655E', marginTop: 2 }}>
+              <p className="tabular-nums" style={{ fontSize: 12.5, color: 'var(--text-secondary)', marginTop: 2 }}>
                 {periodNoun} {trendMeasure === 'income' ? 'income' : 'expenses'}:{' '}
-                <strong style={{ color: trendMeasure === 'income' ? '#1F5744' : '#A75848' }}>
+                <strong
+                  style={{
+                    color:
+                      trendMeasure === 'income'
+                        ? 'var(--accent-forest)'
+                        : 'var(--accent-terracotta)',
+                  }}
+                >
                   {formatMoney(
                     trendMeasure === 'income' ? periodIncome : periodExpenses,
                     currency
@@ -217,8 +226,8 @@ export function ReportsPage({
             <div
               style={{
                 display: 'inline-flex',
-                background: '#EFEDE6',
-                border: '1px solid #E7E5DE',
+                background: 'var(--bg-segmented)',
+                border: '1px solid var(--border-subtle)',
                 borderRadius: 8,
                 padding: 2.5,
               }}
@@ -235,8 +244,8 @@ export function ReportsPage({
                     borderRadius: 6,
                     fontSize: 11.5,
                     fontWeight: trendMeasure === m ? 600 : 500,
-                    background: trendMeasure === m ? '#FFFFFF' : 'transparent',
-                    color: trendMeasure === m ? '#1A2922' : '#56655E',
+                    background: trendMeasure === m ? 'var(--bg-surface)' : 'transparent',
+                    color: trendMeasure === m ? 'var(--text-primary)' : 'var(--text-secondary)',
                   }}
                 >
                   {m === 'income' ? t.income : t.expenses}
@@ -286,7 +295,7 @@ export function ReportsPage({
           </div>
 
           {budgetPerformance.categories.length === 0 ? (
-            <div style={{ padding: '20px 0', fontSize: 13, color: '#56655E' }}>
+            <div style={{ padding: '20px 0', fontSize: 13, color: 'var(--text-secondary)' }}>
               No spending limits set yet. Add category limits in Budgets to track performance here.
             </div>
           ) : (
@@ -296,8 +305,8 @@ export function ReportsPage({
                 style={{
                   padding: '11px 13px',
                   borderRadius: 10,
-                  background: '#FAFAF7',
-                  border: '1px solid #E7E5DE',
+                  background: 'var(--bg-field)',
+                  border: '1px solid var(--border-subtle)',
                   display: 'flex',
                   flexDirection: 'column',
                   gap: 8,
@@ -313,9 +322,9 @@ export function ReportsPage({
                     flexWrap: 'wrap',
                   }}
                 >
-                  <span style={{ fontSize: 13, color: '#1A2922' }}>
+                  <span style={{ fontSize: 13, color: 'var(--text-primary)' }}>
                     <strong>{formatMoney(budgetPerformance.totalSpentInBudgeted, currency)}</strong>{' '}
-                    <span style={{ color: '#56655E' }}>
+                    <span style={{ color: 'var(--text-secondary)' }}>
                       spent of {formatMoney(budgetPerformance.totalBudgetLimit, currency)} budgeted
                     </span>
                   </span>
@@ -347,7 +356,7 @@ export function ReportsPage({
                     justifyContent: 'space-between',
                     gap: 8,
                     fontSize: 11.5,
-                    color: '#56655E',
+                    color: 'var(--text-secondary)',
                     flexWrap: 'wrap',
                   }}
                 >
@@ -363,7 +372,7 @@ export function ReportsPage({
               <div style={{ display: 'flex', flexDirection: 'column', gap: 11 }}>
                 {budgetPerformance.categories.map((cat) => {
                   const colors = getStatusColors(cat.status);
-                  const visual = resolveCategoryVisual(cat.category, customCategories);
+                  const visual = resolveCategoryVisual(cat.category, customCategories, isDark);
                   const CatIcon = getIconComponent(visual.icon);
                   const isOverCat = cat.remaining < 0;
                   const fillWidth = Math.min(100, Math.max(0, cat.pct));
@@ -384,7 +393,7 @@ export function ReportsPage({
                             style={{
                               fontSize: 13,
                               fontWeight: 600,
-                              color: '#1A2922',
+                              color: 'var(--text-primary)',
                               whiteSpace: 'nowrap',
                               overflow: 'hidden',
                               textOverflow: 'ellipsis',
@@ -403,8 +412,8 @@ export function ReportsPage({
                             flexShrink: 0,
                           }}
                         >
-                          <span style={{ fontSize: 12.5, color: '#56655E' }}>
-                            <strong style={{ color: '#1A2922' }}>
+                          <span style={{ fontSize: 12.5, color: 'var(--text-secondary)' }}>
+                            <strong style={{ color: 'var(--text-primary)' }}>
                               {formatMoney(cat.spent, currency)}
                             </strong>{' '}
                             / {formatMoney(cat.limit, currency)}
@@ -439,7 +448,7 @@ export function ReportsPage({
                           fontSize: 11.5,
                         }}
                       >
-                        <span style={{ color: '#7D8B84' }}>
+                        <span style={{ color: 'var(--text-muted)' }}>
                           {cat.pct}% used · near limit at {cat.nearThreshold}%
                         </span>
                         <span style={{ fontWeight: 600, color: colors.textColor }}>
@@ -477,17 +486,25 @@ export function ReportsPage({
           <div style={{ width: '100%', height: 185 }}>
             <ResponsiveContainer width="100%" height="100%">
               <BarChart data={comparisonData} margin={{ top: 8, right: 8, left: 0, bottom: 2 }}>
-                <CartesianGrid vertical={false} stroke="#EEECE6" strokeDasharray="3 3" />
+                <CartesianGrid vertical={false} stroke="var(--border-divider)" strokeDasharray="3 3" />
                 <XAxis
                   dataKey="label"
-                  axisLine={{ stroke: '#EAE7E0' }}
+                  axisLine={{ stroke: 'var(--border-subtle)' }}
                   tickLine={false}
-                  tick={{ fill: '#7D8B84', fontSize: 11.5 }}
+                  tick={{ fill: 'var(--text-muted)', fontSize: 11.5 }}
                 />
                 <YAxis hide />
                 <Tooltip content={<ComparisonTooltip currency={currency} />} />
-                <Bar dataKey="Income" fill="#1F5744" radius={[5, 5, 0, 0]} />
-                <Bar dataKey="Expenses" fill="#C7983E" radius={[5, 5, 0, 0]} />
+                <Bar
+                  dataKey="Income"
+                  fill={isDark ? '#3FA87B' : '#1F5744'}
+                  radius={[5, 5, 0, 0]}
+                />
+                <Bar
+                  dataKey="Expenses"
+                  fill={isDark ? '#E0B354' : '#C7983E'}
+                  radius={[5, 5, 0, 0]}
+                />
               </BarChart>
             </ResponsiveContainer>
           </div>
@@ -497,11 +514,11 @@ export function ReportsPage({
               <thead>
                 <tr
                   style={{
-                    borderBottom: '1px solid #E7E5DE',
+                    borderBottom: '1px solid var(--border-subtle)',
                     fontSize: 11,
                     textTransform: 'uppercase',
                     letterSpacing: '0.06em',
-                    color: '#7D8B84',
+                    color: 'var(--text-muted)',
                   }}
                 >
                   <th style={{ padding: '6px 6px' }}>Period</th>
@@ -514,7 +531,7 @@ export function ReportsPage({
                 {comparisonData.map((row) => {
                   const overspent = row.Savings < 0;
                   return (
-                    <tr key={row.label} style={{ borderBottom: '1px solid #EFEDE7' }}>
+                    <tr key={row.label} style={{ borderBottom: '1px solid var(--border-divider)' }}>
                       <td style={{ padding: '8px 6px', fontSize: 12.5, fontWeight: 600 }}>
                         {row.label}
                       </td>
@@ -524,7 +541,7 @@ export function ReportsPage({
                           padding: '8px 6px',
                           textAlign: 'right',
                           fontSize: 12.5,
-                          color: '#1F5744',
+                          color: 'var(--accent-forest)',
                           fontWeight: 600,
                         }}
                       >
@@ -536,7 +553,7 @@ export function ReportsPage({
                           padding: '8px 6px',
                           textAlign: 'right',
                           fontSize: 12.5,
-                          color: '#A75848',
+                          color: 'var(--accent-terracotta)',
                           fontWeight: 600,
                         }}
                       >
@@ -549,7 +566,7 @@ export function ReportsPage({
                           textAlign: 'right',
                           fontSize: 12.5,
                           fontWeight: 700,
-                          color: overspent ? '#A75848' : '#1F5744',
+                          color: overspent ? 'var(--accent-terracotta)' : 'var(--accent-forest)',
                         }}
                       >
                         {overspent

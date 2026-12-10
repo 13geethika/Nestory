@@ -24,16 +24,16 @@ function CategoryPieTooltip({ active, payload, currency, measureLabel }: PieTool
   return (
     <div
       style={{
-        backgroundColor: '#FFFFFF',
-        border: '1px solid #D5D2C8',
+        backgroundColor: 'var(--bg-surface)',
+        border: '1px solid var(--border-strong)',
         borderRadius: '10px',
         padding: '10px 12px',
-        boxShadow: '0 8px 20px rgba(26, 41, 34, 0.1)',
+        boxShadow: 'var(--shadow-popover)',
         fontSize: '12.5px',
         maxWidth: 230,
       }}
     >
-      <div style={{ display: 'flex', alignItems: 'center', gap: 7, fontWeight: 600, color: '#1A2922' }}>
+      <div style={{ display: 'flex', alignItems: 'center', gap: 7, fontWeight: 600, color: 'var(--text-primary)' }}>
         <span
           style={{
             width: 10,
@@ -45,14 +45,14 @@ function CategoryPieTooltip({ active, payload, currency, measureLabel }: PieTool
         />
         <span>{slice.legendTitle ?? slice.name}</span>
       </div>
-      <div className="tabular-nums" style={{ fontWeight: 700, fontSize: '13.5px', marginTop: 4, color: '#1A2922' }}>
+      <div className="tabular-nums" style={{ fontWeight: 700, fontSize: '13.5px', marginTop: 4, color: 'var(--text-primary)' }}>
         {formatMoney(slice.value, currency)}
       </div>
-      <div className="tabular-nums" style={{ color: '#56655E', fontSize: '12px', marginTop: 2 }}>
+      <div className="tabular-nums" style={{ color: 'var(--text-secondary)', fontSize: '12px', marginTop: 2 }}>
         {slice.pctOfExpenses}% of {measureLabel}
       </div>
       {slice.groupedNames && slice.groupedNames.length > 0 && (
-        <div style={{ color: '#56655E', fontSize: '11px', marginTop: 4, lineHeight: 1.35 }}>
+        <div style={{ color: 'var(--text-secondary)', fontSize: '11px', marginTop: 4, lineHeight: 1.35 }}>
           Includes: {slice.groupedNames.join(', ')}
         </div>
       )}
@@ -86,7 +86,7 @@ function renderLeaderLine(props: CustomLabelProps, totalSlices: number) {
   return (
     <path
       d={`M${sx},${sy}L${mx},${my}L${ex},${ey}`}
-      stroke={payload?.color ?? '#7D8B84'}
+      stroke={payload?.color ?? 'var(--text-muted)'}
       strokeWidth={1.35}
       fill="none"
     />
@@ -116,10 +116,10 @@ function renderOutsideLabel(props: CustomLabelProps, totalSlices: number) {
       dominantBaseline="central"
       style={{ pointerEvents: 'none' }}
     >
-      <tspan x={tx} dy="-0.35em" fontSize={11} fontWeight={600} fill="#1A2922">
+      <tspan x={tx} dy="-0.35em" fontSize={11} fontWeight={600} fill="var(--text-primary)">
         {shortName}
       </tspan>
-      <tspan x={tx} dy="1.2em" fontSize={10.5} fontWeight={600} fill="#56655E">
+      <tspan x={tx} dy="1.2em" fontSize={10.5} fontWeight={600} fill="var(--text-secondary)">
         {pct}%
       </tspan>
     </text>
@@ -134,6 +134,7 @@ interface CategorySpendingPieProps {
   compact?: boolean;
   legendPageSize?: number;
   customCategories?: UserCategory[];
+  isDark?: boolean;
   selectedSliceName?: string | null;
   onSelectSlice?: (slice: PieSlice) => void;
 }
@@ -146,6 +147,7 @@ export function CategorySpendingPie({
   compact = false,
   legendPageSize = 5,
   customCategories = [],
+  isDark = false,
   selectedSliceName = null,
   onSelectSlice,
 }: CategorySpendingPieProps) {
@@ -163,7 +165,7 @@ export function CategorySpendingPie({
 
   if (slices.length === 0) {
     return (
-      <div style={{ padding: '24px 0', fontSize: 13, color: '#56655E', textAlign: 'center' }}>
+      <div style={{ padding: '24px 0', fontSize: 13, color: 'var(--text-secondary)', textAlign: 'center' }}>
         No {measureLabel} recorded for this period.
       </div>
     );
@@ -186,7 +188,7 @@ export function CategorySpendingPie({
                 outerRadius={outerRadius}
                 startAngle={90}
                 endAngle={-270}
-                stroke="#FFFFFF"
+                stroke="var(--bg-surface)"
                 strokeWidth={1.75}
                 isAnimationActive={false}
                 labelLine={(props) => renderLeaderLine(props, slices.length)}
@@ -227,13 +229,13 @@ export function CategorySpendingPie({
               justifyContent: 'space-between',
               paddingBottom: 6,
               marginBottom: 2,
-              borderBottom: '1px solid #E7E5DE',
+              borderBottom: '1px solid var(--border-subtle)',
               fontSize: 12,
-              color: '#56655E',
+              color: 'var(--text-secondary)',
             }}
           >
             <span>Total {measureLabel}</span>
-            <span className="tabular-nums" style={{ fontWeight: 700, fontSize: 13.5, color: '#1A2922' }}>
+            <span className="tabular-nums" style={{ fontWeight: 700, fontSize: 13.5, color: 'var(--text-primary)' }}>
               {formatMoney(totalExpenses, currency)}
             </span>
           </div>
@@ -252,14 +254,17 @@ export function CategorySpendingPie({
             {visibleLegendSlices.map((slice, index) => {
               const isSelected = selectedSliceName === slice.name;
               const isDimmed = selectedSliceName !== null && !isSelected;
-              const visual = resolveCategoryVisual(slice.name, customCategories);
+              const visual = resolveCategoryVisual(slice.name, customCategories, isDark);
               const SliceIcon = getIconComponent(visual.icon);
 
               return (
                 <li
                   key={slice.name}
                   style={{
-                    borderBottom: index < visibleLegendSlices.length - 1 ? '1px solid #EFEDE7' : 'none',
+                    borderBottom:
+                      index < visibleLegendSlices.length - 1
+                        ? '1px solid var(--border-divider)'
+                        : 'none',
                   }}
                 >
                   <button
@@ -275,7 +280,7 @@ export function CategorySpendingPie({
                       gap: 8,
                       padding: compact ? '7.5px 6px' : '9px 6px',
                       borderRadius: 7,
-                      background: isSelected ? '#E8F1EC' : 'transparent',
+                      background: isSelected ? 'var(--accent-forest-soft)' : 'transparent',
                       opacity: isDimmed ? 0.65 : 1,
                       cursor: interactive ? 'pointer' : 'default',
                       textAlign: 'left',
@@ -289,7 +294,7 @@ export function CategorySpendingPie({
                           height: 10,
                           borderRadius: 3,
                           backgroundColor: slice.color,
-                          border: '1px solid rgba(26, 41, 34, 0.14)',
+                          border: '1px solid var(--border-strong)',
                           flexShrink: 0,
                         }}
                       />
@@ -300,7 +305,7 @@ export function CategorySpendingPie({
                           style={{
                             fontSize: compact ? 12.5 : 13,
                             fontWeight: 600,
-                            color: isSelected ? '#1F5744' : '#1A2922',
+                            color: isSelected ? 'var(--accent-forest)' : 'var(--text-primary)',
                             whiteSpace: 'nowrap',
                             overflow: 'hidden',
                             textOverflow: 'ellipsis',
@@ -312,7 +317,7 @@ export function CategorySpendingPie({
                           <div
                             style={{
                               fontSize: 11,
-                              color: '#56655E',
+                              color: 'var(--text-secondary)',
                               marginTop: 1,
                               whiteSpace: 'nowrap',
                               overflow: 'hidden',
@@ -339,7 +344,7 @@ export function CategorySpendingPie({
                         style={{
                           fontSize: compact ? 12.5 : 13,
                           fontWeight: 600,
-                          color: '#1A2922',
+                          color: 'var(--text-primary)',
                         }}
                       >
                         {formatMoney(slice.value, currency)}
@@ -349,9 +354,9 @@ export function CategorySpendingPie({
                           minWidth: 36,
                           padding: '2px 5px',
                           borderRadius: 6,
-                          backgroundColor: isSelected ? '#FFFFFF' : '#F4F3EE',
-                          border: '1px solid #E7E5DE',
-                          color: '#1A2922',
+                          backgroundColor: isSelected ? 'var(--bg-surface)' : 'var(--bg-inset)',
+                          border: '1px solid var(--border-subtle)',
+                          color: 'var(--text-primary)',
                           fontSize: 11,
                           fontWeight: 600,
                           textAlign: 'center',
@@ -375,7 +380,7 @@ export function CategorySpendingPie({
                 gap: 6,
                 marginTop: 8,
                 paddingTop: 6,
-                borderTop: '1px solid #EFEDE7',
+                borderTop: '1px solid var(--border-divider)',
               }}
             >
               <button
@@ -388,11 +393,11 @@ export function CategorySpendingPie({
                   width: 26,
                   height: 26,
                   borderRadius: 7,
-                  border: '1px solid #E7E5DE',
-                  background: '#FFFFFF',
+                  border: '1px solid var(--border-subtle)',
+                  background: 'var(--bg-surface)',
                   display: 'grid',
                   placeItems: 'center',
-                  color: safeLegendPage <= 1 ? '#C7C4BA' : '#56655E',
+                  color: safeLegendPage <= 1 ? 'var(--text-disabled)' : 'var(--text-secondary)',
                   cursor: safeLegendPage <= 1 ? 'not-allowed' : 'pointer',
                   opacity: safeLegendPage <= 1 ? 0.55 : 1,
                 }}
@@ -409,11 +414,14 @@ export function CategorySpendingPie({
                   width: 26,
                   height: 26,
                   borderRadius: 7,
-                  border: '1px solid #E7E5DE',
-                  background: '#FFFFFF',
+                  border: '1px solid var(--border-subtle)',
+                  background: 'var(--bg-surface)',
                   display: 'grid',
                   placeItems: 'center',
-                  color: safeLegendPage >= totalLegendPages ? '#C7C4BA' : '#56655E',
+                  color:
+                    safeLegendPage >= totalLegendPages
+                      ? 'var(--text-disabled)'
+                      : 'var(--text-secondary)',
                   cursor: safeLegendPage >= totalLegendPages ? 'not-allowed' : 'pointer',
                   opacity: safeLegendPage >= totalLegendPages ? 0.55 : 1,
                 }}

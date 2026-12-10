@@ -8,7 +8,7 @@
 .modeGroup {
   display: inline-flex;
   align-items: center;
-  background: #efede6;
+  background: var(--bg-segmented);
   border: 1px solid var(--border-subtle);
   border-radius: 9px;
   padding: 3px;

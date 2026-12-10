@@ -31,6 +31,7 @@ interface BudgetsPageProps {
   language: LanguageCode;
   currentUserId: string;
   customCategories: UserCategory[];
+  isDark?: boolean;
   metrics: DerivedMetrics;
   onSetBudgetLimit: (budgetId: string, limitAmount: number, alertThresholds?: number[]) => void;
   onAddBudgetCategory: (category: string, limitAmount: number, alertThresholds?: number[]) => void;
@@ -83,7 +84,7 @@ function BudgetRingGauge({ pct, rawPct, strokeColor, trackColor }: BudgetRingGau
           placeItems: 'center',
           fontSize: 12.5,
           fontWeight: 700,
-          color: '#1A2922',
+          color: 'var(--text-primary)',
         }}
       >
         {rawPct}%
@@ -101,6 +102,7 @@ export function BudgetsPage({
   language,
   currentUserId,
   customCategories,
+  isDark = false,
   metrics,
   onSetBudgetLimit,
   onAddBudgetCategory,
@@ -185,7 +187,7 @@ export function BudgetsPage({
           <h1 style={{ fontSize: 24, fontWeight: 700, letterSpacing: '-0.025em' }}>
             {t.navBudgets}
           </h1>
-          <p style={{ fontSize: 13.5, color: '#56655E', marginTop: 4 }}>
+          <p style={{ fontSize: 13.5, color: 'var(--text-secondary)', marginTop: 4 }}>
             {space === 'personal'
               ? `Monthly spending limits for ${formatShortMonthYear(selectedMonth)} (${currency}).`
               : `Shared monthly budget for ${householdName ?? 'your household'} · ${formatShortMonthYear(selectedMonth)} (${currency}).`}
@@ -200,11 +202,11 @@ export function BudgetsPage({
               gap: 6,
               padding: '6.5px 10px',
               borderRadius: 9,
-              border: '1px solid #E7E5DE',
-              background: '#FFFFFF',
+              border: '1px solid var(--border-subtle)',
+              background: 'var(--bg-surface)',
             }}
           >
-            <Calendar size={13} color="#1F5744" />
+            <Calendar size={13} color="var(--accent-forest)" />
             <select
               aria-label="Select budget month"
               value={selectedMonth}
@@ -217,7 +219,7 @@ export function BudgetsPage({
                 background: 'transparent',
                 fontSize: 12.5,
                 fontWeight: 600,
-                color: '#1A2922',
+                color: 'var(--text-primary)',
                 cursor: 'pointer',
               }}
             >
@@ -252,20 +254,20 @@ export function BudgetsPage({
         <div
           style={{
             padding: '12px 15px',
-            background: '#FFFFFF',
-            border: '1px solid #E7E5DE',
+            background: 'var(--bg-surface)',
+            border: '1px solid var(--border-subtle)',
             borderRadius: 12,
-            boxShadow: '0 1px 2px rgba(26, 41, 34, 0.035)',
+            boxShadow: 'var(--shadow-card)',
           }}
         >
-          <div style={{ fontSize: 11.5, color: '#56655E', fontWeight: 500 }}>Budgeted</div>
+          <div style={{ fontSize: 11.5, color: 'var(--text-secondary)', fontWeight: 500 }}>Budgeted</div>
           <div
             className="tabular-nums"
-            style={{ fontSize: 18, fontWeight: 700, color: '#1A2922', marginTop: 3 }}
+            style={{ fontSize: 18, fontWeight: 700, color: 'var(--text-primary)', marginTop: 3 }}
           >
             {formatMoney(metrics.totalBudgetLimit, currency)}
           </div>
-          <div style={{ fontSize: 11.5, color: '#7D8B84', marginTop: 2 }}>
+          <div style={{ fontSize: 11.5, color: 'var(--text-muted)', marginTop: 2 }}>
             {formatShortMonthYear(selectedMonth)} plan
           </div>
         </div>
@@ -273,20 +275,20 @@ export function BudgetsPage({
         <div
           style={{
             padding: '12px 15px',
-            background: '#FFFFFF',
-            border: '1px solid #E7E5DE',
+            background: 'var(--bg-surface)',
+            border: '1px solid var(--border-subtle)',
             borderRadius: 12,
-            boxShadow: '0 1px 2px rgba(26, 41, 34, 0.035)',
+            boxShadow: 'var(--shadow-card)',
           }}
         >
-          <div style={{ fontSize: 11.5, color: '#56655E', fontWeight: 500 }}>Spent</div>
+          <div style={{ fontSize: 11.5, color: 'var(--text-secondary)', fontWeight: 500 }}>Spent</div>
           <div
             className="tabular-nums"
-            style={{ fontSize: 18, fontWeight: 700, color: '#1A2922', marginTop: 3 }}
+            style={{ fontSize: 18, fontWeight: 700, color: 'var(--text-primary)', marginTop: 3 }}
           >
             {formatMoney(metrics.spent, currency)}
           </div>
-          <div style={{ fontSize: 11.5, color: '#7D8B84', marginTop: 2 }}>
+          <div style={{ fontSize: 11.5, color: 'var(--text-muted)', marginTop: 2 }}>
             {metrics.totalBudgetLimit > 0
               ? `${Math.round((metrics.spent / metrics.totalBudgetLimit) * 100)}% of budgeted`
               : 'Tracked expenses'}
@@ -296,19 +298,19 @@ export function BudgetsPage({
         <div
           style={{
             padding: '12px 15px',
-            background: '#FFFFFF',
-            border: '1px solid #E7E5DE',
+            background: 'var(--bg-surface)',
+            border: '1px solid var(--border-subtle)',
             borderRadius: 12,
-            boxShadow: '0 1px 2px rgba(26, 41, 34, 0.035)',
+            boxShadow: 'var(--shadow-card)',
           }}
         >
-          <div style={{ fontSize: 11.5, color: '#56655E', fontWeight: 500 }}>Remaining</div>
+          <div style={{ fontSize: 11.5, color: 'var(--text-secondary)', fontWeight: 500 }}>Remaining</div>
           <div
             className="tabular-nums"
             style={{
               fontSize: 18,
               fontWeight: 700,
-              color: isOver ? '#A75848' : '#1F5744',
+              color: isOver ? 'var(--accent-terracotta)' : 'var(--accent-forest)',
               marginTop: 3,
             }}
           >
@@ -316,7 +318,7 @@ export function BudgetsPage({
               ? `-${formatMoney(Math.abs(metrics.budgetRemaining), currency)}`
               : formatMoney(metrics.budgetRemaining, currency)}
           </div>
-          <div style={{ fontSize: 11.5, color: isOver ? '#A75848' : '#7D8B84', marginTop: 2 }}>
+          <div style={{ fontSize: 11.5, color: isOver ? 'var(--accent-terracotta)' : 'var(--text-muted)', marginTop: 2 }}>
             {isOver ? 'Over planned total' : 'Left in plan'}
           </div>
         </div>
@@ -334,7 +336,7 @@ export function BudgetsPage({
           }}
         >
           <label style={{ display: 'flex', flexDirection: 'column', gap: 5, fontSize: 12.5 }}>
-            <span style={{ fontWeight: 600, color: '#56655E' }}>Category name</span>
+            <span style={{ fontWeight: 600, color: 'var(--text-secondary)' }}>Category name</span>
             <input
               type="text"
               required
@@ -345,8 +347,9 @@ export function BudgetsPage({
               style={{
                 padding: '8px 10px',
                 borderRadius: 8,
-                border: '1px solid #E7E5DE',
-                background: '#FAFAF7',
+                border: '1px solid var(--border-subtle)',
+                background: 'var(--bg-field)',
+                color: 'var(--text-primary)',
               }}
             />
             <datalist id="budget-category-suggestions">
@@ -356,7 +359,7 @@ export function BudgetsPage({
             </datalist>
           </label>
           <label style={{ display: 'flex', flexDirection: 'column', gap: 5, fontSize: 12.5 }}>
-            <span style={{ fontWeight: 600, color: '#56655E' }}>
+            <span style={{ fontWeight: 600, color: 'var(--text-secondary)' }}>
               Monthly limit ({getCurrencyPrefix(currency)})
             </span>
             <input
@@ -369,8 +372,9 @@ export function BudgetsPage({
               style={{
                 padding: '8px 10px',
                 borderRadius: 8,
-                border: '1px solid #E7E5DE',
-                background: '#FAFAF7',
+                border: '1px solid var(--border-subtle)',
+                background: 'var(--bg-field)',
+                color: 'var(--text-primary)',
               }}
             />
           </label>
@@ -410,30 +414,46 @@ export function BudgetsPage({
 
           const strokeColor =
             status === 'Over budget'
-              ? '#A75848'
+              ? 'var(--accent-terracotta)'
               : status === 'Near limit'
-                ? '#C7983E'
+                ? 'var(--accent-ochre)'
                 : status === 'Unplanned'
-                  ? '#7D8B84'
-                  : '#1F5744';
+                  ? 'var(--text-muted)'
+                  : 'var(--accent-forest)';
 
           const trackColor =
             status === 'Over budget'
-              ? '#F8ECE8'
+              ? 'var(--accent-terracotta-soft)'
               : status === 'Near limit'
-                ? '#F7F1E2'
-                : '#EFEDE7';
+                ? 'var(--accent-ochre-soft)'
+                : 'var(--bg-progress-track)';
 
           const statusBadgeStyle =
             status === 'Over budget'
-              ? { background: '#F8ECE8', color: '#A75848', border: '1px solid #E8C9C0' }
+              ? {
+                  background: 'var(--accent-terracotta-soft)',
+                  color: 'var(--accent-terracotta)',
+                  border: '1px solid var(--accent-terracotta-border)',
+                }
               : status === 'Near limit'
-                ? { background: '#F7F1E2', color: '#9C7222', border: '1px solid #E8D9B5' }
+                ? {
+                    background: 'var(--accent-ochre-soft)',
+                    color: 'var(--accent-ochre-deep)',
+                    border: '1px solid var(--accent-ochre-border)',
+                  }
                 : status === 'Unplanned'
-                  ? { background: '#F4F3EE', color: '#56655E', border: '1px solid #E7E5DE' }
-                  : { background: '#E8F1EC', color: '#1F5744', border: '1px solid #CDE0D5' };
+                  ? {
+                      background: 'var(--bg-inset)',
+                      color: 'var(--text-secondary)',
+                      border: '1px solid var(--border-subtle)',
+                    }
+                  : {
+                      background: 'var(--accent-forest-soft)',
+                      color: 'var(--accent-forest)',
+                      border: '1px solid var(--accent-forest-border)',
+                    };
 
-          const visual = resolveCategoryVisual(b.category, customCategories);
+          const visual = resolveCategoryVisual(b.category, customCategories, isDark);
           const CatIcon = getIconComponent(visual.icon);
           const isEditing = editingId === b.id;
 
@@ -449,10 +469,10 @@ export function BudgetsPage({
                 gap: 14,
                 borderTop:
                   status === 'Over budget'
-                    ? '3px solid #A75848'
+                    ? '3px solid var(--accent-terracotta)'
                     : status === 'Near limit'
-                      ? '3px solid #C7983E'
-                      : '1px solid #E7E5DE',
+                      ? '3px solid var(--accent-ochre)'
+                      : '1px solid var(--border-subtle)',
               }}
             >
               {/* Card Header: Symbol + Category Name + Status Pill + Compact Menu */}
@@ -470,7 +490,7 @@ export function BudgetsPage({
                     style={{
                       fontSize: 14.5,
                       fontWeight: 700,
-                      color: '#1A2922',
+                      color: 'var(--text-primary)',
                       lineHeight: 1.25,
                     }}
                   >
@@ -505,8 +525,8 @@ export function BudgetsPage({
                           borderRadius: 7,
                           display: 'grid',
                           placeItems: 'center',
-                          color: '#56655E',
-                          background: openMenuId === b.id ? '#F4F3EE' : 'transparent',
+                          color: 'var(--text-secondary)',
+                          background: openMenuId === b.id ? 'var(--bg-inset)' : 'transparent',
                         }}
                       >
                         <MoreHorizontal size={15} />
@@ -522,9 +542,9 @@ export function BudgetsPage({
                             minWidth: 132,
                             padding: 4,
                             borderRadius: 9,
-                            background: '#FFFFFF',
-                            border: '1px solid #E2DFD6',
-                            boxShadow: '0 8px 20px rgba(26, 41, 34, 0.12)',
+                            background: 'var(--bg-surface)',
+                            border: '1px solid var(--border-strong)',
+                            boxShadow: 'var(--shadow-popover)',
                             zIndex: 25,
                             display: 'flex',
                             flexDirection: 'column',
@@ -550,11 +570,11 @@ export function BudgetsPage({
                               borderRadius: 6,
                               fontSize: 12.5,
                               fontWeight: 500,
-                              color: '#1A2922',
+                              color: 'var(--text-primary)',
                               textAlign: 'left',
                             }}
                           >
-                            <Pencil size={13.5} color="#56655E" />
+                            <Pencil size={13.5} color="var(--text-secondary)" />
                             <span>Edit</span>
                           </button>
                           <button
@@ -572,11 +592,11 @@ export function BudgetsPage({
                               borderRadius: 6,
                               fontSize: 12.5,
                               fontWeight: 500,
-                              color: '#A75848',
+                              color: 'var(--accent-terracotta)',
                               textAlign: 'left',
                             }}
                           >
-                            <Trash2 size={13.5} color="#A75848" />
+                            <Trash2 size={13.5} color="var(--accent-terracotta)" />
                             <span>Delete</span>
                           </button>
                         </div>
@@ -598,13 +618,13 @@ export function BudgetsPage({
                 <div style={{ minWidth: 0, flex: 1 }}>
                   <div
                     className="tabular-nums"
-                    style={{ fontSize: 18, fontWeight: 700, color: '#1A2922', lineHeight: 1.2 }}
+                    style={{ fontSize: 18, fontWeight: 700, color: 'var(--text-primary)', lineHeight: 1.2 }}
                   >
                     {formatMoney(b.spentCad, currency)}
                   </div>
                   <div
                     className="tabular-nums"
-                    style={{ fontSize: 12, color: '#56655E', marginTop: 2 }}
+                    style={{ fontSize: 12, color: 'var(--text-secondary)', marginTop: 2 }}
                   >
                     {isAdhoc
                       ? 'Spent without a set limit'
@@ -618,10 +638,10 @@ export function BudgetsPage({
                       marginTop: 5,
                       color:
                         remaining < 0
-                          ? '#A75848'
+                          ? 'var(--accent-terracotta)'
                           : status === 'Near limit'
-                            ? '#9C7222'
-                            : '#1F5744',
+                            ? 'var(--accent-ochre-deep)'
+                            : 'var(--accent-forest)',
                     }}
                   >
                     {remaining < 0
@@ -635,7 +655,7 @@ export function BudgetsPage({
               <div
                 style={{
                   paddingTop: 10,
-                  borderTop: '1px solid #EFEDE7',
+                  borderTop: '1px solid var(--border-divider)',
                   display: 'flex',
                   alignItems: 'center',
                   justifyContent: 'space-between',
@@ -676,8 +696,9 @@ export function BudgetsPage({
                           minWidth: 70,
                           padding: '5px 8px',
                           borderRadius: 6,
-                          border: '1px solid #1F5744',
-                          background: '#FFFFFF',
+                          border: '1px solid var(--accent-forest)',
+                          background: 'var(--bg-surface)',
+                          color: 'var(--text-primary)',
                           fontSize: 12.5,
                         }}
                       />
@@ -686,8 +707,8 @@ export function BudgetsPage({
                         style={{
                           padding: '5px 10px',
                           borderRadius: 6,
-                          background: '#1F5744',
-                          color: '#FFFFFF',
+                          background: 'var(--accent-forest-fill)',
+                          color: 'var(--text-on-accent)',
                           fontSize: 12,
                           fontWeight: 600,
                         }}
@@ -697,7 +718,7 @@ export function BudgetsPage({
                       <button
                         type="button"
                         onClick={() => setEditingId(null)}
-                        style={{ fontSize: 12, color: '#56655E', padding: '5px 6px' }}
+                        style={{ fontSize: 12, color: 'var(--text-secondary)', padding: '5px 6px' }}
                       >
                         Cancel
                       </button>
@@ -712,7 +733,7 @@ export function BudgetsPage({
                         flexWrap: 'wrap',
                       }}
                     >
-                      <span style={{ fontSize: 11, color: '#56655E', fontWeight: 600 }}>
+                      <span style={{ fontSize: 11, color: 'var(--text-secondary)', fontWeight: 600 }}>
                         Alert at:
                       </span>
                       <div style={{ display: 'inline-flex', gap: 4, flexWrap: 'wrap' }}>
@@ -735,9 +756,13 @@ export function BudgetsPage({
                                 borderRadius: 6,
                                 fontSize: 11,
                                 fontWeight: 600,
-                                border: enabled ? '1px solid #1F5744' : '1px solid #D5D2C8',
-                                background: enabled ? '#E8F1EC' : '#FFFFFF',
-                                color: enabled ? '#1F5744' : '#7D8B84',
+                                border: enabled
+                                  ? '1px solid var(--accent-forest)'
+                                  : '1px solid var(--border-strong)',
+                                background: enabled
+                                  ? 'var(--accent-forest-soft)'
+                                  : 'var(--bg-surface)',
+                                color: enabled ? 'var(--accent-forest)' : 'var(--text-muted)',
                               }}
                             >
                               {pt}%
@@ -756,7 +781,7 @@ export function BudgetsPage({
                         alignItems: 'center',
                         gap: 5,
                         fontSize: 11.5,
-                        color: '#7D8B84',
+                        color: 'var(--text-muted)',
                       }}
                     >
                       <Bell size={11.5} />
@@ -782,9 +807,9 @@ export function BudgetsPage({
                           gap: 4,
                           padding: '4px 9px',
                           borderRadius: 7,
-                          border: '1px solid #E7E5DE',
-                          background: '#FAFAF7',
-                          color: '#1A2922',
+                          border: '1px solid var(--border-subtle)',
+                          background: 'var(--bg-field)',
+                          color: 'var(--text-primary)',
                           fontSize: 12,
                           fontWeight: 600,
                         }}

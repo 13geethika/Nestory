@@ -1,7 +1,7 @@
 .overlay {
   position: fixed;
   inset: 0;
-  background: rgba(26, 41, 34, 0.34);
+  background: var(--bg-overlay);
   display: grid;
   place-items: center;
   padding: 16px;
@@ -81,7 +81,7 @@
   padding: 9px 11px;
   border-radius: 9px;
   border: 1px solid var(--border-subtle);
-  background: #fafaf7;
+  background: var(--bg-field);
   font-size: 13.5px;
   color: var(--text-primary);
 }
@@ -89,11 +89,11 @@
 .input:focus,
 .select:focus {
   border-color: var(--accent-forest);
-  background: #ffffff;
+  background: var(--bg-surface);
 }
 
 .input::placeholder {
-  color: #a4aeaa;
+  color: var(--text-placeholder);
   opacity: 1;
 }
 
@@ -113,7 +113,7 @@
   padding: 10px 11px;
   border-radius: 10px;
   border: 1px solid var(--border-subtle);
-  background: #fafaf7;
+  background: var(--bg-field);
   text-align: left;
   transition: border-color 140ms ease, background-color 140ms ease;
 }

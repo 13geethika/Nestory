@@ -14,6 +14,7 @@ import {
   X,
 } from 'lucide-react';
 import {
+  adaptColorForTheme,
   BUILTIN_EXPENSE_CATEGORIES,
   BUILTIN_INCOME_CATEGORIES,
   CATEGORY_COLOR_SWATCHES,
@@ -73,6 +74,7 @@ interface TransactionModalProps {
   initialKind?: TransactionKind;
   initialGoalId?: string;
   customCategories: UserCategory[];
+  isDark?: boolean;
   scopedGoals: SavingsGoal[];
   onCreateQuickGoal?: (draft: {
     title: string;
@@ -102,6 +104,7 @@ export function TransactionModal({
   initialKind,
   initialGoalId,
   customCategories,
+  isDark = false,
   scopedGoals,
   onCreateQuickGoal,
   onSaveCustomCategory,
@@ -351,10 +354,10 @@ export function TransactionModal({
             display: 'grid',
             gridTemplateColumns: 'repeat(3, 1fr)',
             gap: 4,
-            background: '#F4F3EE',
+            background: 'var(--bg-segmented)',
             padding: 4,
             borderRadius: 10,
-            border: '1px solid #E7E5DE',
+            border: '1px solid var(--border-subtle)',
           }}
         >
           <button
@@ -370,9 +373,9 @@ export function TransactionModal({
               borderRadius: 7.5,
               fontSize: 12.5,
               fontWeight: 600,
-              background: kind === 'expense' ? '#FFFFFF' : 'transparent',
-              color: kind === 'expense' ? '#A75848' : '#56655E',
-              boxShadow: kind === 'expense' ? '0 1px 2px rgba(26,41,34,0.06)' : 'none',
+              background: kind === 'expense' ? 'var(--bg-surface)' : 'transparent',
+              color: kind === 'expense' ? 'var(--accent-terracotta)' : 'var(--text-secondary)',
+              boxShadow: kind === 'expense' ? 'var(--shadow-card)' : 'none',
             }}
           >
             Expense
@@ -390,9 +393,9 @@ export function TransactionModal({
               borderRadius: 7.5,
               fontSize: 12.5,
               fontWeight: 600,
-              background: kind === 'income' ? '#FFFFFF' : 'transparent',
-              color: kind === 'income' ? '#1F5744' : '#56655E',
-              boxShadow: kind === 'income' ? '0 1px 2px rgba(26,41,34,0.06)' : 'none',
+              background: kind === 'income' ? 'var(--bg-surface)' : 'transparent',
+              color: kind === 'income' ? 'var(--accent-forest)' : 'var(--text-secondary)',
+              boxShadow: kind === 'income' ? 'var(--shadow-card)' : 'none',
             }}
           >
             Income
@@ -413,9 +416,9 @@ export function TransactionModal({
               borderRadius: 7.5,
               fontSize: 12.5,
               fontWeight: 600,
-              background: kind === 'goal_contribution' ? '#FFFFFF' : 'transparent',
-              color: kind === 'goal_contribution' ? '#2B8073' : '#56655E',
-              boxShadow: kind === 'goal_contribution' ? '0 1px 2px rgba(26,41,34,0.06)' : 'none',
+              background: kind === 'goal_contribution' ? 'var(--bg-surface)' : 'transparent',
+              color: kind === 'goal_contribution' ? 'var(--accent-teal)' : 'var(--text-secondary)',
+              boxShadow: kind === 'goal_contribution' ? 'var(--shadow-card)' : 'none',
             }}
           >
             Goals
@@ -479,10 +482,10 @@ export function TransactionModal({
                         gap: 4,
                         fontSize: 12,
                         fontWeight: 600,
-                        color: '#1F5744',
+                        color: 'var(--accent-forest)',
                         padding: '2px 7px',
                         borderRadius: 6,
-                        background: '#E8F1EC',
+                        background: 'var(--accent-forest-soft)',
                       }}
                     >
                       <Plus size={12} />
@@ -506,7 +509,7 @@ export function TransactionModal({
                     ))}
                   </select>
                 ) : (
-                  <div style={{ fontSize: 12.5, color: '#56655E' }}>
+                  <div style={{ fontSize: 12.5, color: 'var(--text-secondary)' }}>
                     No goals yet. Create one below to set money aside.
                   </div>
                 )}
@@ -517,14 +520,14 @@ export function TransactionModal({
                       marginTop: 8,
                       padding: 12,
                       borderRadius: 10,
-                      background: '#F4F3EE',
-                      border: '1px solid #D5D2C8',
+                      background: 'var(--bg-inset)',
+                      border: '1px solid var(--border-strong)',
                       display: 'flex',
                       flexDirection: 'column',
                       gap: 8,
                     }}
                   >
-                    <div style={{ fontSize: 12.5, fontWeight: 700, color: '#1A2922' }}>
+                    <div style={{ fontSize: 12.5, fontWeight: 700, color: 'var(--text-primary)' }}>
                       Create a goal
                     </div>
                     <input
@@ -574,10 +577,16 @@ export function TransactionModal({
                           fontWeight: 600,
                           border:
                             quickGoalScope === 'personal'
-                              ? '1px solid #1F5744'
-                              : '1px solid #D5D2C8',
-                          background: quickGoalScope === 'personal' ? '#E8F1EC' : '#FFFFFF',
-                          color: quickGoalScope === 'personal' ? '#1F5744' : '#56655E',
+                              ? '1px solid var(--accent-forest)'
+                              : '1px solid var(--border-strong)',
+                          background:
+                            quickGoalScope === 'personal'
+                              ? 'var(--accent-forest-soft)'
+                              : 'var(--bg-surface)',
+                          color:
+                            quickGoalScope === 'personal'
+                              ? 'var(--accent-forest)'
+                              : 'var(--text-secondary)',
                         }}
                       >
                         <Lock size={12} />
@@ -597,10 +606,16 @@ export function TransactionModal({
                           fontWeight: 600,
                           border:
                             quickGoalScope === 'household'
-                              ? '1px solid #C7983E'
-                              : '1px solid #D5D2C8',
-                          background: quickGoalScope === 'household' ? '#F7F1E2' : '#FFFFFF',
-                          color: quickGoalScope === 'household' ? '#8A651D' : '#56655E',
+                              ? '1px solid var(--accent-ochre)'
+                              : '1px solid var(--border-strong)',
+                          background:
+                            quickGoalScope === 'household'
+                              ? 'var(--accent-ochre-soft)'
+                              : 'var(--bg-surface)',
+                          color:
+                            quickGoalScope === 'household'
+                              ? 'var(--accent-ochre-deep)'
+                              : 'var(--text-secondary)',
                           opacity: hasHousehold ? 1 : 0.55,
                         }}
                       >
@@ -623,7 +638,9 @@ export function TransactionModal({
                       )}
                     </div>
                     {quickGoalError && (
-                      <div style={{ fontSize: 12, color: '#A75848' }}>{quickGoalError}</div>
+                      <div style={{ fontSize: 12, color: 'var(--accent-terracotta)' }}>
+                        {quickGoalError}
+                      </div>
                     )}
                     <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8 }}>
                       <button
@@ -706,10 +723,10 @@ export function TransactionModal({
                     gap: 4,
                     fontSize: 12,
                     fontWeight: 600,
-                    color: '#1F5744',
+                    color: 'var(--accent-forest)',
                     padding: '2px 6px',
                     borderRadius: 6,
-                    background: '#E8F1EC',
+                    background: 'var(--accent-forest-soft)',
                   }}
                 >
                   <Plus size={12} />
@@ -738,9 +755,11 @@ export function TransactionModal({
                         gap: 8,
                         padding: '8px 10px',
                         borderRadius: 8,
-                        border: selected ? '1px solid #1F5744' : '1px solid #E7E5DE',
-                        background: selected ? '#E8F1EC' : '#FAFAF7',
-                        color: selected ? '#1F5744' : '#1A2922',
+                        border: selected
+                          ? '1px solid var(--accent-forest)'
+                          : '1px solid var(--border-subtle)',
+                        background: selected ? 'var(--accent-forest-soft)' : 'var(--bg-field)',
+                        color: selected ? 'var(--accent-forest)' : 'var(--text-primary)',
                         fontSize: 12,
                         fontWeight: selected ? 600 : 500,
                         textAlign: 'left',
@@ -748,7 +767,11 @@ export function TransactionModal({
                         whiteSpace: 'normal',
                       }}
                     >
-                      <IconComp size={14} color={c.color} style={{ flexShrink: 0 }} />
+                      <IconComp
+                        size={14}
+                        color={adaptColorForTheme(c.color, isDark)}
+                        style={{ flexShrink: 0 }}
+                      />
                       <span>{c.name}</span>
                     </button>
                   );
@@ -767,8 +790,10 @@ export function TransactionModal({
                         gap: 4,
                         padding: '6px 8px',
                         borderRadius: 8,
-                        border: selected ? '1px solid #1F5744' : '1px solid #E7E5DE',
-                        background: selected ? '#E8F1EC' : '#FAFAF7',
+                        border: selected
+                          ? '1px solid var(--accent-forest)'
+                          : '1px solid var(--border-subtle)',
+                        background: selected ? 'var(--accent-forest-soft)' : 'var(--bg-field)',
                       }}
                     >
                       <button
@@ -779,7 +804,7 @@ export function TransactionModal({
                           display: 'flex',
                           alignItems: 'center',
                           gap: 8,
-                          color: selected ? '#1F5744' : '#1A2922',
+                          color: selected ? 'var(--accent-forest)' : 'var(--text-primary)',
                           fontSize: 12,
                           fontWeight: selected ? 600 : 500,
                           textAlign: 'left',
@@ -788,7 +813,11 @@ export function TransactionModal({
                           minWidth: 0,
                         }}
                       >
-                        <IconComp size={14} color={c.color} style={{ flexShrink: 0 }} />
+                        <IconComp
+                          size={14}
+                          color={adaptColorForTheme(c.color, isDark)}
+                          style={{ flexShrink: 0 }}
+                        />
                         <span>
                           {c.name}
                           {c.archived ? ' (archived)' : ''}
@@ -800,7 +829,7 @@ export function TransactionModal({
                           onClick={() => openEditCategoryForm(c)}
                           aria-label={`Edit ${c.name}`}
                           title="Edit custom category"
-                          style={{ padding: 3, color: '#56655E', borderRadius: 4 }}
+                          style={{ padding: 3, color: 'var(--text-secondary)', borderRadius: 4 }}
                         >
                           <Pencil size={11.5} />
                         </button>
@@ -815,7 +844,7 @@ export function TransactionModal({
                             }}
                             aria-label={`Archive ${c.name}`}
                             title="Archive category (keeps history)"
-                            style={{ padding: 3, color: '#7D8B84', borderRadius: 4 }}
+                            style={{ padding: 3, color: 'var(--text-muted)', borderRadius: 4 }}
                           >
                             <Archive size={11.5} />
                           </button>
@@ -834,9 +863,9 @@ export function TransactionModal({
                     gap: 8,
                     padding: '8px 10px',
                     borderRadius: 8,
-                    border: '1px dashed #1F5744',
+                    border: '1px dashed var(--accent-forest)',
                     background: 'transparent',
-                    color: '#1F5744',
+                    color: 'var(--accent-forest)',
                     fontSize: 12,
                     fontWeight: 600,
                     textAlign: 'left',
@@ -853,8 +882,8 @@ export function TransactionModal({
                     marginTop: 8,
                     padding: '12px',
                     borderRadius: 10,
-                    background: '#F4F3EE',
-                    border: '1px solid #D5D2C8',
+                    background: 'var(--bg-inset)',
+                    border: '1px solid var(--border-strong)',
                     display: 'flex',
                     flexDirection: 'column',
                     gap: 10,
@@ -867,7 +896,7 @@ export function TransactionModal({
                       justifyContent: 'space-between',
                       fontSize: 12.5,
                       fontWeight: 700,
-                      color: '#1A2922',
+                      color: 'var(--text-primary)',
                     }}
                   >
                     <span>{editingCatId ? 'Edit custom category' : 'New custom category'}</span>
@@ -875,7 +904,7 @@ export function TransactionModal({
                       type="button"
                       onClick={() => setCatFormOpen(false)}
                       aria-label="Close category form"
-                      style={{ color: '#56655E', padding: 2 }}
+                      style={{ color: 'var(--text-secondary)', padding: 2 }}
                     >
                       <X size={14} />
                     </button>
@@ -922,9 +951,13 @@ export function TransactionModal({
                               width: 30,
                               height: 30,
                               borderRadius: 7,
-                              border: active ? '1.5px solid #1F5744' : '1px solid #D5D2C8',
-                              background: active ? '#E8F1EC' : '#FFFFFF',
-                              color: active ? catColorInput : '#1A2922',
+                              border: active
+                                ? '1.5px solid var(--accent-forest)'
+                                : '1px solid var(--border-strong)',
+                              background: active ? 'var(--accent-forest-soft)' : 'var(--bg-surface)',
+                              color: active
+                                ? adaptColorForTheme(catColorInput, isDark)
+                                : 'var(--text-primary)',
                               display: 'grid',
                               placeItems: 'center',
                             }}
@@ -953,9 +986,13 @@ export function TransactionModal({
                               width: 24,
                               height: 24,
                               borderRadius: '50%',
-                              background: sw.hex,
-                              border: active ? '2px solid #1A2922' : '2px solid #FFFFFF',
-                              boxShadow: active ? '0 0 0 1px #1A2922' : '0 0 0 1px #D5D2C8',
+                              background: adaptColorForTheme(sw.hex, isDark),
+                              border: active
+                                ? '2px solid var(--text-primary)'
+                                : '2px solid var(--bg-surface)',
+                              boxShadow: active
+                                ? '0 0 0 1px var(--text-primary)'
+                                : '0 0 0 1px var(--border-strong)',
                               display: 'grid',
                               placeItems: 'center',
                               color: '#FFFFFF',
@@ -968,7 +1005,9 @@ export function TransactionModal({
                     </div>
                   </div>
 
-                  {catError && <div style={{ fontSize: 12, color: '#A75848' }}>{catError}</div>}
+                  {catError && (
+                    <div style={{ fontSize: 12, color: 'var(--accent-terracotta)' }}>{catError}</div>
+                  )}
 
                   <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8 }}>
                     <button
@@ -1055,10 +1094,10 @@ export function TransactionModal({
                 }`}
               >
                 <div style={{ display: 'flex', alignItems: 'center', gap: 6, fontWeight: 600 }}>
-                  <Lock size={14} color="#56655E" />
+                  <Lock size={14} color="var(--text-secondary)" />
                   <span>Personal</span>
                 </div>
-                <div style={{ fontSize: 11.5, color: '#56655E', marginTop: 3 }}>
+                <div style={{ fontSize: 11.5, color: 'var(--text-secondary)', marginTop: 3 }}>
                   Private to {currentUser.firstName} only
                 </div>
               </button>
@@ -1073,10 +1112,10 @@ export function TransactionModal({
                 style={!hasHousehold ? { opacity: 0.55, cursor: 'not-allowed' } : undefined}
               >
                 <div style={{ display: 'flex', alignItems: 'center', gap: 6, fontWeight: 600 }}>
-                  <Users size={14} color="#1F5744" />
+                  <Users size={14} color="var(--accent-forest)" />
                   <span>Shared</span>
                 </div>
-                <div style={{ fontSize: 11.5, color: '#56655E', marginTop: 3 }}>
+                <div style={{ fontSize: 11.5, color: 'var(--text-secondary)', marginTop: 3 }}>
                   {hasHousehold ? 'Share with household' : 'Join a household first'}
                 </div>
               </button>
@@ -1109,16 +1148,16 @@ export function TransactionModal({
                 style={{
                   padding: '9px 11px',
                   borderRadius: 9,
-                  background: '#E8F1EC',
-                  border: '1px solid #CDE0D5',
+                  background: 'var(--accent-forest-soft)',
+                  border: '1px solid var(--accent-forest-border)',
                   display: 'flex',
                   gap: 8,
                   fontSize: 12,
-                  color: '#1A2922',
+                  color: 'var(--text-primary)',
                   lineHeight: 1.4,
                 }}
               >
-                <Info size={15} color="#1F5744" style={{ flexShrink: 0, marginTop: 1 }} />
+                <Info size={15} color="var(--accent-forest)" style={{ flexShrink: 0, marginTop: 1 }} />
                 <span>
                   Members of <strong>{targetHousehold.name}</strong> (
                   {targetHousehold.members.map((m) => m.firstName).join(', ')}) will see this entry,
@@ -1144,7 +1183,7 @@ export function TransactionModal({
             </>
           )}
 
-          {error && <div style={{ fontSize: 12.5, color: '#A75848' }}>{error}</div>}
+          {error && <div style={{ fontSize: 12.5, color: 'var(--accent-terracotta)' }}>{error}</div>}
 
           <div className={styles.footer}>
             <button type="button" className={shared.secondaryBtn} onClick={onClose}>
@@ -1388,11 +1427,13 @@ export function HouseholdActionModal({
                 Add
               </button>
             </div>
-            <p style={{ fontSize: 11.5, color: '#7D8B84', marginTop: 4 }}>
+            <p style={{ fontSize: 11.5, color: 'var(--text-muted)', marginTop: 4 }}>
               Only email addresses belonging to existing Nestwise accounts can be invited.
             </p>
             {emailError && (
-              <div style={{ fontSize: 12, color: '#A75848', marginTop: 4 }}>{emailError}</div>
+              <div style={{ fontSize: 12, color: 'var(--accent-terracotta)', marginTop: 4 }}>
+                {emailError}
+              </div>
             )}
 
             {invitedEmails.length > 0 && (
@@ -1406,9 +1447,9 @@ export function HouseholdActionModal({
                       gap: 5,
                       padding: '3px 9px',
                       borderRadius: 999,
-                      background: '#E8F1EC',
-                      border: '1px solid #CDE0D5',
-                      color: '#1F5744',
+                      background: 'var(--accent-forest-soft)',
+                      border: '1px solid var(--accent-forest-border)',
+                      color: 'var(--accent-forest)',
                       fontSize: 12,
                       fontWeight: 600,
                     }}
@@ -1420,7 +1461,7 @@ export function HouseholdActionModal({
                       onClick={() =>
                         setInvitedEmails((prev) => prev.filter((item) => item !== em))
                       }
-                      style={{ color: '#1F5744', display: 'grid', placeItems: 'center' }}
+                      style={{ color: 'var(--accent-forest)', display: 'grid', placeItems: 'center' }}
                     >
                       <X size={12} />
                     </button>
@@ -1521,7 +1562,7 @@ export function InviteMemberModal({
         </div>
 
         <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
-          <div style={{ fontSize: 12, fontWeight: 600, color: '#56655E' }}>
+          <div style={{ fontSize: 12, fontWeight: 600, color: 'var(--text-secondary)' }}>
             Current members ({household.members.length})
           </div>
           {household.members.map((m) => (
@@ -1533,13 +1574,13 @@ export function InviteMemberModal({
                 justifyContent: 'space-between',
                 padding: '8px 10px',
                 borderRadius: 8,
-                background: '#F4F3EE',
+                background: 'var(--bg-inset)',
                 fontSize: 12.5,
               }}
             >
               <div>
-                <strong style={{ color: '#1A2922' }}>{m.name}</strong>
-                <span style={{ color: '#7D8B84', marginLeft: 6 }}>({m.role})</span>
+                <strong style={{ color: 'var(--text-primary)' }}>{m.name}</strong>
+                <span style={{ color: 'var(--text-muted)', marginLeft: 6 }}>({m.role})</span>
               </div>
               {isOwner && m.id !== currentUser.id && (
                 <button
@@ -1549,7 +1590,7 @@ export function InviteMemberModal({
                     display: 'inline-flex',
                     alignItems: 'center',
                     gap: 4,
-                    color: '#A75848',
+                    color: 'var(--accent-terracotta)',
                     fontSize: 12,
                     fontWeight: 600,
                   }}
@@ -1581,7 +1622,9 @@ export function InviteMemberModal({
                 placeholder="member@nestwise.example"
               />
               {inviteError && (
-                <div style={{ fontSize: 12, color: '#A75848', marginTop: 4 }}>{inviteError}</div>
+                <div style={{ fontSize: 12, color: 'var(--accent-terracotta)', marginTop: 4 }}>
+                  {inviteError}
+                </div>
               )}
             </div>
 
@@ -1610,14 +1653,14 @@ export function InviteMemberModal({
             </div>
           </form>
         ) : (
-          <p style={{ fontSize: 12.5, color: '#56655E' }}>
+          <p style={{ fontSize: 12.5, color: 'var(--text-secondary)' }}>
             Only the group owner can send invitations or remove members.
           </p>
         )}
 
         {invitations.length > 0 && (
-          <div style={{ borderTop: '1px solid #EFEDE7', paddingTop: 12 }}>
-            <div style={{ fontSize: 12, fontWeight: 600, color: '#56655E', marginBottom: 8 }}>
+          <div style={{ borderTop: '1px solid var(--border-divider)', paddingTop: 12 }}>
+            <div style={{ fontSize: 12, fontWeight: 600, color: 'var(--text-secondary)', marginBottom: 8 }}>
               Pending invitations for {household.name}
             </div>
             <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
@@ -1631,7 +1674,7 @@ export function InviteMemberModal({
                     gap: 8,
                     padding: '8px 10px',
                     borderRadius: 8,
-                    background: '#F4F3EE',
+                    background: 'var(--bg-inset)',
                     fontSize: 12.5,
                   }}
                 >
@@ -1644,7 +1687,7 @@ export function InviteMemberModal({
                     style={{
                       fontSize: 12,
                       fontWeight: 600,
-                      color: '#1F5744',
+                      color: 'var(--accent-forest)',
                       whiteSpace: 'nowrap',
                     }}
                   >
@@ -1826,10 +1869,10 @@ export function NewGoalModal({
                     }`}
                   >
                     <div style={{ display: 'flex', alignItems: 'center', gap: 6, fontWeight: 600 }}>
-                      <Lock size={14} color="#56655E" />
+                      <Lock size={14} color="var(--text-secondary)" />
                       <span>Private</span>
                     </div>
-                    <div style={{ fontSize: 11.5, color: '#56655E', marginTop: 3 }}>
+                    <div style={{ fontSize: 11.5, color: 'var(--text-secondary)', marginTop: 3 }}>
                       Visible only to {currentUser.firstName}
                     </div>
                   </button>
@@ -1844,10 +1887,10 @@ export function NewGoalModal({
                     style={!hasHousehold ? { opacity: 0.55, cursor: 'not-allowed' } : undefined}
                   >
                     <div style={{ display: 'flex', alignItems: 'center', gap: 6, fontWeight: 600 }}>
-                      <Users size={14} color="#1F5744" />
+                      <Users size={14} color="var(--accent-forest)" />
                       <span>Shared</span>
                     </div>
-                    <div style={{ fontSize: 11.5, color: '#56655E', marginTop: 3 }}>
+                    <div style={{ fontSize: 11.5, color: 'var(--text-secondary)', marginTop: 3 }}>
                       {hasHousehold ? 'Share with a group' : 'Create or join a group first'}
                     </div>
                   </button>
@@ -1938,7 +1981,7 @@ export function ConfirmDialogModal({
               gap: 6,
               padding: '9px 15px',
               borderRadius: 9,
-              background: '#A75848',
+              background: 'var(--accent-terracotta)',
               color: '#FFFFFF',
               fontSize: 13,
               fontWeight: 600,
@@ -2025,8 +2068,8 @@ export function CustomizeOverviewModal({
                   gap: 10,
                   padding: '10px 12px',
                   borderRadius: 10,
-                  border: '1px solid #E7E5DE',
-                  background: w.enabled ? '#FAFAF7' : '#F4F3EE',
+                  border: '1px solid var(--border-subtle)',
+                  background: w.enabled ? 'var(--bg-field)' : 'var(--bg-inset)',
                   opacity: w.enabled ? 1 : 0.72,
                 }}
               >
@@ -2047,10 +2090,10 @@ export function CustomizeOverviewModal({
                     style={{ marginTop: 3 }}
                   />
                   <div>
-                    <div style={{ fontSize: 13.5, fontWeight: 600, color: '#1A2922' }}>
+                    <div style={{ fontSize: 13.5, fontWeight: 600, color: 'var(--text-primary)' }}>
                       {meta.title}
                     </div>
-                    <div style={{ fontSize: 12, color: '#7D8B84' }}>{meta.desc}</div>
+                    <div style={{ fontSize: 12, color: 'var(--text-muted)' }}>{meta.desc}</div>
                   </div>
                 </label>
 
@@ -2064,11 +2107,11 @@ export function CustomizeOverviewModal({
                       width: 26,
                       height: 26,
                       borderRadius: 6,
-                      border: '1px solid #E7E5DE',
-                      background: '#FFFFFF',
+                      border: '1px solid var(--border-subtle)',
+                      background: 'var(--bg-surface)',
                       display: 'grid',
                       placeItems: 'center',
-                      color: idx === 0 ? '#C7C4BA' : '#56655E',
+                      color: idx === 0 ? 'var(--text-disabled)' : 'var(--text-secondary)',
                     }}
                   >
                     <ArrowUp size={13} />
@@ -2082,11 +2125,14 @@ export function CustomizeOverviewModal({
                       width: 26,
                       height: 26,
                       borderRadius: 6,
-                      border: '1px solid #E7E5DE',
-                      background: '#FFFFFF',
+                      border: '1px solid var(--border-subtle)',
+                      background: 'var(--bg-surface)',
                       display: 'grid',
                       placeItems: 'center',
-                      color: idx === available.length - 1 ? '#C7C4BA' : '#56655E',
+                      color:
+                        idx === available.length - 1
+                          ? 'var(--text-disabled)'
+                          : 'var(--text-secondary)',
                     }}
                   >
                     <ArrowDown size={13} />
@@ -2156,8 +2202,8 @@ export function ShareConfirmModal({
           style={{
             padding: '10px 12px',
             borderRadius: 10,
-            background: '#F4F3EE',
-            border: '1px solid #E7E5DE',
+            background: 'var(--bg-inset)',
+            border: '1px solid var(--border-subtle)',
             fontSize: 13,
           }}
         >
@@ -2190,16 +2236,16 @@ export function ShareConfirmModal({
             style={{
               padding: '10px 12px',
               borderRadius: 9,
-              background: '#E8F1EC',
-              border: '1px solid #CDE0D5',
+              background: 'var(--accent-forest-soft)',
+              border: '1px solid var(--accent-forest-border)',
               display: 'flex',
               gap: 8,
               fontSize: 12.5,
-              color: '#1A2922',
+              color: 'var(--text-primary)',
               lineHeight: 1.4,
             }}
           >
-            <Info size={16} color="#1F5744" style={{ flexShrink: 0, marginTop: 1 }} />
+            <Info size={16} color="var(--accent-forest)" style={{ flexShrink: 0, marginTop: 1 }} />
             <span>
               All members of <strong>{targetHousehold.name}</strong> (
               {targetHousehold.members.map((m) => m.firstName).join(', ')}) will be able to see this
@@ -2207,7 +2253,7 @@ export function ShareConfirmModal({
             </span>
           </div>
         ) : (
-          <p style={{ fontSize: 12.5, color: '#A75848' }}>
+          <p style={{ fontSize: 12.5, color: 'var(--accent-terracotta)' }}>
             Set up or join a household first before sharing a transaction.
           </p>
         )}

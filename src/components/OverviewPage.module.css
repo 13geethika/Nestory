@@ -29,7 +29,7 @@
 .segmented {
   display: inline-flex;
   align-items: center;
-  background: #efede6;
+  background: var(--bg-segmented);
   border: 1px solid var(--border-subtle);
   border-radius: 10px;
   padding: 3px;
@@ -324,7 +324,7 @@
   width: 30px;
   height: 30px;
   border-radius: 50%;
-  background: #ece8dc;
+  background: var(--bg-avatar);
   color: var(--text-primary);
   font-size: 11px;
   font-weight: 600;

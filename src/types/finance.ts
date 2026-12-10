@@ -4,6 +4,8 @@ export type CountryCode = 'CA' | 'IN';
 
 export type LanguageCode = 'en' | 'hi' | 'te' | 'fr';
 
+export type ThemePreference = 'system' | 'light' | 'dark';
+
 export type SpaceKind = 'personal' | 'household';
 
 export type NavPage = 'overview' | 'transactions' | 'budgets' | 'goals' | 'reports' | 'splits';

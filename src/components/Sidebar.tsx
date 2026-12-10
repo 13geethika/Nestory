@@ -3,22 +3,19 @@ import {
   BarChart3,
   Check,
   ChevronDown,
-  Globe,
   Home,
   LayoutGrid,
-  MoreHorizontal,
   PiggyBank,
   Plus,
   ReceiptText,
-  Users,
+  Settings,
   Wallet,
   X,
 } from 'lucide-react';
-import { getTranslations, LANGUAGE_OPTIONS } from '../lib/i18n';
+import { getTranslations } from '../lib/i18n';
 import type {
   CurrencyCode,
   Household,
-  LanguageCode,
   Member,
   NavPage,
   SpaceKind,
@@ -34,12 +31,9 @@ interface SidebarProps {
   activePage: NavPage;
   onSelectPage: (page: NavPage) => void;
   currentUser: Member;
-  allUsers: Member[];
-  onSwitchUser: (userId: string) => void;
-  onChangeLanguage: (language: LanguageCode) => void;
   currency: CurrencyCode;
-  onChangeCurrency: (currency: CurrencyCode) => void;
   onOpenInviteModal: (householdId: string) => void;
+  onOpenSettings: () => void;
   mobileOpen: boolean;
   onCloseMobile: () => void;
 }
@@ -53,17 +47,13 @@ export function Sidebar({
   activePage,
   onSelectPage,
   currentUser,
-  allUsers,
-  onSwitchUser,
-  onChangeLanguage,
   currency,
-  onChangeCurrency,
   onOpenInviteModal,
+  onOpenSettings,
   mobileOpen,
   onCloseMobile,
 }: SidebarProps) {
   const [spaceMenuOpen, setSpaceMenuOpen] = useState(false);
-  const [profileMenuOpen, setProfileMenuOpen] = useState(false);
 
   const t = getTranslations(currentUser.language);
 
@@ -112,9 +102,12 @@ export function Sidebar({
                 <span
                   className={styles.householdDot}
                   style={{
-                    background: space === 'personal' ? '#1F5744' : '#C7983E',
+                    background:
+                      space === 'personal' ? 'var(--accent-forest)' : 'var(--accent-ochre)',
                     boxShadow:
-                      space === 'personal' ? '0 0 0 3px #E8F1EC' : '0 0 0 3px #F7F1E2',
+                      space === 'personal'
+                        ? '0 0 0 3px var(--accent-forest-soft)'
+                        : '0 0 0 3px var(--accent-ochre-soft)',
                   }}
                   aria-hidden="true"
                 />
@@ -131,7 +124,7 @@ export function Sidebar({
                   </span>
                 </span>
               </span>
-              <ChevronDown size={15} color="#56655E" />
+              <ChevronDown size={15} color="var(--text-secondary)" />
             </button>
 
             {spaceMenuOpen && (
@@ -147,14 +140,14 @@ export function Sidebar({
                   }}
                 >
                   <span>
-                    <strong style={{ display: 'block', fontWeight: 600, color: '#1A2922' }}>
+                    <strong style={{ display: 'block', fontWeight: 600, color: 'var(--text-primary)' }}>
                       {t.personalSpace}
                     </strong>
-                    <span style={{ fontSize: '11.5px', color: '#7D8B84' }}>
+                    <span style={{ fontSize: '11.5px', color: 'var(--text-muted)' }}>
                       Private to {currentUser.firstName}
                     </span>
                   </span>
-                  {space === 'personal' && <Check size={14} color="#1F5744" />}
+                  {space === 'personal' && <Check size={14} color="var(--accent-forest)" />}
                 </button>
 
                 {households.length > 0 && (
@@ -163,7 +156,7 @@ export function Sidebar({
                       style={{
                         fontSize: '10.5px',
                         fontWeight: 600,
-                        color: '#7D8B84',
+                        color: 'var(--text-muted)',
                         padding: '8px 10px 4px',
                         textTransform: 'uppercase',
                         letterSpacing: '0.06em',
@@ -191,7 +184,7 @@ export function Sidebar({
                                   style={{
                                     display: 'block',
                                     fontWeight: 600,
-                                    color: '#1A2922',
+                                    color: 'var(--text-primary)',
                                     overflow: 'hidden',
                                     textOverflow: 'ellipsis',
                                     whiteSpace: 'nowrap',
@@ -199,11 +192,17 @@ export function Sidebar({
                                 >
                                   {hh.name}
                                 </strong>
-                                <span style={{ fontSize: '11.5px', color: '#7D8B84' }}>
+                                <span style={{ fontSize: '11.5px', color: 'var(--text-muted)' }}>
                                   {hh.currency} · {hh.members.length} members
                                 </span>
                               </span>
-                              {active && <Check size={14} color="#1F5744" style={{ flexShrink: 0 }} />}
+                              {active && (
+                                <Check
+                                  size={14}
+                                  color="var(--accent-forest)"
+                                  style={{ flexShrink: 0 }}
+                                />
+                              )}
                             </button>
 
                             <button
@@ -227,11 +226,11 @@ export function Sidebar({
                   </>
                 )}
 
-                <div style={{ height: 1, background: '#EEECE6', margin: '6px 4px' }} />
+                <div style={{ height: 1, background: 'var(--border-divider)', margin: '6px 4px' }} />
                 <button
                   type="button"
                   className={styles.householdOption}
-                  style={{ color: '#1F5744', fontWeight: 600 }}
+                  style={{ color: 'var(--accent-forest)', fontWeight: 600 }}
                   onClick={() => {
                     setSpaceMenuOpen(false);
                     onOpenCreateGroup();
@@ -290,123 +289,21 @@ export function Sidebar({
               <div className={styles.avatar}>{currentUser.initials}</div>
               <div style={{ minWidth: 0 }}>
                 <div className={styles.profileName}>{currentUser.name}</div>
-                <div className={styles.profileSub}>
-                  {LANGUAGE_OPTIONS.find((l) => l.code === currentUser.language)?.nativeLabel} ·{' '}
-                  {currency}
-                </div>
+                <div className={styles.profileSub}>{currency}</div>
               </div>
             </div>
             <button
               type="button"
               className={styles.moreBtn}
-              aria-label="Account, language, and currency settings"
-              onClick={() => setProfileMenuOpen((prev) => !prev)}
+              aria-label="Settings"
+              title="Settings"
+              onClick={() => {
+                onOpenSettings();
+                onCloseMobile();
+              }}
             >
-              <MoreHorizontal size={16} />
+              <Settings size={16} />
             </button>
-
-            {profileMenuOpen && (
-              <div className={styles.profileMenu} style={{ width: 236 }}>
-                <div
-                  style={{
-                    fontSize: '10.5px',
-                    fontWeight: 600,
-                    color: '#7D8B84',
-                    padding: '4px 10px 4px',
-                    textTransform: 'uppercase',
-                    letterSpacing: '0.06em',
-                    display: 'flex',
-                    alignItems: 'center',
-                    gap: 5,
-                  }}
-                >
-                  <Users size={11} />
-                  <span>Preview user</span>
-                </div>
-                {allUsers.map((u) => (
-                  <button
-                    key={u.id}
-                    type="button"
-                    className={styles.profileMenuItem}
-                    onClick={() => {
-                      onSwitchUser(u.id);
-                      setProfileMenuOpen(false);
-                    }}
-                  >
-                    <span>{u.name}</span>
-                    {u.id === currentUser.id && <Check size={14} color="#1F5744" />}
-                  </button>
-                ))}
-
-                <div style={{ height: 1, background: '#EEECE6', margin: '6px 4px' }} />
-                <div
-                  style={{
-                    fontSize: '10.5px',
-                    fontWeight: 600,
-                    color: '#7D8B84',
-                    padding: '4px 10px 4px',
-                    textTransform: 'uppercase',
-                    letterSpacing: '0.06em',
-                    display: 'flex',
-                    alignItems: 'center',
-                    gap: 5,
-                  }}
-                >
-                  <Globe size={11} />
-                  <span>{t.languageLabel}</span>
-                </div>
-                {LANGUAGE_OPTIONS.map((lang) => (
-                  <button
-                    key={lang.code}
-                    type="button"
-                    className={styles.profileMenuItem}
-                    onClick={() => {
-                      onChangeLanguage(lang.code);
-                      setProfileMenuOpen(false);
-                    }}
-                  >
-                    <span>{lang.nativeLabel}</span>
-                    {currentUser.language === lang.code && <Check size={14} color="#1F5744" />}
-                  </button>
-                ))}
-
-                <div style={{ height: 1, background: '#EEECE6', margin: '6px 4px' }} />
-                <div
-                  style={{
-                    fontSize: '10.5px',
-                    fontWeight: 600,
-                    color: '#7D8B84',
-                    padding: '4px 10px 4px',
-                    textTransform: 'uppercase',
-                    letterSpacing: '0.06em',
-                  }}
-                >
-                  Currency
-                </div>
-                <button
-                  type="button"
-                  className={styles.profileMenuItem}
-                  onClick={() => {
-                    onChangeCurrency('CAD');
-                    setProfileMenuOpen(false);
-                  }}
-                >
-                  <span>Canadian Dollar (CA$)</span>
-                  {currency === 'CAD' && <Check size={14} color="#1F5744" />}
-                </button>
-                <button
-                  type="button"
-                  className={styles.profileMenuItem}
-                  onClick={() => {
-                    onChangeCurrency('INR');
-                    setProfileMenuOpen(false);
-                  }}
-                >
-                  <span>Indian Rupee (₹)</span>
-                  {currency === 'INR' && <Check size={14} color="#1F5744" />}
-                </button>
-              </div>
-            )}
           </div>
         </div>
       </aside>

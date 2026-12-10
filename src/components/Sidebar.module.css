@@ -35,8 +35,8 @@
   width: 30px;
   height: 30px;
   border-radius: 9px;
-  background: var(--accent-forest);
-  color: #ffffff;
+  background: var(--accent-forest-fill);
+  color: var(--text-on-accent);
   display: grid;
   place-items: center;
   flex-shrink: 0;
@@ -322,7 +322,7 @@
   width: 32px;
   height: 32px;
   border-radius: 50%;
-  background: #ece8dc;
+  background: var(--bg-avatar);
   color: var(--text-primary);
   font-size: 12px;
   font-weight: 600;

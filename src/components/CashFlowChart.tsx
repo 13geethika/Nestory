@@ -32,21 +32,21 @@ function CashFlowTooltip({ active, payload, currency, measure }: CustomTooltipPr
 
   const point = payload[0]?.payload;
   const value = payload[0]?.value ?? 0;
-  const accentColor = measure === 'income' ? '#1F5744' : '#C7983E';
+  const accentColor = measure === 'income' ? 'var(--accent-forest)' : 'var(--accent-ochre)';
   const measureLabel = measure === 'income' ? 'Income' : 'Expenses';
 
   return (
     <div
       style={{
-        backgroundColor: '#FFFFFF',
-        border: '1px solid #E7E5DE',
+        backgroundColor: 'var(--bg-surface)',
+        border: '1px solid var(--border-subtle)',
         borderRadius: '10px',
         padding: '9px 12px',
-        boxShadow: '0 8px 20px rgba(26, 41, 34, 0.08)',
+        boxShadow: 'var(--shadow-popover)',
         fontSize: '12.5px',
       }}
     >
-      <div style={{ fontWeight: 600, color: '#1A2922', marginBottom: 4 }}>
+      <div style={{ fontWeight: 600, color: 'var(--text-primary)', marginBottom: 4 }}>
         {point?.periodTitle ?? point?.label}
       </div>
       <div
@@ -57,7 +57,14 @@ function CashFlowTooltip({ active, payload, currency, measure }: CustomTooltipPr
           gap: 14,
         }}
       >
-        <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6, color: '#56655E' }}>
+        <span
+          style={{
+            display: 'inline-flex',
+            alignItems: 'center',
+            gap: 6,
+            color: 'var(--text-secondary)',
+          }}
+        >
           <span
             style={{
               width: 8,
@@ -68,7 +75,7 @@ function CashFlowTooltip({ active, payload, currency, measure }: CustomTooltipPr
           />
           {measureLabel}
         </span>
-        <span className="tabular-nums" style={{ fontWeight: 600, color: '#1A2922' }}>
+        <span className="tabular-nums" style={{ fontWeight: 600, color: 'var(--text-primary)' }}>
           {formatMoney(value, currency)}
         </span>
       </div>
@@ -82,7 +89,7 @@ export function CashFlowChart({
   measure,
   height = 220,
 }: CashFlowChartProps) {
-  const strokeColor = measure === 'income' ? '#1F5744' : '#C7983E';
+  const strokeColor = measure === 'income' ? 'var(--accent-forest)' : 'var(--accent-ochre)';
   const dataKey = measure === 'income' ? 'income' : 'expenses';
   const seriesLabel = measure === 'income' ? 'Income' : 'Expenses';
 
@@ -90,18 +97,18 @@ export function CashFlowChart({
     <div style={{ width: '100%', height }}>
       <ResponsiveContainer width="100%" height="100%">
         <LineChart data={data} margin={{ top: 12, right: 12, left: 6, bottom: 4 }}>
-          <CartesianGrid vertical={false} stroke="#EEECE6" strokeDasharray="3 3" />
+          <CartesianGrid vertical={false} stroke="var(--border-divider)" strokeDasharray="3 3" />
           <XAxis
             dataKey="label"
-            axisLine={{ stroke: '#EAE7E0' }}
+            axisLine={{ stroke: 'var(--border-subtle)' }}
             tickLine={false}
-            tick={{ fill: '#7D8B84', fontSize: 11.5 }}
+            tick={{ fill: 'var(--text-muted)', fontSize: 11.5 }}
             dy={8}
           />
           <YAxis hide domain={['dataMin - 400', 'dataMax + 400']} />
           <Tooltip
             content={<CashFlowTooltip currency={currency} measure={measure} />}
-            cursor={{ stroke: '#D5D2C8', strokeDasharray: '3 3' }}
+            cursor={{ stroke: 'var(--border-strong)', strokeDasharray: '3 3' }}
           />
           <Line
             type="monotone"
@@ -119,12 +126,12 @@ export function CashFlowChart({
                   cy={props.cy}
                   r={4.2}
                   fill={strokeColor}
-                  stroke="#FFFFFF"
+                  stroke="var(--bg-surface)"
                   strokeWidth={1.6}
                 />
               );
             }}
-            activeDot={{ r: 5, fill: strokeColor, stroke: '#FFFFFF', strokeWidth: 2 }}
+            activeDot={{ r: 5, fill: strokeColor, stroke: 'var(--bg-surface)', strokeWidth: 2 }}
           />
         </LineChart>
       </ResponsiveContainer>

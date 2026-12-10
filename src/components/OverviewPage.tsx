@@ -46,6 +46,7 @@ interface OverviewPageProps {
   currentUserName: string;
   currentUserId: string;
   customCategories: UserCategory[];
+  isDark?: boolean;
   periodIncome: number;
   periodIncomeContributors: number;
   periodSpent: number;
@@ -81,6 +82,7 @@ export function OverviewPage({
   currentUserName,
   currentUserId,
   customCategories,
+  isDark = false,
   periodIncome,
   periodIncomeContributors,
   periodSpent,
@@ -191,6 +193,7 @@ export function OverviewPage({
             compact={false}
             legendPageSize={5}
             customCategories={customCategories}
+            isDark={isDark}
             selectedSliceName={activeSelectedSlice?.name ?? null}
             onSelectSlice={(slice) => {
               setSelectedSliceName((prev) => (prev === slice.name ? null : slice.name));
@@ -259,9 +262,9 @@ export function OverviewPage({
                     gap: 4,
                     padding: '4px 9px',
                     borderRadius: 7,
-                    border: '1px solid #E7E5DE',
-                    background: '#FAFAF7',
-                    color: '#56655E',
+                    border: '1px solid var(--border-subtle)',
+                    background: 'var(--bg-field)',
+                    color: 'var(--text-secondary)',
                     fontSize: 12,
                     fontWeight: 600,
                   }}
@@ -290,7 +293,7 @@ export function OverviewPage({
 
           <div className={styles.plainList}>
             {pagedTransactions.length === 0 ? (
-              <div style={{ padding: '18px 0', fontSize: 13, color: '#7D8B84' }}>
+              <div style={{ padding: '18px 0', fontSize: 13, color: 'var(--text-muted)' }}>
                 {activeSelectedSlice
                   ? `No itemized ${activeSelectedSlice.name.toLowerCase()} expenses in ${activePeriodLabel}.`
                   : `No expenses recorded for ${activePeriodLabel}.`}
@@ -302,7 +305,7 @@ export function OverviewPage({
                   isGoalContribution && tx.linkedGoalId
                     ? savingsGoals.find((g) => g.id === tx.linkedGoalId)
                     : undefined;
-                const visual = resolveCategoryVisual(tx.category, customCategories);
+                const visual = resolveCategoryVisual(tx.category, customCategories, isDark);
                 const Icon = getIconComponent(visual.icon);
                 const isOwn = tx.payerId === currentUserId;
                 return (
@@ -342,7 +345,7 @@ export function OverviewPage({
 
                     <div
                       className={`${styles.activityAmount} tabular-nums`}
-                      style={isGoalContribution ? { color: '#2B8073' } : undefined}
+                      style={isGoalContribution ? { color: 'var(--accent-teal)' } : undefined}
                     >
                       {isGoalContribution
                         ? formatMoney(tx.amount, currency)
@@ -429,9 +432,9 @@ export function OverviewPage({
                 width: 30,
                 height: 30,
                 borderRadius: 8,
-                border: '1px solid #E7E5DE',
-                background: '#FAFAF7',
-                color: '#1F5744',
+                border: '1px solid var(--border-subtle)',
+                background: 'var(--bg-field)',
+                color: 'var(--accent-forest)',
                 display: 'inline-flex',
                 alignItems: 'center',
                 justifyContent: 'center',
@@ -455,7 +458,7 @@ export function OverviewPage({
                         style={{
                           fontSize: '13.5px',
                           fontWeight: 600,
-                          color: '#1A2922',
+                          color: 'var(--text-primary)',
                           overflow: 'hidden',
                           textOverflow: 'ellipsis',
                           whiteSpace: 'nowrap',
@@ -471,8 +474,8 @@ export function OverviewPage({
                             gap: 3,
                             padding: '1px 6px',
                             borderRadius: 999,
-                            background: '#F7F1E2',
-                            color: '#8A651D',
+                            background: 'var(--accent-ochre-soft)',
+                            color: 'var(--accent-ochre-deep)',
                             fontSize: 10.5,
                             fontWeight: 600,
                           }}
@@ -484,7 +487,7 @@ export function OverviewPage({
                     </div>
                     <div
                       className="tabular-nums"
-                      style={{ fontSize: '12px', color: '#7D8B84', marginTop: 1 }}
+                      style={{ fontSize: '12px', color: 'var(--text-muted)', marginTop: 1 }}
                     >
                       {formatMoney(activeGoalProgress.savedInPeriod, currency)} of{' '}
                       {formatMoney(activeGoal.targetAmount, currency)}
@@ -504,8 +507,8 @@ export function OverviewPage({
                     borderRadius: 999,
                     fontSize: 11.5,
                     fontWeight: 700,
-                    background: activeGoalProgress.pct >= 100 ? '#DDF3EC' : '#E8F1EC',
-                    color: '#1F5744',
+                    background: 'var(--accent-forest-soft)',
+                    color: 'var(--accent-forest)',
                     flexShrink: 0,
                   }}
                 >
@@ -523,7 +526,7 @@ export function OverviewPage({
               </div>
             </div>
           ) : (
-            <p style={{ fontSize: 13, color: '#7D8B84' }}>No goals yet.</p>
+            <p style={{ fontSize: 13, color: 'var(--text-muted)' }}>No goals yet.</p>
           )}
         </article>
       );
@@ -577,9 +580,9 @@ export function OverviewPage({
                 gap: 6,
                 padding: '6px 11px',
                 borderRadius: 9,
-                background: '#F7F1E2',
-                border: '1px solid #E8D9B5',
-                color: '#8A651D',
+                background: 'var(--accent-ochre-soft)',
+                border: '1px solid var(--accent-ochre-border)',
+                color: 'var(--accent-ochre-deep)',
                 fontSize: 12,
                 fontWeight: 600,
               }}
@@ -615,7 +618,7 @@ export function OverviewPage({
 
       {blocks.length === 0 ? (
         <section className={shared.card} style={{ textAlign: 'center', padding: '32px 20px' }}>
-          <p style={{ fontSize: 14, color: '#56655E', marginBottom: 12 }}>
+          <p style={{ fontSize: 14, color: 'var(--text-secondary)', marginBottom: 12 }}>
             All overview widgets are currently hidden.
           </p>
           <button type="button" className={shared.primaryBtn} onClick={onResetWidgets}>
@@ -648,10 +651,10 @@ export function OverviewPage({
                   className={`${styles.summaryValue} tabular-nums`}
                   style={{
                     color: isOverBudget
-                      ? '#A75848'
+                      ? 'var(--accent-terracotta)'
                       : isApproachingBudget
-                        ? '#9C7222'
-                        : '#1A2922',
+                        ? 'var(--accent-ochre-deep)'
+                        : 'var(--text-primary)',
                   }}
                 >
                   {formatMoney(periodSpent, currency)}
@@ -659,7 +662,11 @@ export function OverviewPage({
                 <span
                   className={styles.summaryMeta}
                   style={{
-                    color: isOverBudget ? '#A75848' : isApproachingBudget ? '#9C7222' : undefined,
+                    color: isOverBudget
+                      ? 'var(--accent-terracotta)'
+                      : isApproachingBudget
+                        ? 'var(--accent-ochre-deep)'
+                        : undefined,
                   }}
                 >
                   {period === 'monthly'
@@ -679,7 +686,7 @@ export function OverviewPage({
                     fontWeight: 700,
                     letterSpacing: '-0.02em',
                     lineHeight: 1.25,
-                    color: isOverspent ? '#A75848' : '#1F5744',
+                    color: isOverspent ? 'var(--accent-terracotta)' : 'var(--accent-forest)',
                   }}
                 >
                   {isOverspent
@@ -688,7 +695,7 @@ export function OverviewPage({
                 </span>
                 <span
                   className={styles.summaryMeta}
-                  style={{ color: isOverspent ? '#A75848' : undefined }}
+                  style={{ color: isOverspent ? 'var(--accent-terracotta)' : undefined }}
                 >
                   {savingsSupportingText}
                 </span>

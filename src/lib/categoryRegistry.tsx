@@ -80,45 +80,66 @@ export const BUILTIN_INCOME_CATEGORIES: Array<{
 export const GOAL_CONTRIBUTION_CATEGORY_NAME = 'Goal contribution';
 export const TRANSFER_CATEGORY_NAME = 'Transfer';
 
+const DARK_COLOR_MAP: Record<string, string> = {
+  '#1F5744': '#3FA87B',
+  '#2B8073': '#4EC2B0',
+  '#356E8E': '#62A5CB',
+  '#6E4C7A': '#B084C2',
+  '#8F6235': '#CC9258',
+  '#9E6E1E': '#E0B354',
+  '#C7983E': '#E0B354',
+  '#B85D49': '#DF826E',
+  '#6E7570': '#99A59F',
+  '#56655E': '#99A59F',
+  '#9C4962': '#D47691',
+  '#567A39': '#83B35C',
+};
+
+export function adaptColorForTheme(hex: string, isDark: boolean): string {
+  if (!isDark) return hex;
+  return DARK_COLOR_MAP[hex.toUpperCase()] ?? hex;
+}
+
 export function getIconComponent(iconId: CategoryIconId) {
   return CATEGORY_ICON_OPTIONS.find((item) => item.id === iconId)?.Icon ?? Wallet;
 }
 
 export function resolveCategoryVisual(
   categoryName: string,
-  customCategories: UserCategory[] = []
+  customCategories: UserCategory[] = [],
+  isDark = false
 ): { icon: CategoryIconId; color: string } {
   if (
     categoryName === GOAL_CONTRIBUTION_CATEGORY_NAME ||
     categoryName === 'Goals' ||
     categoryName === 'Goals / Savings'
   ) {
-    return { icon: 'piggy', color: '#2B8073' };
+    return { icon: 'piggy', color: adaptColorForTheme('#2B8073', isDark) };
   }
   if (categoryName === TRANSFER_CATEGORY_NAME) {
-    return { icon: 'transfer', color: '#356E8E' };
+    return { icon: 'transfer', color: adaptColorForTheme('#356E8E', isDark) };
   }
 
   const customMatch = customCategories.find(
     (c) => c.name.toLowerCase() === categoryName.toLowerCase()
   );
   if (customMatch) {
-    return { icon: customMatch.icon, color: customMatch.color };
+    return { icon: customMatch.icon, color: adaptColorForTheme(customMatch.color, isDark) };
   }
 
   const builtinExp = BUILTIN_EXPENSE_CATEGORIES.find(
     (c) => c.name.toLowerCase() === categoryName.toLowerCase()
   );
   if (builtinExp) {
-    return { icon: builtinExp.icon, color: builtinExp.color };
+    return { icon: builtinExp.icon, color: adaptColorForTheme(builtinExp.color, isDark) };
   }
 
   const builtinInc = BUILTIN_INCOME_CATEGORIES.find(
     (c) => c.name.toLowerCase() === categoryName.toLowerCase()
   );
   if (builtinInc) {
-    return { icon: builtinInc.icon, color: builtinInc.color };
+    return { icon: builtinInc.icon, color: adaptColorForTheme(builtinInc.color, isDark) };
   }
 
-  return { icon: 'wallet', color: '#56655E' };
+  return { icon: 'wallet', color: adaptColorForTheme('#56655E', isDark) };
 }

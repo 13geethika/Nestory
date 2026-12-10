@@ -118,14 +118,14 @@ export function GoalsPage({
       >
         <div>
           <h1 style={{ fontSize: 24, fontWeight: 700, letterSpacing: '-0.025em' }}>{t.navGoals}</h1>
-          <p className="tabular-nums" style={{ fontSize: 13.5, color: '#56655E', marginTop: 4 }}>
+          <p className="tabular-nums" style={{ fontSize: 13.5, color: 'var(--text-secondary)', marginTop: 4 }}>
             {space === 'personal'
               ? `Private and shared goals for ${currentUser.firstName}`
               : `Shared goals for ${householdName ?? 'your group'}`}{' '}
             · {formatMoney(totalSaved, currency)} saved of {formatMoney(totalTarget, currency)}{' '}
             in targets.
           </p>
-          <p style={{ fontSize: 12.5, color: '#7D8B84', marginTop: 3 }}>
+          <p style={{ fontSize: 12.5, color: 'var(--text-muted)', marginTop: 3 }}>
             Goal contributions update your goals and appear in Transactions without counting as
             Expenses.
           </p>
@@ -147,7 +147,7 @@ export function GoalsPage({
       >
         {goals.length === 0 ? (
           <section className={shared.card}>
-            <p style={{ fontSize: 13.5, color: '#56655E', marginBottom: 12 }}>
+            <p style={{ fontSize: 13.5, color: 'var(--text-secondary)', marginBottom: 12 }}>
               No goals yet. Create a goal for an Emergency fund, Japan trip, or Laptop.
             </p>
             <button type="button" className={shared.primaryBtn} onClick={onOpenNewGoal}>
@@ -185,8 +185,8 @@ export function GoalsPage({
                         width: 36,
                         height: 36,
                         borderRadius: 10,
-                        background: progress.isReached ? '#E8F1EC' : '#F7F1E2',
-                        color: progress.isReached ? '#1F5744' : '#9C7222',
+                        background: progress.isReached ? 'var(--accent-forest-soft)' : 'var(--accent-ochre-soft)',
+                        color: progress.isReached ? 'var(--accent-forest)' : 'var(--accent-ochre-deep)',
                         display: 'grid',
                         placeItems: 'center',
                         flexShrink: 0,
@@ -206,9 +206,11 @@ export function GoalsPage({
                             borderRadius: 999,
                             fontSize: 11,
                             fontWeight: 600,
-                            background: isShared ? '#E8F1EC' : '#F4F3EE',
-                            color: isShared ? '#1F5744' : '#56655E',
-                            border: isShared ? '1px solid #CDE0D5' : '1px solid #E7E5DE',
+                            background: isShared ? 'var(--accent-forest-soft)' : 'var(--bg-inset)',
+                            color: isShared ? 'var(--accent-forest)' : 'var(--text-secondary)',
+                            border: isShared
+                              ? '1px solid var(--accent-forest-border)'
+                              : '1px solid var(--border-subtle)',
                           }}
                         >
                           {isShared ? <Users size={10.5} /> : <Lock size={10.5} />}
@@ -219,9 +221,9 @@ export function GoalsPage({
                             style={{
                               padding: '2px 7px',
                               borderRadius: 999,
-                              background: '#E8F1EC',
-                              color: '#1F5744',
-                              border: '1px solid #CDE0D5',
+                              background: 'var(--accent-forest-soft)',
+                              color: 'var(--accent-forest)',
+                              border: '1px solid var(--accent-forest-border)',
                               fontSize: 11,
                               fontWeight: 600,
                             }}
@@ -235,7 +237,7 @@ export function GoalsPage({
                           className="tabular-nums"
                           style={{
                             fontSize: 12,
-                            color: isOverdue ? '#A75848' : '#7D8B84',
+                            color: isOverdue ? 'var(--accent-terracotta)' : 'var(--text-muted)',
                             fontWeight: isOverdue ? 600 : 400,
                             marginTop: 2,
                           }}
@@ -251,10 +253,10 @@ export function GoalsPage({
 
                   <div style={{ display: 'flex', alignItems: 'flex-start', gap: 8, flexShrink: 0 }}>
                     <div className="tabular-nums" style={{ textAlign: 'right' }}>
-                      <div style={{ fontSize: 15, fontWeight: 700, color: '#1F5744' }}>
+                      <div style={{ fontSize: 15, fontWeight: 700, color: 'var(--accent-forest)' }}>
                         {formatMoney(progress.savedInPeriod, currency)}
                       </div>
-                      <div style={{ fontSize: 12, color: '#7D8B84' }}>
+                      <div style={{ fontSize: 12, color: 'var(--text-muted)' }}>
                         of {formatMoney(goal.targetAmount, currency)}
                       </div>
                     </div>
@@ -272,8 +274,8 @@ export function GoalsPage({
                             borderRadius: 7,
                             display: 'grid',
                             placeItems: 'center',
-                            color: '#56655E',
-                            background: isMenuOpen ? '#F4F3EE' : 'transparent',
+                            color: 'var(--text-secondary)',
+                            background: isMenuOpen ? 'var(--bg-inset)' : 'transparent',
                           }}
                         >
                           <MoreHorizontal size={15} />
@@ -289,9 +291,9 @@ export function GoalsPage({
                               minWidth: 132,
                               padding: 4,
                               borderRadius: 9,
-                              background: '#FFFFFF',
-                              border: '1px solid #E2DFD6',
-                              boxShadow: '0 8px 20px rgba(26, 41, 34, 0.12)',
+                              background: 'var(--bg-surface)',
+                              border: '1px solid var(--border-strong)',
+                              boxShadow: 'var(--shadow-popover)',
                               zIndex: 25,
                               display: 'flex',
                               flexDirection: 'column',
@@ -313,11 +315,11 @@ export function GoalsPage({
                                 borderRadius: 6,
                                 fontSize: 12.5,
                                 fontWeight: 500,
-                                color: '#1A2922',
+                                color: 'var(--text-primary)',
                                 textAlign: 'left',
                               }}
                             >
-                              <Pencil size={13.5} color="#56655E" />
+                              <Pencil size={13.5} color="var(--text-secondary)" />
                               <span>Edit</span>
                             </button>
                             <button
@@ -335,11 +337,11 @@ export function GoalsPage({
                                 borderRadius: 6,
                                 fontSize: 12.5,
                                 fontWeight: 500,
-                                color: '#A75848',
+                                color: 'var(--accent-terracotta)',
                                 textAlign: 'left',
                               }}
                             >
-                              <Trash2 size={13.5} color="#A75848" />
+                              <Trash2 size={13.5} color="var(--accent-terracotta)" />
                               <span>Delete</span>
                             </button>
                           </div>
@@ -359,7 +361,7 @@ export function GoalsPage({
                       display: 'flex',
                       justifyContent: 'space-between',
                       fontSize: 12,
-                      color: '#56655E',
+                      color: 'var(--text-secondary)',
                       fontWeight: 500,
                       marginTop: 6,
                     }}
@@ -382,8 +384,8 @@ export function GoalsPage({
                       flexWrap: 'wrap',
                       padding: '8px 10px',
                       borderRadius: 8,
-                      background: '#F4F3EE',
-                      border: '1px solid #E2DFD6',
+                      background: 'var(--bg-inset)',
+                      border: '1px solid var(--border-strong)',
                     }}
                   >
                     <select
@@ -395,8 +397,9 @@ export function GoalsPage({
                         minWidth: 130,
                         padding: '5px 8px',
                         borderRadius: 6,
-                        border: '1px solid #D5D2C8',
-                        background: '#FFFFFF',
+                        border: '1px solid var(--border-strong)',
+                        background: 'var(--bg-surface)',
+                        color: 'var(--text-primary)',
                         fontSize: 12,
                       }}
                     >
@@ -419,7 +422,7 @@ export function GoalsPage({
                     </button>
                     <button
                       type="button"
-                      style={{ fontSize: 12, color: '#56655E', padding: '4px 6px' }}
+                      style={{ fontSize: 12, color: 'var(--text-secondary)', padding: '4px 6px' }}
                       onClick={() => setSharingGoalId(null)}
                     >
                       Cancel

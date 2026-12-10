@@ -5,16 +5,25 @@
   --bg-surface: #ffffff;
   --bg-inset: #f4f3ee;
   --bg-hover: #efede6;
+  --bg-hover-row: #fafaf7;
   --bg-elevated: #fcfcfa;
+  --bg-field: #fafaf7;
+  --bg-segmented: #efede6;
+  --bg-progress-track: #edeae2;
+  --bg-avatar: #ece8dc;
+  --bg-overlay: rgba(26, 41, 34, 0.34);
 
   /* Charcoal-green typography */
   --text-primary: #1a2922;
   --text-secondary: #56655e;
   --text-muted: #7d8b84;
+  --text-placeholder: #a4aeaa;
+  --text-disabled: #c7c4ba;
   --text-on-accent: #ffffff;
 
   /* Forest green accents */
   --accent-forest: #1f5744;
+  --accent-forest-fill: #1f5744;
   --accent-forest-hover: #174535;
   --accent-forest-soft: #e8f1ec;
   --accent-forest-border: #cde0d5;
@@ -23,11 +32,17 @@
   --accent-ochre: #c7983e;
   --accent-ochre-deep: #9c7222;
   --accent-ochre-soft: #f7f1e2;
+  --accent-ochre-border: #e8d9b5;
 
   /* Muted terracotta for balances owed / high budget usage */
   --accent-terracotta: #a75848;
   --accent-terracotta-bar: #c36f5a;
   --accent-terracotta-soft: #f8ece8;
+  --accent-terracotta-border: #e8c9c0;
+
+  /* Secondary chart / badge tones */
+  --accent-teal: #2b8073;
+  --accent-slate: #356e8e;
 
   /* Borders & dividers */
   --border-subtle: #e7e5de;
@@ -49,4 +64,59 @@
 
   /* Font */
   --font-sans: 'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+}
+
+:root[data-theme='dark'] {
+  /* Deep slate-forest canvas with distinct lighter surfaces */
+  --bg-canvas: #0f1613;
+  --bg-sidebar: #141d19;
+  --bg-surface: #192420;
+  --bg-inset: #202d27;
+  --bg-hover: #25342d;
+  --bg-hover-row: #1f2c27;
+  --bg-elevated: #22302a;
+  --bg-field: #141d19;
+  --bg-segmented: #131b17;
+  --bg-progress-track: #27362f;
+  --bg-avatar: #27362f;
+  --bg-overlay: rgba(5, 10, 8, 0.68);
+
+  /* High-contrast light typography on dark surfaces */
+  --text-primary: #ecf2ee;
+  --text-secondary: #b7c4bc;
+  --text-muted: #8fa097;
+  --text-placeholder: #72837a;
+  --text-disabled: #4b5b53;
+  --text-on-accent: #ffffff;
+
+  /* Contrasting forest green identity */
+  --accent-forest: #52b788;
+  --accent-forest-fill: #2a7a59;
+  --accent-forest-hover: #338f69;
+  --accent-forest-soft: rgba(82, 183, 136, 0.16);
+  --accent-forest-border: rgba(82, 183, 136, 0.36);
+
+  /* Crisp ochre highlights for dark surfaces */
+  --accent-ochre: #e0b354;
+  --accent-ochre-deep: #ebb957;
+  --accent-ochre-soft: rgba(224, 179, 84, 0.16);
+  --accent-ochre-border: rgba(224, 179, 84, 0.36);
+
+  /* Clear terracotta alerts for dark surfaces */
+  --accent-terracotta: #e58673;
+  --accent-terracotta-bar: #dc7663;
+  --accent-terracotta-soft: rgba(229, 134, 115, 0.16);
+  --accent-terracotta-border: rgba(229, 134, 115, 0.36);
+
+  /* Secondary chart / badge tones */
+  --accent-teal: #4ec2b0;
+  --accent-slate: #69a9cc;
+
+  /* Borders & dividers */
+  --border-subtle: #2a3832;
+  --border-divider: #23302a;
+  --border-strong: #3c4e46;
+
+  --shadow-card: 0 1px 3px rgba(0, 0, 0, 0.28);
+  --shadow-popover: 0 14px 32px rgba(0, 0, 0, 0.48), 0 3px 10px rgba(0, 0, 0, 0.28);
 }
