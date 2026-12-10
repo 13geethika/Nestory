@@ -131,6 +131,60 @@
   margin-top: 4px;
 }
 
+.drawerOverlay {
+  position: fixed;
+  inset: 0;
+  background: var(--bg-overlay);
+  display: flex;
+  justify-content: flex-end;
+  z-index: 75;
+}
+
+.drawerPanel {
+  width: 100%;
+  max-width: 440px;
+  height: 100%;
+  background: var(--bg-surface);
+  border-left: 1px solid var(--border-subtle);
+  box-shadow: var(--shadow-popover);
+  padding: 22px 24px;
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  overflow-y: auto;
+}
+
+.dangerSection {
+  margin-top: auto;
+  padding-top: 14px;
+  border-top: 1px solid var(--border-divider);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.dangerBtn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  padding: 8px 13px;
+  border-radius: 9px;
+  background: var(--accent-terracotta-soft);
+  border: 1px solid var(--accent-terracotta-border);
+  color: var(--accent-terracotta);
+  font-size: 12.5px;
+  font-weight: 600;
+  transition: background-color 140ms ease;
+}
+
+.dangerBtn:hover {
+  background: var(--accent-terracotta);
+  color: #FFFFFF;
+}
+
 @media (max-width: 520px) {
   .twoCol,
   .visibilityRow {

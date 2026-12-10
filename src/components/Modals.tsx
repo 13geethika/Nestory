@@ -3,16 +3,19 @@ import {
   Archive,
   ArrowDown,
   ArrowUp,
+  Bell,
   Check,
   Info,
   Lock,
   Pencil,
+  PiggyBank,
   Plus,
   RotateCcw,
   Trash2,
   Users,
   X,
 } from 'lucide-react';
+import { MONTH_OPTIONS } from '../data/sampleData';
 import {
   adaptColorForTheme,
   BUILTIN_EXPENSE_CATEGORIES,
@@ -23,7 +26,11 @@ import {
   GOAL_CONTRIBUTION_CATEGORY_NAME,
 } from '../lib/categoryRegistry';
 import { formatMoney, getCurrencyPrefix, getTodayLocalIso } from '../lib/currency';
+import { computeGoalProgressForPeriod } from '../lib/financeSelectors';
+import { formatShortMonthYear } from '../lib/periodUtils';
 import type {
+  BudgetCategory,
+  BudgetPlan,
   CategoryIconId,
   CountryCode,
   CurrencyCode,
@@ -2272,6 +2279,653 @@ export function ShareConfirmModal({
             </button>
           )}
         </div>
+      </div>
+    </div>
+  );
+}
+
+const BUDGET_ALERT_PRESETS = [75, 80, 90, 100];
+
+interface BudgetDetailsModalProps {
+  open: boolean;
+  onClose: () => void;
+  budget: BudgetCategory | null;
+  budgetPlan: BudgetPlan | null;
+  selectedMonth: MonthKey;
+  onChangeMonth: (month: MonthKey) => void;
+  space: SpaceKind;
+  households: Household[];
+  activeHousehold: Household | null;
+  currentUser: Member;
+  currency: CurrencyCode;
+  suggestedCategories: string[];
+  onSave: (updates: {
+    category: string;
+    limitAmount: number;
+    alertThresholds: number[];
+    scope: SpaceKind;
+    householdId?: string;
+  }) => void;
+  onRequestDelete?: () => void;
+}
+
+export function BudgetDetailsModal({
+  open,
+  onClose,
+  budget,
+  budgetPlan,
+  selectedMonth,
+  onChangeMonth,
+  space,
+  households,
+  activeHousehold,
+  currentUser,
+  currency,
+  suggestedCategories,
+  onSave,
+  onRequestDelete,
+}: BudgetDetailsModalProps) {
+  const [categoryInput, setCategoryInput] = useState(budgetPlan?.category ?? budget?.category ?? '');
+  const [limitInput, setLimitInput] = useState(
+    budgetPlan
+      ? String(budgetPlan.limitAmount)
+      : budget && budget.limitCad > 0
+        ? String(budget.limitCad)
+        : ''
+  );
+  const [alertThresholds, setAlertThresholds] = useState<number[]>(
+    budgetPlan?.alertThresholds && budgetPlan.alertThresholds.length > 0
+      ? budgetPlan.alertThresholds
+      : budget?.alertThresholds && budget.alertThresholds.length > 0
+        ? budget.alertThresholds
+        : [80, 90, 100]
+  );
+  const [visibility, setVisibility] = useState<Visibility>(
+    budgetPlan
+      ? budgetPlan.scope === 'household'
+        ? 'shared'
+        : 'personal'
+      : space === 'household' && activeHousehold
+        ? 'shared'
+        : 'personal'
+  );
+  const [targetHouseholdId, setTargetHouseholdId] = useState(
+    budgetPlan?.householdId ?? activeHousehold?.id ?? households[0]?.id ?? ''
+  );
+
+  if (!open || !budget) return null;
+
+  const isSavedBudget = Boolean(budgetPlan);
+  const hasHousehold = households.length > 0;
+  const canEdit = !budgetPlan?.ownerId || budgetPlan.ownerId === currentUser.id;
+  const targetHousehold = households.find((h) => h.id === targetHouseholdId) ?? households[0];
+  const remaining = budget.limitCad - budget.spentCad;
+  const pct = budget.limitCad > 0 ? Math.round((budget.spentCad / budget.limitCad) * 100) : 0;
+
+  const handleSubmit = (e: React.FormEvent) => {
+    e.preventDefault();
+    const trimmedCategory = categoryInput.trim();
+    const nextLimit = Number(limitInput);
+    if (!trimmedCategory || !nextLimit || nextLimit <= 0) return;
+    if (visibility === 'shared' && !targetHousehold) return;
+
+    onSave({
+      category: trimmedCategory,
+      limitAmount: Math.round(nextLimit),
+      alertThresholds,
+      scope: visibility === 'shared' ? 'household' : 'personal',
+      householdId: visibility === 'shared' ? targetHousehold?.id : undefined,
+    });
+    onClose();
+  };
+
+  return (
+    <div
+      className={styles.drawerOverlay}
+      role="dialog"
+      aria-modal="true"
+      aria-label="Budget details"
+      onClick={(e) => {
+        if (e.target === e.currentTarget) onClose();
+      }}
+    >
+      <div className={styles.drawerPanel}>
+        <div className={styles.header}>
+          <div>
+            <h2 className={styles.title}>Budget details</h2>
+            <p className={styles.subtitle}>
+              {isSavedBudget
+                ? `Manage category, period, spending limit, and sharing (${currency}).`
+                : `Set a monthly spending limit for "${budget.category}" (${currency}).`}
+            </p>
+          </div>
+          <button type="button" className={styles.closeBtn} onClick={onClose} aria-label="Close">
+            <X size={17} />
+          </button>
+        </div>
+
+        {/* Read-only snapshot */}
+        <div
+          style={{
+            padding: '12px 14px',
+            borderRadius: 12,
+            background: 'var(--bg-inset)',
+            border: '1px solid var(--border-subtle)',
+            display: 'flex',
+            justifyContent: 'space-between',
+            alignItems: 'center',
+            gap: 12,
+          }}
+        >
+          <div>
+            <div style={{ fontSize: 11.5, color: 'var(--text-muted)', fontWeight: 500 }}>
+              Spent in {formatShortMonthYear(selectedMonth)}
+            </div>
+            <div className="tabular-nums" style={{ fontSize: 17, fontWeight: 700, marginTop: 2 }}>
+              {formatMoney(budget.spentCad, currency)}
+            </div>
+          </div>
+          <div className="tabular-nums" style={{ textAlign: 'right' }}>
+            <div style={{ fontSize: 12, fontWeight: 600, color: 'var(--text-secondary)' }}>
+              {isSavedBudget ? `${pct}% of ${formatMoney(budget.limitCad, currency)}` : 'Unplanned spend'}
+            </div>
+            {isSavedBudget && (
+              <div
+                style={{
+                  fontSize: 12,
+                  fontWeight: 600,
+                  marginTop: 2,
+                  color: remaining < 0 ? 'var(--accent-terracotta)' : 'var(--accent-forest)',
+                }}
+              >
+                {remaining < 0
+                  ? `${formatMoney(Math.abs(remaining), currency)} over limit`
+                  : `${formatMoney(remaining, currency)} remaining`}
+              </div>
+            )}
+          </div>
+        </div>
+
+        <form className={styles.form} onSubmit={handleSubmit}>
+          <div className={styles.field}>
+            <label className={styles.label} htmlFor="budget-detail-category">
+              Category
+            </label>
+            <input
+              id="budget-detail-category"
+              className={styles.input}
+              type="text"
+              required
+              disabled={!canEdit}
+              list="budget-detail-category-list"
+              value={categoryInput}
+              onChange={(e) => setCategoryInput(e.target.value)}
+            />
+            <datalist id="budget-detail-category-list">
+              {suggestedCategories.map((name) => (
+                <option key={name} value={name} />
+              ))}
+            </datalist>
+          </div>
+
+          <div className={styles.twoCol}>
+            <div className={styles.field}>
+              <label className={styles.label} htmlFor="budget-detail-period">
+                Period
+              </label>
+              <select
+                id="budget-detail-period"
+                className={styles.select}
+                value={selectedMonth}
+                onChange={(e) => onChangeMonth(e.target.value)}
+              >
+                {MONTH_OPTIONS.map((m) => (
+                  <option key={m.key} value={m.key}>
+                    Monthly · {formatShortMonthYear(m.key)}
+                  </option>
+                ))}
+              </select>
+            </div>
+
+            <div className={styles.field}>
+              <label className={styles.label} htmlFor="budget-detail-limit">
+                Monthly limit ({getCurrencyPrefix(currency)})
+              </label>
+              <input
+                id="budget-detail-limit"
+                className={styles.input}
+                type="number"
+                min={1}
+                required
+                disabled={!canEdit}
+                value={limitInput}
+                onChange={(e) => setLimitInput(e.target.value)}
+              />
+            </div>
+          </div>
+
+          <div className={styles.field}>
+            <span
+              className={styles.label}
+              style={{ display: 'inline-flex', alignItems: 'center', gap: 5 }}
+            >
+              <Bell size={13} color="var(--text-secondary)" />
+              <span>Alert thresholds</span>
+            </span>
+            <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+              {BUDGET_ALERT_PRESETS.map((pt) => {
+                const enabled = alertThresholds.includes(pt);
+                return (
+                  <button
+                    key={pt}
+                    type="button"
+                    disabled={!canEdit}
+                    aria-pressed={enabled}
+                    onClick={() =>
+                      setAlertThresholds((prev) =>
+                        prev.includes(pt)
+                          ? prev.filter((x) => x !== pt)
+                          : [...prev, pt].sort((a, b) => a - b)
+                      )
+                    }
+                    style={{
+                      padding: '5px 11px',
+                      borderRadius: 8,
+                      fontSize: 12,
+                      fontWeight: 600,
+                      border: enabled
+                        ? '1.5px solid var(--accent-forest)'
+                        : '1px solid var(--border-subtle)',
+                      background: enabled ? 'var(--accent-forest-soft)' : 'var(--bg-field)',
+                      color: enabled ? 'var(--accent-forest)' : 'var(--text-secondary)',
+                    }}
+                  >
+                    {pt}%
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+
+          <div className={styles.field}>
+            <span className={styles.label}>Visibility</span>
+            <div className={styles.visibilityRow}>
+              <button
+                type="button"
+                disabled={!canEdit}
+                onClick={() => setVisibility('personal')}
+                className={`${styles.visibilityOption} ${
+                  visibility === 'personal' ? styles.visibilityOptionActive : ''
+                }`}
+              >
+                <div style={{ display: 'flex', alignItems: 'center', gap: 6, fontWeight: 600 }}>
+                  <Lock size={14} color="var(--text-secondary)" />
+                  <span>Personal</span>
+                </div>
+                <div style={{ fontSize: 11.5, color: 'var(--text-secondary)', marginTop: 3 }}>
+                  Private to {currentUser.firstName}
+                </div>
+              </button>
+
+              <button
+                type="button"
+                disabled={!canEdit || !hasHousehold}
+                onClick={() => hasHousehold && setVisibility('shared')}
+                className={`${styles.visibilityOption} ${
+                  visibility === 'shared' ? styles.visibilityOptionActive : ''
+                }`}
+                style={!hasHousehold || !canEdit ? { opacity: 0.55, cursor: 'not-allowed' } : undefined}
+              >
+                <div style={{ display: 'flex', alignItems: 'center', gap: 6, fontWeight: 600 }}>
+                  <Users size={14} color="var(--accent-forest)" />
+                  <span>Shared</span>
+                </div>
+                <div style={{ fontSize: 11.5, color: 'var(--text-secondary)', marginTop: 3 }}>
+                  {hasHousehold ? 'Visible to group members' : 'Create or join a group first'}
+                </div>
+              </button>
+            </div>
+          </div>
+
+          {visibility === 'shared' && targetHousehold && households.length > 1 && (
+            <div className={styles.field}>
+              <label className={styles.label} htmlFor="budget-detail-hh">
+                Shared group
+              </label>
+              <select
+                id="budget-detail-hh"
+                className={styles.select}
+                disabled={!canEdit}
+                value={targetHousehold.id}
+                onChange={(e) => setTargetHouseholdId(e.target.value)}
+              >
+                {households.map((h) => (
+                  <option key={h.id} value={h.id}>
+                    {h.name} ({h.currency})
+                  </option>
+                ))}
+              </select>
+            </div>
+          )}
+
+          <div className={styles.footer}>
+            <button type="button" className={shared.secondaryBtn} onClick={onClose}>
+              Cancel
+            </button>
+            {canEdit && (
+              <button type="submit" className={shared.primaryBtn}>
+                {isSavedBudget ? 'Save changes' : 'Save budget'}
+              </button>
+            )}
+          </div>
+        </form>
+
+        {isSavedBudget && canEdit && onRequestDelete && (
+          <div className={styles.dangerSection}>
+            <div style={{ fontSize: 12, color: 'var(--text-muted)', flex: '1 1 200px' }}>
+              Removing this budget deletes the spending limit only, not past transactions.
+            </div>
+            <button type="button" className={styles.dangerBtn} onClick={onRequestDelete}>
+              <Trash2 size={14} />
+              <span>Delete budget</span>
+            </button>
+          </div>
+        )}
+      </div>
+    </div>
+  );
+}
+
+interface GoalDetailsModalProps {
+  open: boolean;
+  onClose: () => void;
+  goal: SavingsGoal | null;
+  households: Household[];
+  activeHousehold: Household | null;
+  currentUser: Member;
+  currency: CurrencyCode;
+  onAddSavings: (goalId: string) => void;
+  onSave: (
+    goalId: string,
+    updates: {
+      title: string;
+      targetAmount: number;
+      targetDate?: string;
+      scope: SpaceKind;
+      householdId?: string;
+    }
+  ) => void;
+  onRequestDelete: (goal: SavingsGoal) => void;
+}
+
+export function GoalDetailsModal({
+  open,
+  onClose,
+  goal,
+  households,
+  activeHousehold,
+  currentUser,
+  currency,
+  onAddSavings,
+  onSave,
+  onRequestDelete,
+}: GoalDetailsModalProps) {
+  const [title, setTitle] = useState(goal?.title ?? '');
+  const [target, setTarget] = useState(goal ? String(goal.targetAmount) : '');
+  const [targetDate, setTargetDate] = useState(goal?.targetDate ?? '');
+  const [visibility, setVisibility] = useState<Visibility>(
+    goal?.scope === 'household' ? 'shared' : 'personal'
+  );
+  const [targetHouseholdId, setTargetHouseholdId] = useState(
+    goal?.householdId ?? activeHousehold?.id ?? households[0]?.id ?? ''
+  );
+
+  if (!open || !goal) return null;
+
+  const isOwn = goal.ownerId === currentUser.id;
+  const hasHousehold = households.length > 0;
+  const targetHousehold = households.find((h) => h.id === targetHouseholdId) ?? households[0];
+  const progress = computeGoalProgressForPeriod(goal, getTodayLocalIso());
+
+  const handleSubmit = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!isOwn) return;
+    const targetNum = Number(target);
+    if (!title.trim() || !targetNum || targetNum <= 0) return;
+    if (visibility === 'shared' && !targetHousehold) return;
+
+    onSave(goal.id, {
+      title: title.trim(),
+      targetAmount: Math.round(targetNum),
+      targetDate: targetDate.trim() || undefined,
+      scope: visibility === 'shared' ? 'household' : 'personal',
+      householdId: visibility === 'shared' ? targetHousehold?.id : undefined,
+    });
+    onClose();
+  };
+
+  return (
+    <div
+      className={styles.drawerOverlay}
+      role="dialog"
+      aria-modal="true"
+      aria-label="Goal details"
+      onClick={(e) => {
+        if (e.target === e.currentTarget) onClose();
+      }}
+    >
+      <div className={styles.drawerPanel}>
+        <div className={styles.header}>
+          <div>
+            <h2 className={styles.title}>Goal details</h2>
+            <p className={styles.subtitle}>
+              Add savings or update target, date, and sharing ({currency}).
+            </p>
+          </div>
+          <button type="button" className={styles.closeBtn} onClick={onClose} aria-label="Close">
+            <X size={17} />
+          </button>
+        </div>
+
+        {/* Progress + Add savings */}
+        <div
+          style={{
+            padding: '14px 15px',
+            borderRadius: 12,
+            background: 'var(--bg-inset)',
+            border: '1px solid var(--border-subtle)',
+            display: 'flex',
+            flexDirection: 'column',
+            gap: 10,
+          }}
+        >
+          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 10 }}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: 9 }}>
+              <div
+                style={{
+                  width: 32,
+                  height: 32,
+                  borderRadius: 9,
+                  background: progress.isReached
+                    ? 'var(--accent-forest-soft)'
+                    : 'var(--accent-ochre-soft)',
+                  color: progress.isReached ? 'var(--accent-forest)' : 'var(--accent-ochre-deep)',
+                  display: 'grid',
+                  placeItems: 'center',
+                }}
+              >
+                <PiggyBank size={16} />
+              </div>
+              <div>
+                <div className="tabular-nums" style={{ fontSize: 15.5, fontWeight: 700, color: 'var(--accent-forest)' }}>
+                  {formatMoney(progress.savedInPeriod, currency)}
+                </div>
+                <div className="tabular-nums" style={{ fontSize: 12, color: 'var(--text-muted)' }}>
+                  of {formatMoney(goal.targetAmount, currency)} target · {progress.pct}%
+                </div>
+              </div>
+            </div>
+
+            <button
+              type="button"
+              className={shared.primaryBtn}
+              onClick={() => {
+                onClose();
+                onAddSavings(goal.id);
+              }}
+            >
+              <Plus size={14} />
+              <span>Add savings</span>
+            </button>
+          </div>
+
+          <div className={shared.progressTrack}>
+            <div className={shared.progressFillForest} style={{ width: `${progress.pct}%` }} />
+          </div>
+        </div>
+
+        <form className={styles.form} onSubmit={handleSubmit}>
+          <div className={styles.field}>
+            <label className={styles.label} htmlFor="goal-detail-title">
+              Goal name
+            </label>
+            <input
+              id="goal-detail-title"
+              className={styles.input}
+              type="text"
+              required
+              disabled={!isOwn}
+              value={title}
+              onChange={(e) => setTitle(e.target.value)}
+            />
+          </div>
+
+          <div className={styles.twoCol}>
+            <div className={styles.field}>
+              <label className={styles.label} htmlFor="goal-detail-target">
+                Target amount ({getCurrencyPrefix(currency)})
+              </label>
+              <input
+                id="goal-detail-target"
+                className={styles.input}
+                type="number"
+                min={1}
+                required
+                disabled={!isOwn}
+                value={target}
+                onChange={(e) => setTarget(e.target.value)}
+              />
+            </div>
+
+            <div className={styles.field}>
+              <label className={styles.label} htmlFor="goal-detail-date">
+                Target date (optional)
+              </label>
+              <input
+                id="goal-detail-date"
+                className={styles.input}
+                type="date"
+                disabled={!isOwn}
+                value={targetDate}
+                onChange={(e) => setTargetDate(e.target.value)}
+              />
+            </div>
+          </div>
+
+          <div className={styles.field}>
+            <span className={styles.label}>Visibility</span>
+            <div className={styles.visibilityRow}>
+              <button
+                type="button"
+                disabled={!isOwn}
+                onClick={() => setVisibility('personal')}
+                className={`${styles.visibilityOption} ${
+                  visibility === 'personal' ? styles.visibilityOptionActive : ''
+                }`}
+                style={!isOwn ? { opacity: 0.6, cursor: 'not-allowed' } : undefined}
+              >
+                <div style={{ display: 'flex', alignItems: 'center', gap: 6, fontWeight: 600 }}>
+                  <Lock size={14} color="var(--text-secondary)" />
+                  <span>Personal</span>
+                </div>
+                <div style={{ fontSize: 11.5, color: 'var(--text-secondary)', marginTop: 3 }}>
+                  Private to {currentUser.firstName}
+                </div>
+              </button>
+
+              <button
+                type="button"
+                disabled={!isOwn || !hasHousehold}
+                onClick={() => isOwn && hasHousehold && setVisibility('shared')}
+                className={`${styles.visibilityOption} ${
+                  visibility === 'shared' ? styles.visibilityOptionActive : ''
+                }`}
+                style={!isOwn || !hasHousehold ? { opacity: 0.55, cursor: 'not-allowed' } : undefined}
+              >
+                <div style={{ display: 'flex', alignItems: 'center', gap: 6, fontWeight: 600 }}>
+                  <Users size={14} color="var(--accent-forest)" />
+                  <span>Shared</span>
+                </div>
+                <div style={{ fontSize: 11.5, color: 'var(--text-secondary)', marginTop: 3 }}>
+                  {hasHousehold ? 'Share with a group' : 'Create or join a group first'}
+                </div>
+              </button>
+            </div>
+            {!isOwn && (
+              <p style={{ fontSize: 11.5, color: 'var(--text-muted)', marginTop: 3 }}>
+                Only the goal creator can edit target settings, change visibility, or delete this goal.
+              </p>
+            )}
+          </div>
+
+          {visibility === 'shared' && targetHousehold && households.length > 1 && (
+            <div className={styles.field}>
+              <label className={styles.label} htmlFor="goal-detail-hh">
+                Shared group
+              </label>
+              <select
+                id="goal-detail-hh"
+                className={styles.select}
+                disabled={!isOwn}
+                value={targetHousehold.id}
+                onChange={(e) => setTargetHouseholdId(e.target.value)}
+              >
+                {households.map((h) => (
+                  <option key={h.id} value={h.id}>
+                    {h.name} ({h.currency})
+                  </option>
+                ))}
+              </select>
+            </div>
+          )}
+
+          <div className={styles.footer}>
+            <button type="button" className={shared.secondaryBtn} onClick={onClose}>
+              {isOwn ? 'Cancel' : 'Close'}
+            </button>
+            {isOwn && (
+              <button type="submit" className={shared.primaryBtn}>
+                Save changes
+              </button>
+            )}
+          </div>
+        </form>
+
+        {isOwn && (
+          <div className={styles.dangerSection}>
+            <div style={{ fontSize: 12, color: 'var(--text-muted)', flex: '1 1 200px' }}>
+              Historical contributions stay recorded in Transactions.
+            </div>
+            <button
+              type="button"
+              className={styles.dangerBtn}
+              onClick={() => onRequestDelete(goal)}
+            >
+              <Trash2 size={14} />
+              <span>Delete goal</span>
+            </button>
+          </div>
+        )}
       </div>
     </div>
   );

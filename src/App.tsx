@@ -168,7 +168,6 @@ export function App() {
   const [householdActionOpen, setHouseholdActionOpen] = useState(false);
   const [inviteHouseholdId, setInviteHouseholdId] = useState<string | null>(null);
   const [newGoalOpen, setNewGoalOpen] = useState(false);
-  const [editingGoal, setEditingGoal] = useState<SavingsGoal | null>(null);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [loggedOut, setLoggedOut] = useState(false);
   const [themePreference, setThemePreference] = useState<ThemePreference>(readStoredTheme);
@@ -994,42 +993,6 @@ export function App() {
     setPendingShareTx(null);
   };
 
-  const handleToggleGoalVisibility = (goalId: string, householdId?: string) => {
-    const target = goals.find((g) => g.id === goalId);
-    if (!target) return;
-
-    const nextScope: SpaceKind = householdId
-      ? 'household'
-      : target.scope === 'household'
-        ? 'personal'
-        : 'household';
-    const nextHouseholdId =
-      nextScope === 'household'
-        ? householdId ?? activeHousehold?.id ?? memberHouseholds[0]?.id
-        : undefined;
-
-    if (nextScope === 'household' && !nextHouseholdId) return;
-
-    setGoals((prev) =>
-      prev.map((g) =>
-        g.id === goalId ? { ...g, scope: nextScope, householdId: nextHouseholdId } : g
-      )
-    );
-
-    const nextVisibility = nextScope === 'household' ? 'shared' : 'personal';
-    setTransactions((prev) =>
-      prev.map((tx) => {
-        if (tx.linkedGoalId !== goalId) return tx;
-        void updateTransactionVisibilityInSupabase(tx.id, nextVisibility);
-        return {
-          ...tx,
-          visibility: nextVisibility,
-          householdId: nextHouseholdId,
-        };
-      })
-    );
-  };
-
   const handleSendInvite = (householdId: string, email: string, role: 'member' | 'owner') => {
     const normalized = email.trim().toLowerCase();
     const targetHousehold = households.find((h) => h.id === householdId);
@@ -1127,13 +1090,21 @@ export function App() {
   const handleAddBudgetCategory = (
     category: string,
     limitAmount: number,
-    alertThresholds?: number[]
+    alertThresholds?: number[],
+    options?: { scope?: SpaceKind; householdId?: string }
   ) => {
+    const resolvedScope = options?.scope ?? space;
+    const resolvedHouseholdId =
+      resolvedScope === 'household'
+        ? options?.householdId ?? activeHousehold?.id ?? memberHouseholds[0]?.id
+        : undefined;
+    if (resolvedScope === 'household' && !resolvedHouseholdId) return;
+
     const newPlan: BudgetPlan = {
       id: `bp-${Date.now()}`,
-      householdId: space === 'household' ? activeHousehold?.id : undefined,
-      ownerId: space === 'personal' ? currentUser.id : undefined,
-      scope: space,
+      householdId: resolvedHouseholdId,
+      ownerId: currentUser.id,
+      scope: resolvedScope,
       category,
       limitAmount,
       alertThresholds:
@@ -1144,20 +1115,32 @@ export function App() {
     evaluateBudgetAlerts(transactions, nextPlans, budgetsMonth);
   };
 
-  const handleSetBudgetLimit = (
+  const handleUpdateBudgetPlan = (
     budgetId: string,
-    limitAmount: number,
-    alertThresholds?: number[]
+    updates: {
+      category: string;
+      limitAmount: number;
+      alertThresholds: number[];
+      scope: SpaceKind;
+      householdId?: string;
+    }
   ) => {
+    const targetHouseholdId =
+      updates.scope === 'household'
+        ? updates.householdId ?? activeHousehold?.id ?? memberHouseholds[0]?.id
+        : undefined;
+    if (updates.scope === 'household' && !targetHouseholdId) return;
+
     const nextPlans = budgetPlans.map((b) =>
       b.id === budgetId
         ? {
             ...b,
-            limitAmount: Math.max(1, limitAmount),
-            alertThresholds:
-              alertThresholds && alertThresholds.length > 0
-                ? alertThresholds
-                : b.alertThresholds ?? [80, 90, 100],
+            category: updates.category,
+            limitAmount: Math.max(1, updates.limitAmount),
+            alertThresholds: updates.alertThresholds,
+            scope: updates.scope,
+            householdId: targetHouseholdId,
+            ownerId: b.ownerId ?? currentUser.id,
           }
         : b
     );
@@ -1171,20 +1154,53 @@ export function App() {
 
   const handleUpdateGoal = (
     goalId: string,
-    updates: { title: string; targetAmount: number; targetDate?: string }
+    updates: {
+      title: string;
+      targetAmount: number;
+      targetDate?: string;
+      scope?: SpaceKind;
+      householdId?: string;
+    }
   ) => {
     const targetGoal = goals.find((g) => g.id === goalId);
     if (!targetGoal) return;
+
+    const nextScope = updates.scope ?? targetGoal.scope;
+    const nextHouseholdId =
+      nextScope === 'household'
+        ? updates.householdId ?? targetGoal.householdId ?? activeHousehold?.id ?? memberHouseholds[0]?.id
+        : undefined;
+    if (nextScope === 'household' && !nextHouseholdId) return;
+
     const updatedGoal: SavingsGoal = {
       ...targetGoal,
       title: updates.title,
       targetAmount: updates.targetAmount,
       targetDate: updates.targetDate,
+      scope: nextScope,
+      householdId: nextHouseholdId,
     };
     setGoals((prev) => prev.map((g) => (g.id === goalId ? updatedGoal : g)));
-    if (updates.title !== targetGoal.title) {
+
+    const scopeChanged =
+      nextScope !== targetGoal.scope || nextHouseholdId !== targetGoal.householdId;
+    const titleChanged = updates.title !== targetGoal.title;
+    if (titleChanged || scopeChanged) {
+      const nextVisibility = nextScope === 'household' ? 'shared' : 'personal';
       setTransactions((prev) =>
-        prev.map((tx) => (tx.linkedGoalId === goalId ? { ...tx, title: updates.title } : tx))
+        prev.map((tx) => {
+          if (tx.linkedGoalId !== goalId) return tx;
+          if (scopeChanged) {
+            void updateTransactionVisibilityInSupabase(tx.id, nextVisibility);
+          }
+          return {
+            ...tx,
+            ...(titleChanged ? { title: updates.title } : {}),
+            ...(scopeChanged
+              ? { visibility: nextVisibility, householdId: nextHouseholdId }
+              : {}),
+          };
+        })
       );
     }
     checkGoalCompletionNotification(updatedGoal);
@@ -1528,15 +1544,18 @@ export function App() {
             <BudgetsPage
               space={space}
               householdName={activeHousehold?.name}
+              households={memberHouseholds}
+              activeHousehold={activeHousehold}
               selectedMonth={budgetsMonth}
               onChangeMonth={setBudgetsMonth}
               currency={activeCurrency}
               language={currentUser.language}
-              currentUserId={currentUser.id}
+              currentUser={currentUser}
               customCategories={customCategories}
               isDark={isDark}
               metrics={budgetsMetrics}
-              onSetBudgetLimit={handleSetBudgetLimit}
+              budgetPlans={budgetPlans}
+              onUpdateBudgetPlan={handleUpdateBudgetPlan}
               onAddBudgetCategory={handleAddBudgetCategory}
               onDeleteBudgetCategory={handleDeleteBudgetCategory}
             />
@@ -1553,7 +1572,6 @@ export function App() {
               language={currentUser.language}
               currentUser={currentUser}
               goals={scopedGoals}
-              onToggleGoalVisibility={handleToggleGoalVisibility}
               onOpenAddSavings={(goalId) => {
                 setEditingTx(null);
                 setTxInitialKind('goal_contribution');
@@ -1561,13 +1579,9 @@ export function App() {
                 setTxModalOpen(true);
               }}
               onOpenNewGoal={() => {
-                setEditingGoal(null);
                 setNewGoalOpen(true);
               }}
-              onOpenEditGoal={(goal) => {
-                setEditingGoal(goal);
-                setNewGoalOpen(true);
-              }}
+              onUpdateGoal={handleUpdateGoal}
               onDeleteGoal={handleDeleteGoal}
             />
           )}
@@ -1667,20 +1681,17 @@ export function App() {
 
       {newGoalOpen && (
         <NewGoalModal
-          key={editingGoal?.id ?? 'new-goal'}
+          key="new-goal"
           open={newGoalOpen}
           onClose={() => {
             setNewGoalOpen(false);
-            setEditingGoal(null);
           }}
           space={space}
           households={memberHouseholds}
           activeHousehold={activeHousehold}
           currentUser={currentUser}
           currency={activeCurrency}
-          editingGoal={editingGoal}
           onAddGoal={handleAddGoal}
-          onUpdateGoal={handleUpdateGoal}
         />
       )}
 

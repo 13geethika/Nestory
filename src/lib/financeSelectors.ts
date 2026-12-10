@@ -243,12 +243,17 @@ export interface BudgetTrackingCategoryMeta {
   color: string;
 }
 
-export type BudgetTrackingYearlyRow = {
+export interface BudgetTrackingYearlyRow {
   monthKey: string;
   label: string;
   periodTitle: string;
-  totalAllocated: number;
-} & Record<string, number | string>;
+  budgetLimit: number;
+  actualSpent: number | null;
+  variance: number;
+  isOverBudget: boolean;
+  isFuture: boolean;
+  isCurrentMonth: boolean;
+}
 
 export interface BudgetTrackingMonthlyRow {
   category: string;
@@ -258,19 +263,36 @@ export interface BudgetTrackingMonthlyRow {
 
 export function buildBudgetTrackingData(params: {
   budgetPlans: BudgetPlan[];
+  scopedTransactions: Transaction[];
   space: SpaceKind;
   householdId?: string;
   currentUserId: string;
   periodSelection: PeriodSelection;
   customCategories: UserCategory[];
+  todayMonthKey: string;
   isDark: boolean;
 }): {
   categories: BudgetTrackingCategoryMeta[];
   yearlyRows: BudgetTrackingYearlyRow[];
   monthlyRows: BudgetTrackingMonthlyRow[];
   totalAllocated: number;
+  budgetedToDate: number;
+  spentToDate: number;
+  remainingToDate: number;
+  overBudgetMonthCount: number;
+  hasFutureMonths: boolean;
 } {
-  const { budgetPlans, space, householdId, currentUserId, periodSelection, customCategories, isDark } = params;
+  const {
+    budgetPlans,
+    scopedTransactions,
+    space,
+    householdId,
+    currentUserId,
+    periodSelection,
+    customCategories,
+    todayMonthKey,
+    isDark,
+  } = params;
 
   const scopedPlans = budgetPlans
     .filter((bp) => {
@@ -289,31 +311,42 @@ export function buildBudgetTrackingData(params: {
 
   const totalAllocated = categories.reduce((sum, c) => sum + c.limitAmount, 0);
 
-  const anchorEndMonth =
-    periodSelection.granularity === 'yearly'
-      ? `${periodSelection.yearKey}-12`
-      : periodSelection.granularity === 'monthly'
-        ? periodSelection.monthKey
-        : getPeriodBounds(periodSelection).endIso.slice(0, 7);
-
-  const months12 = getPreviousMonths(anchorEndMonth, 12);
-  const sameYear = months12.length === 12 && months12[0].slice(0, 4) === months12[11].slice(0, 4);
-
-  const yearlyRows: BudgetTrackingYearlyRow[] = months12.map((mKey) => {
-    const monthNum = Number(mKey.slice(5, 7)) || 1;
-    const shortMonth = REPORT_MONTH_SHORT[monthNum - 1] ?? mKey.slice(5, 7);
-    const label = sameYear ? shortMonth : `${shortMonth} '${mKey.slice(2, 4)}`;
-    const row: BudgetTrackingYearlyRow = {
-      monthKey: mKey,
-      label,
-      periodTitle: formatShortMonthYear(mKey),
-      totalAllocated,
-    };
-    for (const cat of categories) {
-      row[cat.category] = cat.limitAmount;
+  const spentByMonth = new Map<string, number>();
+  for (const tx of scopedTransactions) {
+    if (tx.kind === 'expense') {
+      const mKey = tx.occurredOn.slice(0, 7);
+      spentByMonth.set(mKey, (spentByMonth.get(mKey) ?? 0) + tx.amount);
     }
-    return row;
+  }
+
+  const selectedYear = periodSelection.yearKey;
+  const yearlyRows: BudgetTrackingYearlyRow[] = REPORT_MONTH_SHORT.map((shortMonth, idx) => {
+    const mm = String(idx + 1).padStart(2, '0');
+    const mKey = `${selectedYear}-${mm}`;
+    const isFuture = mKey > todayMonthKey;
+    const isCurrentMonth = mKey === todayMonthKey;
+    const spentVal = isFuture ? null : spentByMonth.get(mKey) ?? 0;
+    const variance = isFuture ? 0 : totalAllocated - (spentVal ?? 0);
+
+    return {
+      monthKey: mKey,
+      label: shortMonth,
+      periodTitle: formatShortMonthYear(mKey),
+      budgetLimit: totalAllocated,
+      actualSpent: spentVal,
+      variance,
+      isOverBudget: !isFuture && totalAllocated > 0 && (spentVal ?? 0) > totalAllocated,
+      isFuture,
+      isCurrentMonth,
+    };
   });
+
+  const elapsedRows = yearlyRows.filter((r) => !r.isFuture);
+  const budgetedToDate = elapsedRows.reduce((sum, r) => sum + r.budgetLimit, 0);
+  const spentToDate = elapsedRows.reduce((sum, r) => sum + (r.actualSpent ?? 0), 0);
+  const remainingToDate = budgetedToDate - spentToDate;
+  const overBudgetMonthCount = elapsedRows.filter((r) => r.isOverBudget).length;
+  const hasFutureMonths = yearlyRows.some((r) => r.isFuture);
 
   const monthlyRows: BudgetTrackingMonthlyRow[] = categories.map((cat) => ({
     category: cat.category,
@@ -326,6 +359,11 @@ export function buildBudgetTrackingData(params: {
     yearlyRows,
     monthlyRows,
     totalAllocated,
+    budgetedToDate,
+    spentToDate,
+    remainingToDate,
+    overBudgetMonthCount,
+    hasFutureMonths,
   };
 }
 

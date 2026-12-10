@@ -17,7 +17,7 @@ import {
   buildBudgetTrackingData,
   buildGoalTrends12Months,
   buildPeriodComparisonByCategory,
-  type BudgetTrackingCategoryMeta,
+  type BudgetTrackingYearlyRow,
   type ComparisonCategoryBarRow,
   type ComparisonCategoryMeta,
   type GoalTrendPoint,
@@ -136,15 +136,17 @@ function GoalTrendTooltip({ active, payload, series, currency }: GoalTrendToolti
 
 interface BudgetYearTooltipProps {
   active?: boolean;
-  payload?: Array<{ payload?: { periodTitle?: string; totalAllocated?: number } }>;
-  categories: BudgetTrackingCategoryMeta[];
+  payload?: Array<{ payload?: BudgetTrackingYearlyRow }>;
   currency: CurrencyCode;
 }
 
-function BudgetYearTooltip({ active, payload, categories, currency }: BudgetYearTooltipProps) {
+function BudgetYearTooltip({ active, payload, currency }: BudgetYearTooltipProps) {
   if (!active || !payload || payload.length === 0) return null;
   const row = payload[0]?.payload;
   if (!row) return null;
+
+  const spentVal = row.actualSpent ?? 0;
+  const diff = Math.abs(row.variance);
 
   return (
     <div
@@ -155,54 +157,60 @@ function BudgetYearTooltip({ active, payload, categories, currency }: BudgetYear
         padding: '10px 12px',
         boxShadow: 'var(--shadow-popover)',
         fontSize: '12.5px',
-        minWidth: 195,
+        minWidth: 215,
       }}
     >
-      <div style={{ fontWeight: 600, color: 'var(--text-primary)', marginBottom: 6 }}>
-        {row.periodTitle}
-      </div>
-      {categories.map((cat) => (
-        <div
-          key={cat.category}
-          style={{
-            display: 'flex',
-            alignItems: 'center',
-            justifyContent: 'space-between',
-            gap: 12,
-            marginTop: 4,
-          }}
-        >
-          <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6, color: 'var(--text-secondary)' }}>
-            <span
-              style={{
-                width: 8,
-                height: 8,
-                borderRadius: 2,
-                backgroundColor: cat.color,
-                flexShrink: 0,
-              }}
-            />
-            {cat.category}
-          </span>
-          <span className="tabular-nums" style={{ fontWeight: 600, color: 'var(--text-primary)' }}>
-            {formatMoney(cat.limitAmount, currency)}
-          </span>
-        </div>
-      ))}
       <div
         style={{
-          marginTop: 7,
-          paddingTop: 6,
-          borderTop: '1px solid var(--border-divider)',
           display: 'flex',
+          alignItems: 'center',
           justifyContent: 'space-between',
-          fontWeight: 700,
-          color: 'var(--text-primary)',
+          gap: 10,
+          marginBottom: 6,
         }}
       >
-        <span>Total monthly budget</span>
-        <span className="tabular-nums">{formatMoney(row.totalAllocated ?? 0, currency)}</span>
+        <span style={{ fontWeight: 600, color: 'var(--text-primary)' }}>{row.periodTitle}</span>
+        {row.isFuture ? (
+          <span style={{ fontSize: 11, fontWeight: 600, color: 'var(--text-muted)' }}>
+            Future month
+          </span>
+        ) : row.isCurrentMonth ? (
+          <span style={{ fontSize: 11, fontWeight: 600, color: 'var(--accent-forest)' }}>
+            In progress
+          </span>
+        ) : null}
       </div>
+
+      <div style={{ display: 'flex', justifyContent: 'space-between', gap: 14, marginTop: 4 }}>
+        <span style={{ color: 'var(--text-secondary)' }}>Budget limit</span>
+        <span className="tabular-nums" style={{ fontWeight: 600, color: 'var(--text-primary)' }}>
+          {formatMoney(row.budgetLimit, currency)}
+        </span>
+      </div>
+
+      <div style={{ display: 'flex', justifyContent: 'space-between', gap: 14, marginTop: 4 }}>
+        <span style={{ color: 'var(--text-secondary)' }}>Actual spending</span>
+        <span className="tabular-nums" style={{ fontWeight: 600, color: 'var(--text-primary)' }}>
+          {row.isFuture ? 'Not spent yet' : formatMoney(spentVal, currency)}
+        </span>
+      </div>
+
+      {!row.isFuture && row.budgetLimit > 0 && (
+        <div
+          style={{
+            marginTop: 7,
+            paddingTop: 6,
+            borderTop: '1px solid var(--border-divider)',
+            display: 'flex',
+            justifyContent: 'space-between',
+            fontWeight: 700,
+            color: row.isOverBudget ? 'var(--accent-terracotta)' : 'var(--accent-forest)',
+          }}
+        >
+          <span>{row.isOverBudget ? 'Over budget by' : 'Under budget by'}</span>
+          <span className="tabular-nums">{formatMoney(diff, currency)}</span>
+        </div>
+      )}
     </div>
   );
 }
@@ -341,32 +349,6 @@ interface LabelPropsLike {
   index?: number;
 }
 
-function renderBudgetSegmentLabel(
-  props: LabelPropsLike,
-  limitAmount: number,
-  currency: CurrencyCode
-) {
-  const x = Number(props.x ?? 0);
-  const y = Number(props.y ?? 0);
-  const width = Number(props.width ?? 0);
-  const height = Number(props.height ?? 0);
-  if (height < 16 || width < 26 || limitAmount <= 0) return null;
-
-  return (
-    <text
-      x={x + width / 2}
-      y={y + height / 2 + 3.5}
-      textAnchor="middle"
-      fill="#FFFFFF"
-      fontSize={width < 34 ? 8.5 : 9.5}
-      fontWeight={600}
-      style={{ pointerEvents: 'none', textShadow: '0 1px 2px rgba(0,0,0,0.4)' }}
-    >
-      {formatCompactMoney(limitAmount, currency)}
-    </text>
-  );
-}
-
 function renderMonthBarTopLabel(props: LabelPropsLike, currency: CurrencyCode) {
   const x = Number(props.x ?? 0);
   const y = Number(props.y ?? 0);
@@ -444,7 +426,7 @@ export function ReportsPage({
 }: ReportsPageProps) {
   const t = getTranslations(language);
 
-  const todayIso = getTodayLocalIso();
+  const [todayIso] = useState(getTodayLocalIso);
   const defaultCurrentMonth = todayIso.slice(0, 7);
   const defaultPrevMonth = getPreviousMonths(defaultCurrentMonth, 2)[0] ?? defaultCurrentMonth;
   const defaultCurrentYear = todayIso.slice(0, 4);
@@ -459,13 +441,15 @@ export function ReportsPage({
   const [includeExpenses, setIncludeExpenses] = useState<boolean>(true);
 
   const yearOptions = useMemo(() => {
-    const set = new Set<string>([defaultPrevYear, defaultCurrentYear, ...availableYears]);
+    const curYr = todayIso.slice(0, 4);
+    const prevYr = String(Number(curYr) - 1);
+    const set = new Set<string>([prevYr, curYr, ...availableYears]);
     for (const tx of scopedTransactions) {
       const y = tx.occurredOn.slice(0, 4);
       if (y) set.add(y);
     }
     return Array.from(set).sort((a, b) => a.localeCompare(b));
-  }, [availableYears, defaultCurrentYear, defaultPrevYear, scopedTransactions]);
+  }, [availableYears, scopedTransactions, todayIso]);
 
   const trendsEndMonth = useMemo(() => {
     if (periodSelection.granularity === 'yearly') return `${periodSelection.yearKey}-12`;
@@ -484,18 +468,32 @@ export function ReportsPage({
     [goals, households, trendsEndMonth, isDark]
   );
 
+  const todayMonthKey = todayIso.slice(0, 7);
+
   const budgetData = useMemo(
     () =>
       buildBudgetTrackingData({
         budgetPlans,
+        scopedTransactions,
         space,
         householdId,
         currentUserId,
         periodSelection,
         customCategories,
+        todayMonthKey,
         isDark,
       }),
-    [budgetPlans, space, householdId, currentUserId, periodSelection, customCategories, isDark]
+    [
+      budgetPlans,
+      scopedTransactions,
+      space,
+      householdId,
+      currentUserId,
+      periodSelection,
+      customCategories,
+      todayMonthKey,
+      isDark,
+    ]
   );
 
   const periodAKey = compareMode === 'month' ? compareMonthA : compareYearA;
@@ -542,7 +540,8 @@ export function ReportsPage({
           value={periodSelection}
           onChange={onChangePeriodSelection}
           availableYears={availableYears}
-          allowDaily={false}
+          allowDaily
+          variant="dropdown"
         />
       </div>
 
@@ -709,10 +708,14 @@ export function ReportsPage({
           <div>
             <div className={shared.cardHeader} style={{ marginBottom: 12 }}>
               <div>
-                <h2 className={shared.cardTitle}>Budget Tracking</h2>
+                <h2 className={shared.cardTitle}>
+                  {isBudgetYearly
+                    ? `Budget Tracking · ${periodSelection.yearKey}`
+                    : 'Monthly Budget Tracking'}
+                </h2>
                 <p className={shared.cardSubtitle}>
                   {isBudgetYearly
-                    ? `Monthly budget allocations by category · ${periodSelection.yearKey} (${formatMoney(budgetData.totalAllocated, currency)}/mo)`
+                    ? `Actual monthly spending vs budget limit (${formatMoney(budgetData.totalAllocated, currency)}/mo)`
                     : `Budget allocations by category · ${activePeriodLabel} (${formatMoney(budgetData.totalAllocated, currency)} total)`}
                 </p>
               </div>
@@ -733,16 +736,91 @@ export function ReportsPage({
                   padding: 20,
                 }}
               >
-                No budgets configured in this space yet. Set category limits on the Budgets page to view allocations here.
+                No budgets configured in this space yet. Set category limits on the Budgets page to track spending against limits.
               </div>
             ) : isBudgetYearly ? (
               <>
-                <div style={{ width: '100%', height: 245 }}>
+                <div
+                  style={{
+                    display: 'grid',
+                    gridTemplateColumns: 'repeat(3, minmax(0, 1fr))',
+                    gap: 8,
+                    marginBottom: 12,
+                  }}
+                >
+                  <div
+                    style={{
+                      padding: '8px 10px',
+                      borderRadius: 9,
+                      background: 'var(--bg-inset)',
+                      border: '1px solid var(--border-subtle)',
+                    }}
+                  >
+                    <div style={{ fontSize: 11, color: 'var(--text-muted)', fontWeight: 500 }}>
+                      Budgeted to date
+                    </div>
+                    <div
+                      className="tabular-nums"
+                      style={{ fontSize: 14, fontWeight: 700, color: 'var(--text-primary)', marginTop: 2 }}
+                    >
+                      {formatMoney(budgetData.budgetedToDate, currency)}
+                    </div>
+                  </div>
+                  <div
+                    style={{
+                      padding: '8px 10px',
+                      borderRadius: 9,
+                      background: 'var(--bg-inset)',
+                      border: '1px solid var(--border-subtle)',
+                    }}
+                  >
+                    <div style={{ fontSize: 11, color: 'var(--text-muted)', fontWeight: 500 }}>
+                      Spent to date
+                    </div>
+                    <div
+                      className="tabular-nums"
+                      style={{ fontSize: 14, fontWeight: 700, color: 'var(--text-primary)', marginTop: 2 }}
+                    >
+                      {formatMoney(budgetData.spentToDate, currency)}
+                    </div>
+                  </div>
+                  <div
+                    style={{
+                      padding: '8px 10px',
+                      borderRadius: 9,
+                      background: 'var(--bg-inset)',
+                      border: '1px solid var(--border-subtle)',
+                    }}
+                  >
+                    <div style={{ fontSize: 11, color: 'var(--text-muted)', fontWeight: 500 }}>
+                      {budgetData.remainingToDate < 0 ? 'Over to date' : 'Remaining'}
+                    </div>
+                    <div
+                      className="tabular-nums"
+                      style={{
+                        fontSize: 14,
+                        fontWeight: 700,
+                        marginTop: 2,
+                        color:
+                          budgetData.remainingToDate < 0
+                            ? 'var(--accent-terracotta)'
+                            : 'var(--accent-forest)',
+                      }}
+                    >
+                      {budgetData.remainingToDate < 0
+                        ? `-${formatMoney(Math.abs(budgetData.remainingToDate), currency)}`
+                        : formatMoney(budgetData.remainingToDate, currency)}
+                    </div>
+                  </div>
+                </div>
+
+                <div style={{ width: '100%', height: 220 }}>
                   <ResponsiveContainer width="100%" height="100%">
                     <BarChart
                       data={budgetData.yearlyRows}
-                      margin={{ top: 10, right: 6, left: -4, bottom: 4 }}
-                      barCategoryGap="20%"
+                      margin={{ top: 8, right: 6, left: -4, bottom: 2 }}
+                      barGap={2}
+                      barCategoryGap="22%"
                     >
                       <CartesianGrid
                         vertical={false}
@@ -764,28 +842,44 @@ export function ReportsPage({
                         width={58}
                       />
                       <Tooltip
-                        content={
-                          <BudgetYearTooltip categories={budgetData.categories} currency={currency} />
-                        }
+                        content={<BudgetYearTooltip currency={currency} />}
                         cursor={{ fill: 'var(--bg-hover)' }}
                       />
-                      {budgetData.categories.map((cat) => (
-                        <Bar
-                          key={cat.category}
-                          dataKey={cat.category}
-                          name={cat.category}
-                          stackId="budget"
-                          fill={cat.color}
-                          isAnimationActive={false}
-                        >
-                          <LabelList
-                            dataKey={cat.category}
-                            content={(props) =>
-                              renderBudgetSegmentLabel(props, cat.limitAmount, currency)
+                      <Bar
+                        dataKey="budgetLimit"
+                        name="Budget limit"
+                        radius={[3, 3, 0, 0]}
+                        isAnimationActive={false}
+                      >
+                        {budgetData.yearlyRows.map((row) => (
+                          <Cell
+                            key={`limit-${row.monthKey}`}
+                            fill={isDark ? '#4F675C' : '#B7C8BF'}
+                            fillOpacity={row.isFuture ? 0.45 : 0.9}
+                          />
+                        ))}
+                      </Bar>
+                      <Bar
+                        dataKey="actualSpent"
+                        name="Actual spending"
+                        radius={[3, 3, 0, 0]}
+                        isAnimationActive={false}
+                      >
+                        {budgetData.yearlyRows.map((row) => (
+                          <Cell
+                            key={`spent-${row.monthKey}`}
+                            fill={
+                              row.isOverBudget
+                                ? isDark
+                                  ? '#DF826E'
+                                  : '#B85D49'
+                                : isDark
+                                  ? '#3FA87B'
+                                  : '#1F5744'
                             }
                           />
-                        </Bar>
-                      ))}
+                        ))}
+                      </Bar>
                     </BarChart>
                   </ResponsiveContainer>
                 </div>
@@ -795,34 +889,81 @@ export function ReportsPage({
                     display: 'flex',
                     flexWrap: 'wrap',
                     justifyContent: 'center',
-                    gap: '8px 14px',
-                    marginTop: 10,
+                    gap: '8px 16px',
+                    marginTop: 8,
                   }}
                 >
-                  {budgetData.categories.map((cat) => (
+                  <span
+                    style={{
+                      display: 'inline-flex',
+                      alignItems: 'center',
+                      gap: 6,
+                      fontSize: 12,
+                      color: 'var(--text-secondary)',
+                    }}
+                  >
                     <span
-                      key={cat.category}
                       style={{
-                        display: 'inline-flex',
-                        alignItems: 'center',
-                        gap: 6,
-                        fontSize: 12,
-                        color: 'var(--text-secondary)',
+                        width: 10,
+                        height: 10,
+                        borderRadius: 2.5,
+                        backgroundColor: isDark ? '#4F675C' : '#B7C8BF',
                       }}
-                    >
-                      <span
-                        style={{
-                          width: 10,
-                          height: 10,
-                          borderRadius: 2.5,
-                          backgroundColor: cat.color,
-                          flexShrink: 0,
-                        }}
-                      />
-                      {cat.category}
-                    </span>
-                  ))}
+                    />
+                    Budget limit
+                  </span>
+                  <span
+                    style={{
+                      display: 'inline-flex',
+                      alignItems: 'center',
+                      gap: 6,
+                      fontSize: 12,
+                      color: 'var(--text-secondary)',
+                    }}
+                  >
+                    <span
+                      style={{
+                        width: 10,
+                        height: 10,
+                        borderRadius: 2.5,
+                        backgroundColor: isDark ? '#3FA87B' : '#1F5744',
+                      }}
+                    />
+                    Spending (under budget)
+                  </span>
+                  <span
+                    style={{
+                      display: 'inline-flex',
+                      alignItems: 'center',
+                      gap: 6,
+                      fontSize: 12,
+                      color: 'var(--text-secondary)',
+                    }}
+                  >
+                    <span
+                      style={{
+                        width: 10,
+                        height: 10,
+                        borderRadius: 2.5,
+                        backgroundColor: isDark ? '#DF826E' : '#B85D49',
+                      }}
+                    />
+                    Spending (over budget)
+                  </span>
                 </div>
+
+                {budgetData.hasFutureMonths && (
+                  <p
+                    style={{
+                      fontSize: 11.5,
+                      color: 'var(--text-muted)',
+                      textAlign: 'center',
+                      marginTop: 6,
+                    }}
+                  >
+                    Future months show planned budget limits only (not spent yet).
+                  </p>
+                )}
               </>
             ) : (
               <>
