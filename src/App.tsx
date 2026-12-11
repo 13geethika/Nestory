@@ -1,40 +1,42 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Home } from 'lucide-react';
 import {
-  INITIAL_BUDGET_PLANS,
-  INITIAL_HOUSEHOLDS,
-  INITIAL_INVITATIONS,
-  INITIAL_NOTIFICATIONS,
-  INITIAL_SAVINGS_GOALS,
-  INITIAL_TRANSACTIONS,
-  NESTWISE_ACCOUNTS,
-  PERSONAL_USERS,
-} from './data/sampleData';
-import { formatMoney, getTodayLocalIso } from './lib/currency';
-import {
-  BUILTIN_EXPENSE_CATEGORIES,
-  BUILTIN_INCOME_CATEGORIES,
-  GOAL_CONTRIBUTION_CATEGORY_NAME,
-  TRANSFER_CATEGORY_NAME,
-} from './lib/categoryRegistry';
+  acceptInviteApi,
+  archiveCustomCategoryApi,
+  createBudgetApi,
+  createGoalApi,
+  createHouseholdApi,
+  createTransactionApi,
+  declineInviteApi,
+  deleteBudgetApi,
+  deleteGoalApi,
+  deleteHouseholdApi,
+  deleteTransactionApi,
+  fetchBootstrap,
+  getStoredToken,
+  logoutAccount,
+  markNotificationsReadApi,
+  removeOrLeaveMemberApi,
+  restoreTransactionApi,
+  revokeInviteApi,
+  saveCustomCategoryApi,
+  sendInviteApi,
+  updateAccountApi,
+  updateBudgetApi,
+  updateGoalApi,
+  updateHouseholdApi,
+  updateTransactionApi,
+  updateTransactionVisibilityApi,
+  type BootstrapPayload,
+} from './lib/apiClient';
+import { getTodayLocalIso } from './lib/currency';
 import { buildMoneyOutAndSetAsidePieSlices } from './lib/categoryPie';
 import {
-  computeGoalProgressForPeriod,
   computeScopeMetrics,
   getScopedTransactions,
   getTransactionsForPeriodSelection,
 } from './lib/financeSelectors';
-import {
-  formatConcisePeriodLabel,
-  formatShortMonthYear,
-  getMondayOfIso,
-} from './lib/periodUtils';
-import {
-  createGoalInSupabase,
-  createInvitationInSupabase,
-  persistTransactionToSupabase,
-  updateTransactionVisibilityInSupabase,
-} from './lib/householdService';
+import { formatConcisePeriodLabel, getMondayOfIso } from './lib/periodUtils';
 import type {
   BudgetPlan,
   CountryCode,
@@ -57,6 +59,7 @@ import type {
   TransactionKind,
   UserCategory,
 } from './types/finance';
+import { AuthScreen } from './components/AuthScreen';
 import { Sidebar } from './components/Sidebar';
 import { TopBar } from './components/TopBar';
 import { OverviewPage } from './components/OverviewPage';
@@ -99,38 +102,43 @@ const DEFAULT_OVERVIEW_WIDGETS: OverviewWidgetConfig[] = [
 ];
 
 export function App() {
+  const [authLoading, setAuthLoading] = useState<boolean>(() => Boolean(getStoredToken()));
+  const [currentUser, setCurrentUser] = useState<Member | null>(null);
+  const [knownAccounts, setKnownAccounts] = useState<Member[]>([]);
   const [space, setSpace] = useState<SpaceKind>('personal');
-  const [users, setUsers] = useState<Member[]>(PERSONAL_USERS);
-  const [currentUserId, setCurrentUserId] = useState<string>(PERSONAL_USERS[0].id);
   const [personalCurrency, setPersonalCurrency] = useState<CurrencyCode>('CAD');
 
-  const [households, setHouseholds] = useState<Household[]>(INITIAL_HOUSEHOLDS);
-  const [activeHouseholdId, setActiveHouseholdId] = useState<string>(INITIAL_HOUSEHOLDS[0].id);
+  const [households, setHouseholds] = useState<Household[]>([]);
+  const [activeHouseholdId, setActiveHouseholdId] = useState<string>('');
 
   const todayIso = getTodayLocalIso();
+  const currentMonthKey = todayIso.slice(0, 7);
+  const currentWeekStart = getMondayOfIso(todayIso);
+  const currentYearKey = todayIso.slice(0, 4);
+
   const [activePage, setActivePage] = useState<NavPage>('overview');
   const [overviewPeriod, setOverviewPeriod] = useState<PeriodSelection>({
     granularity: 'monthly',
     dateIso: todayIso,
-    weekStartIso: '2026-11-23',
-    monthKey: '2026-11',
-    yearKey: '2026',
-    customStart: '2026-11-01',
-    customEnd: '2026-11-29',
+    weekStartIso: currentWeekStart,
+    monthKey: currentMonthKey,
+    yearKey: currentYearKey,
+    customStart: `${currentMonthKey}-01`,
+    customEnd: todayIso,
   });
   const [reportsPeriod, setReportsPeriod] = useState<PeriodSelection>({
     granularity: 'monthly',
     dateIso: todayIso,
-    weekStartIso: '2026-11-23',
-    monthKey: '2026-11',
-    yearKey: '2026',
-    customStart: '2026-11-01',
-    customEnd: '2026-11-29',
+    weekStartIso: currentWeekStart,
+    monthKey: currentMonthKey,
+    yearKey: currentYearKey,
+    customStart: `${currentMonthKey}-01`,
+    customEnd: todayIso,
   });
-  const [budgetsMonth, setBudgetsMonth] = useState<MonthKey>('2026-11');
+  const [budgetsMonth, setBudgetsMonth] = useState<MonthKey>(currentMonthKey);
   const [txDateRange, setTxDateRange] = useState<TxDateRangeFilter>({
     mode: 'all',
-    startIso: '2026-11-01',
+    startIso: `${currentMonthKey}-01`,
     endIso: todayIso,
   });
   const [txKindFilter, setTxKindFilter] = useState<'all' | TransactionKind>('all');
@@ -139,7 +147,7 @@ export function App() {
     DEFAULT_OVERVIEW_WIDGETS
   );
 
-  const [transactions, setTransactions] = useState<Transaction[]>(INITIAL_TRANSACTIONS);
+  const [transactions, setTransactions] = useState<Transaction[]>([]);
   const [recentlyDeletedTx, setRecentlyDeletedTx] = useState<Transaction | null>(null);
   const [recentlyDeletedContrib, setRecentlyDeletedContrib] = useState<{
     goalId: string;
@@ -148,28 +156,26 @@ export function App() {
   const [pendingShareTx, setPendingShareTx] = useState<Transaction | null>(null);
   const [customCategories, setCustomCategories] = useState<UserCategory[]>([]);
 
-  const [budgetPlans, setBudgetPlans] = useState<BudgetPlan[]>(INITIAL_BUDGET_PLANS);
-  const [goals, setGoals] = useState<SavingsGoal[]>(INITIAL_SAVINGS_GOALS);
-  const [notifications, setNotifications] = useState<NotificationItem[]>(INITIAL_NOTIFICATIONS);
-  const [notifiedGoalKeys, setNotifiedGoalKeys] = useState<string[]>([]);
-  const [triggeredBudgetAlerts, setTriggeredBudgetAlerts] = useState<string[]>([
-    'personal:arjun:2026-11:bpp-personal:80',
-    'household:hh-patel:2026-11:bp-eating:80',
-  ]);
+  const [budgetPlans, setBudgetPlans] = useState<BudgetPlan[]>([]);
+  const [goals, setGoals] = useState<SavingsGoal[]>([]);
+  const [notifications, setNotifications] = useState<NotificationItem[]>([]);
   const [reminderToast, setReminderToast] = useState<NotificationItem | null>(null);
-  const [invitations, setInvitations] = useState<Invitation[]>(INITIAL_INVITATIONS);
+  const [actionError, setActionError] = useState<string | null>(null);
+  const [invitations, setInvitations] = useState<Invitation[]>([]);
 
   const [mobileSidebarOpen, setMobileSidebarOpen] = useState(false);
   const [txModalOpen, setTxModalOpen] = useState(false);
   const [editingTx, setEditingTx] = useState<Transaction | null>(null);
-  const [txInitialKind, setTxInitialKind] = useState<'expense' | 'income' | 'goal_contribution'>('expense');
+  const [txInitialKind, setTxInitialKind] = useState<'expense' | 'income' | 'goal_contribution'>(
+    'expense'
+  );
   const [txInitialGoalId, setTxInitialGoalId] = useState<string | undefined>(undefined);
   const [customizeOpen, setCustomizeOpen] = useState(false);
   const [householdActionOpen, setHouseholdActionOpen] = useState(false);
   const [inviteHouseholdId, setInviteHouseholdId] = useState<string | null>(null);
   const [newGoalOpen, setNewGoalOpen] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
-  const [loggedOut, setLoggedOut] = useState(false);
+
   const [themePreference, setThemePreference] = useState<ThemePreference>(readStoredTheme);
   const [systemPrefersDark, setSystemPrefersDark] = useState<boolean>(() => {
     if (typeof window === 'undefined' || !window.matchMedia) return false;
@@ -200,26 +206,61 @@ export function App() {
     }
   }, [resolvedTheme, themePreference]);
 
-  const currentUser = useMemo(
-    () => users.find((u) => u.id === currentUserId) ?? users[0],
-    [users, currentUserId]
-  );
-
-  const knownAccounts = useMemo(() => {
-    const map = new Map<string, Member>();
-    for (const m of [...NESTWISE_ACCOUNTS, ...users, ...households.flatMap((h) => h.members)]) {
-      const key = m.email.toLowerCase();
-      if (!map.has(key)) {
-        map.set(key, m);
+  const applyBootstrap = useCallback((payload: BootstrapPayload, surfaceNewNotifications = false) => {
+    setCurrentUser(payload.user);
+    setPersonalCurrency(payload.currency);
+    setThemePreference(payload.theme);
+    setOverviewWidgets(
+      payload.overviewWidgets.length > 0 ? payload.overviewWidgets : DEFAULT_OVERVIEW_WIDGETS
+    );
+    setKnownAccounts(payload.knownAccounts);
+    setHouseholds(payload.households);
+    setActiveHouseholdId((prev) =>
+      payload.households.some((h) => h.id === prev) ? prev : payload.households[0]?.id ?? ''
+    );
+    setTransactions(payload.transactions);
+    setBudgetPlans(payload.budgetPlans);
+    setGoals(payload.goals);
+    setCustomCategories(payload.customCategories);
+    setInvitations(payload.invitations);
+    setNotifications((prev) => {
+      if (surfaceNewNotifications) {
+        const prevIds = new Set(prev.map((n) => n.id));
+        const incoming = payload.notifications.find((n) => n.unread && !prevIds.has(n.id));
+        if (incoming) {
+          setReminderToast(incoming);
+        }
       }
-    }
-    return Array.from(map.values());
-  }, [users, households]);
+      return payload.notifications;
+    });
+    setActionError(null);
+  }, []);
 
-  const memberHouseholds = useMemo(
-    () => households.filter((h) => h.members.some((m) => m.id === currentUser.id)),
-    [households, currentUser.id]
-  );
+  useEffect(() => {
+    let active = true;
+    const token = getStoredToken();
+    if (!token) return;
+
+    fetchBootstrap()
+      .then((payload) => {
+        if (active) applyBootstrap(payload, false);
+      })
+      .catch(() => {
+        if (active) setCurrentUser(null);
+      })
+      .finally(() => {
+        if (active) setAuthLoading(false);
+      });
+
+    return () => {
+      active = false;
+    };
+  }, [applyBootstrap]);
+
+  const memberHouseholds = useMemo(() => {
+    if (!currentUser) return [];
+    return households.filter((h) => h.members.some((m) => m.id === currentUser.id));
+  }, [households, currentUser]);
 
   const activeHousehold = useMemo(() => {
     if (space !== 'household') return null;
@@ -234,7 +275,9 @@ export function App() {
 
   const canChangeCurrency =
     space === 'personal' ||
-    activeHousehold?.members.find((m) => m.id === currentUser.id)?.role === 'owner';
+    Boolean(
+      currentUser && activeHousehold?.members.find((m) => m.id === currentUser.id)?.role === 'owner'
+    );
 
   const overviewPeriodLabel = useMemo(
     () => formatConcisePeriodLabel(overviewPeriod),
@@ -246,31 +289,38 @@ export function App() {
     [reportsPeriod]
   );
 
+  const reportError = (err: unknown) => {
+    setActionError(err instanceof Error ? err.message : 'Unable to save changes to server.');
+  };
+
+  const persistWidgets = (next: OverviewWidgetConfig[]) => {
+    setOverviewWidgets(next);
+    void updateAccountApi({ overviewWidgets: next })
+      .then((b) => applyBootstrap(b, false))
+      .catch(reportError);
+  };
+
   const handleToggleWidget = (id: OverviewWidgetId) => {
-    setOverviewWidgets((prev) =>
-      prev.map((w) => (w.id === id ? { ...w, enabled: !w.enabled } : w))
-    );
+    persistWidgets(overviewWidgets.map((w) => (w.id === id ? { ...w, enabled: !w.enabled } : w)));
   };
 
   const handleMoveWidget = (id: OverviewWidgetId, direction: 'up' | 'down') => {
-    setOverviewWidgets((prev) => {
-      const visibleList = prev.filter((w) => w.id !== 'splits_preview');
-      const idx = visibleList.findIndex((w) => w.id === id);
-      const targetIdx = direction === 'up' ? idx - 1 : idx + 1;
-      if (idx < 0 || targetIdx < 0 || targetIdx >= visibleList.length) return prev;
+    const visibleList = overviewWidgets.filter((w) => w.id !== 'splits_preview');
+    const idx = visibleList.findIndex((w) => w.id === id);
+    const targetIdx = direction === 'up' ? idx - 1 : idx + 1;
+    if (idx < 0 || targetIdx < 0 || targetIdx >= visibleList.length) return;
 
-      const fullIdxA = prev.findIndex((w) => w.id === visibleList[idx].id);
-      const fullIdxB = prev.findIndex((w) => w.id === visibleList[targetIdx].id);
-      const next = [...prev];
-      const temp = next[fullIdxA];
-      next[fullIdxA] = next[fullIdxB];
-      next[fullIdxB] = temp;
-      return next;
-    });
+    const fullIdxA = overviewWidgets.findIndex((w) => w.id === visibleList[idx].id);
+    const fullIdxB = overviewWidgets.findIndex((w) => w.id === visibleList[targetIdx].id);
+    const next = [...overviewWidgets];
+    const temp = next[fullIdxA];
+    next[fullIdxA] = next[fullIdxB];
+    next[fullIdxB] = temp;
+    persistWidgets(next);
   };
 
   const handleResetWidgets = () => {
-    setOverviewWidgets(DEFAULT_OVERVIEW_WIDGETS);
+    persistWidgets(DEFAULT_OVERVIEW_WIDGETS);
   };
 
   const handleSelectSpace = (nextSpace: SpaceKind, householdId?: string) => {
@@ -283,22 +333,18 @@ export function App() {
     }
   };
 
-  const handleSwitchUser = (userId: string) => {
-    setCurrentUserId(userId);
-    setSpace('personal');
-    setActivePage('overview');
-    setLoggedOut(false);
-  };
-
   const handleChangeCurrency = (nextCurrency: CurrencyCode) => {
     if (space === 'personal') {
       setPersonalCurrency(nextCurrency);
+      void updateAccountApi({ preferredCurrency: nextCurrency })
+        .then((b) => applyBootstrap(b, false))
+        .catch(reportError);
       return;
     }
     if (!activeHousehold || !canChangeCurrency) return;
-    setHouseholds((prev) =>
-      prev.map((h) => (h.id === activeHousehold.id ? { ...h, currency: nextCurrency } : h))
-    );
+    void updateHouseholdApi(activeHousehold.id, { currency: nextCurrency })
+      .then((b) => applyBootstrap(b, false))
+      .catch(reportError);
   };
 
   const handleSaveAccountSettings = (updates: {
@@ -307,279 +353,86 @@ export function App() {
     currency: CurrencyCode;
     theme: ThemePreference;
   }) => {
-    const trimmed = updates.name.trim();
-    const parts = trimmed.split(/\s+/).filter(Boolean);
-    const nextFirstName = parts[0] || currentUser.firstName;
-    const nextInitials =
-      parts
-        .map((p) => p[0])
-        .join('')
-        .slice(0, 2)
-        .toUpperCase() || currentUser.initials;
+    void updateAccountApi({
+      name: updates.name,
+      language: updates.language,
+      preferredCurrency: updates.currency,
+      theme: updates.theme,
+    })
+      .then((b) => applyBootstrap(b, false))
+      .catch(reportError);
+  };
 
-    setUsers((prev) =>
-      prev.map((u) =>
-        u.id === currentUser.id
-          ? {
-              ...u,
-              name: trimmed,
-              firstName: nextFirstName,
-              initials: nextInitials,
-              language: updates.language,
-            }
-          : u
-      )
-    );
-    setHouseholds((prev) =>
-      prev.map((h) => ({
-        ...h,
-        members: h.members.map((m) =>
-          m.id === currentUser.id
-            ? {
-                ...m,
-                name: trimmed,
-                firstName: nextFirstName,
-                initials: nextInitials,
-                language: updates.language,
-              }
-            : m
-        ),
-      }))
-    );
-    setPersonalCurrency(updates.currency);
-    setThemePreference(updates.theme);
+  const handleChangeTheme = (theme: ThemePreference) => {
+    setThemePreference(theme);
+    void updateAccountApi({ theme })
+      .then((b) => applyBootstrap(b, false))
+      .catch(reportError);
   };
 
   const handleRenameGroup = (householdId: string, nextName: string) => {
     const trimmed = nextName.trim();
     if (!trimmed) return;
-    setHouseholds((prev) =>
-      prev.map((h) => (h.id === householdId ? { ...h, name: trimmed } : h))
-    );
+    void updateHouseholdApi(householdId, { name: trimmed })
+      .then((b) => applyBootstrap(b, false))
+      .catch(reportError);
   };
 
   const handleLeaveGroup = (householdId: string) => {
-    const targetHousehold = households.find((h) => h.id === householdId);
-    if (!targetHousehold) return;
-    const isOwner = targetHousehold.members.find((m) => m.id === currentUser.id)?.role === 'owner';
-    if (isOwner) return;
-
-    setHouseholds((prev) =>
-      prev.map((h) =>
-        h.id === householdId
-          ? { ...h, members: h.members.filter((m) => m.id !== currentUser.id) }
-          : h
-      )
-    );
-    if (activeHouseholdId === householdId) {
-      setSpace('personal');
-      setActivePage('overview');
-    }
+    if (!currentUser) return;
+    void removeOrLeaveMemberApi(householdId, currentUser.id)
+      .then((b) => {
+        applyBootstrap(b, false);
+        if (activeHouseholdId === householdId) {
+          setSpace('personal');
+          setActivePage('overview');
+        }
+      })
+      .catch(reportError);
   };
 
   const handleDeleteGroup = (householdId: string) => {
-    const targetHousehold = households.find((h) => h.id === householdId);
-    const isOwner = targetHousehold?.members.find((m) => m.id === currentUser.id)?.role === 'owner';
-    if (!targetHousehold || !isOwner) return;
-
-    setHouseholds((prev) => prev.filter((h) => h.id !== householdId));
-    setBudgetPlans((prev) => prev.filter((bp) => bp.householdId !== householdId));
-    setInvitations((prev) => prev.filter((inv) => inv.householdId !== householdId));
-    setNotifications((prev) => prev.filter((n) => n.householdId !== householdId));
-    setTransactions((prev) =>
-      prev.map((tx) =>
-        tx.householdId === householdId
-          ? { ...tx, visibility: 'personal', householdId: undefined }
-          : tx
-      )
-    );
-    setGoals((prev) =>
-      prev.map((g) =>
-        g.householdId === householdId ? { ...g, scope: 'personal', householdId: undefined } : g
-      )
-    );
-    setSpace('personal');
-    setActivePage('overview');
+    void deleteHouseholdApi(householdId)
+      .then((b) => {
+        applyBootstrap(b, false);
+        setSpace('personal');
+        setActivePage('overview');
+      })
+      .catch(reportError);
   };
 
-  const handleCreateHousehold = (
+  const handleCreateHousehold = async (
     name: string,
     country: CountryCode,
     currency: CurrencyCode,
     invitedEmails: string[]
-  ) => {
-    const newId = `hh-${Date.now()}`;
-    const ownerMember: Member = { ...currentUser, role: 'owner' };
-    const newHousehold: Household = {
-      id: newId,
-      name,
-      country,
-      currency,
-      members: [ownerMember],
-    };
-
-    const starterScale = currency === 'INR' ? 20 : 1;
-    const starterPlans: BudgetPlan[] = [
-      { id: `bp-${Date.now()}-1`, householdId: newId, scope: 'household', category: 'Home & bills', limitAmount: 2000 * starterScale },
-      { id: `bp-${Date.now()}-2`, householdId: newId, scope: 'household', category: 'Groceries', limitAmount: 800 * starterScale },
-      { id: `bp-${Date.now()}-3`, householdId: newId, scope: 'household', category: 'Transport', limitAmount: 500 * starterScale },
-    ];
-
-    const newInvites: Invitation[] = invitedEmails.map((em, idx) => ({
-      id: `inv-${Date.now()}-${idx}`,
-      householdId: newId,
-      email: em,
-      role: 'member',
-      status: 'pending',
-      sentAtLabel: 'Just now',
-    }));
-
-    setHouseholds((prev) => [...prev, newHousehold]);
-    setBudgetPlans((prev) => [...prev, ...starterPlans]);
-    if (newInvites.length > 0) {
-      setInvitations((prev) => [...newInvites, ...prev]);
-      for (const inv of newInvites) {
-        void createInvitationInSupabase(newId, inv);
-      }
+  ): Promise<string | null> => {
+    try {
+      const { householdId, bootstrap } = await createHouseholdApi({
+        name,
+        country,
+        currency,
+        invitedEmails,
+      });
+      applyBootstrap(bootstrap, false);
+      setActiveHouseholdId(householdId);
+      setSpace('household');
+      setActivePage('overview');
+      return null;
+    } catch (err) {
+      return err instanceof Error ? err.message : 'Unable to create group.';
     }
-    setActiveHouseholdId(newId);
-    setSpace('household');
-    setActivePage('overview');
   };
 
-  const scopedTransactions = useMemo(
-    () =>
-      getScopedTransactions({
-        transactions,
-        space,
-        householdId: activeHousehold?.id,
-        currentUserId: currentUser.id,
-      }),
-    [transactions, space, activeHousehold?.id, currentUser.id]
-  );
-
-  const availableYears = useMemo(
-    () =>
-      Array.from(new Set(scopedTransactions.map((tx) => tx.occurredOn.slice(0, 4)))).sort((a, b) =>
-        b.localeCompare(a)
-      ),
-    [scopedTransactions]
-  );
-
-
-  const scopedGoals = useMemo(
-    () =>
-      goals.filter((g) => {
-        if (space === 'personal') return g.ownerId === currentUser.id;
-        return g.scope === 'household' && g.householdId === activeHousehold?.id;
-      }),
-    [goals, space, currentUser.id, activeHousehold?.id]
-  );
-
-  // Overview derived data (follows overviewPeriod only)
-  const overviewMonthlyMetrics = useMemo(
-    () =>
-      computeScopeMetrics({
-        transactions,
-        budgetPlans,
-        goals,
-        space,
-        householdId: activeHousehold?.id,
-        monthKey: overviewPeriod.monthKey,
-        currentUserId: currentUser.id,
-      }),
-    [
-      transactions,
-      budgetPlans,
-      goals,
-      space,
-      activeHousehold?.id,
-      overviewPeriod.monthKey,
-      currentUser.id,
-    ]
-  );
-
-  const overviewTransactions = useMemo(
-    () =>
-      getTransactionsForPeriodSelection({
-        transactions,
-        space,
-        householdId: activeHousehold?.id,
-        periodSelection: overviewPeriod,
-        currentUserId: currentUser.id,
-      }),
-    [transactions, space, activeHousehold?.id, overviewPeriod, currentUser.id]
-  );
-
-  const overviewSummary = useMemo(() => {
-    const incTx = overviewTransactions.filter((t) => t.kind === 'income');
-    const expTx = overviewTransactions.filter((t) => t.kind === 'expense');
-    const income = incTx.reduce((s, t) => s + t.amount, 0);
-    const spent = expTx.reduce((s, t) => s + t.amount, 0);
-    const pie = buildMoneyOutAndSetAsidePieSlices(overviewTransactions, scopedGoals, income, {
-      maxPrimary: 6,
-      customCategories,
-      isDark,
-    });
-    return {
-      income,
-      incomeContributors: new Set(incTx.map((t) => t.payerId)).size,
-      spent,
-      pieSlices: pie.slices,
-      pieTotal: pie.totalOutAndSetAside,
-    };
-  }, [overviewTransactions, scopedGoals, customCategories, isDark]);
-
-  // Budgets derived data (follows budgetsMonth only)
-  const budgetsMetrics = useMemo(
-    () =>
-      computeScopeMetrics({
-        transactions,
-        budgetPlans,
-        goals,
-        space,
-        householdId: activeHousehold?.id,
-        monthKey: budgetsMonth,
-        currentUserId: currentUser.id,
-      }),
-    [transactions, budgetPlans, goals, space, activeHousehold?.id, budgetsMonth, currentUser.id]
-  );
-
-  const scopedNotifications = useMemo(
-    () =>
-      notifications.filter((n) => {
-        if (space === 'personal') return n.scope === 'personal';
-        return n.scope === 'household' && n.householdId === activeHousehold?.id;
-      }),
-    [notifications, space, activeHousehold?.id]
-  );
-
-  const inviteTargetHousehold = useMemo(
-    () =>
-      inviteHouseholdId
-        ? memberHouseholds.find((h) => h.id === inviteHouseholdId) ?? null
-        : null,
-    [inviteHouseholdId, memberHouseholds]
-  );
-
-  const inviteTargetInvitations = useMemo(
-    () =>
-      inviteTargetHousehold
-        ? invitations.filter(
-            (i) => i.householdId === inviteTargetHousehold.id && i.status === 'pending'
-          )
-        : [],
-    [invitations, inviteTargetHousehold]
-  );
-
   const syncPeriodsToDate = (occurredOn: string, monthKey: string) => {
+    const weekStart = getMondayOfIso(occurredOn);
+    const yearKey = monthKey.slice(0, 4);
     const syncOne = (prev: PeriodSelection): PeriodSelection => ({
       ...prev,
-      dateIso: prev.granularity === 'daily' ? occurredOn : prev.dateIso,
-      weekStartIso:
-        prev.granularity === 'weekly' ? getMondayOfIso(occurredOn) : prev.weekStartIso,
+      dateIso: occurredOn,
+      weekStartIso: weekStart,
       monthKey,
-      yearKey: prev.granularity === 'yearly' ? occurredOn.slice(0, 4) : prev.yearKey,
+      yearKey,
       customStart:
         prev.granularity === 'custom' && occurredOn < prev.customStart
           ? occurredOn
@@ -594,497 +447,130 @@ export function App() {
     setBudgetsMonth(monthKey);
   };
 
-  const handleSaveCustomCategory = (
+  const handleSaveCustomCategory = async (
     draft: Omit<UserCategory, 'id'>,
     existingId?: string
-  ): { error?: string; saved?: UserCategory } => {
-    const normalized = draft.name.trim().toLowerCase();
-    if (!normalized) {
-      return { error: 'Category name cannot be blank.' };
+  ): Promise<{ error?: string; saved?: UserCategory }> => {
+    try {
+      const res = await saveCustomCategoryApi(draft, existingId);
+      applyBootstrap(res.bootstrap, false);
+      return { saved: res.category };
+    } catch (err) {
+      return { error: err instanceof Error ? err.message : 'Unable to save category.' };
     }
-    if (
-      normalized === GOAL_CONTRIBUTION_CATEGORY_NAME.toLowerCase() ||
-      normalized === 'goals / savings' ||
-      normalized === TRANSFER_CATEGORY_NAME.toLowerCase()
-    ) {
-      return { error: `"${draft.name.trim()}" is a built-in transaction category.` };
-    }
-
-    const builtinNames = (
-      draft.kind === 'income' ? BUILTIN_INCOME_CATEGORIES : BUILTIN_EXPENSE_CATEGORIES
-    ).map((c) => c.name.toLowerCase());
-
-    if (builtinNames.includes(normalized)) {
-      return { error: `"${draft.name.trim()}" already exists as a built-in category.` };
-    }
-
-    const duplicateCustom = customCategories.find(
-      (c) =>
-        c.id !== existingId &&
-        c.ownerId === draft.ownerId &&
-        c.kind === draft.kind &&
-        !c.archived &&
-        c.name.toLowerCase() === normalized
-    );
-    if (duplicateCustom) {
-      return { error: `You already have a "${duplicateCustom.name}" category.` };
-    }
-
-    if (existingId) {
-      const existing = customCategories.find(
-        (c) => c.id === existingId && c.ownerId === draft.ownerId
-      );
-      if (!existing) return { error: 'Category not found.' };
-      const updated: UserCategory = { ...draft, id: existingId, name: draft.name.trim() };
-      setCustomCategories((prev) => prev.map((c) => (c.id === existingId ? updated : c)));
-      if (existing.name !== updated.name) {
-        setTransactions((prev) =>
-          prev.map((tx) =>
-            tx.payerId === draft.ownerId && tx.category === existing.name
-              ? { ...tx, category: updated.name }
-              : tx
-          )
-        );
-        setBudgetPlans((prev) =>
-          prev.map((bp) =>
-            bp.ownerId === draft.ownerId && bp.category === existing.name
-              ? { ...bp, category: updated.name }
-              : bp
-          )
-        );
-      }
-      return { saved: updated };
-    }
-
-    const created: UserCategory = {
-      ...draft,
-      id: `cat-${Date.now()}`,
-      name: draft.name.trim(),
-    };
-    setCustomCategories((prev) => [...prev, created]);
-    return { saved: created };
   };
 
   const handleArchiveCustomCategory = (categoryId: string) => {
-    setCustomCategories((prev) =>
-      prev.map((c) =>
-        c.id === categoryId && c.ownerId === currentUser.id ? { ...c, archived: true } : c
-      )
-    );
-  };
-
-  const pushNotification = (item: NotificationItem) => {
-    setNotifications((prev) => [item, ...prev]);
-    setReminderToast(item);
-  };
-
-  const checkGoalCompletionNotification = (updatedGoal: SavingsGoal) => {
-    const todayIso = getTodayLocalIso();
-    const progress = computeGoalProgressForPeriod(updatedGoal, todayIso);
-    if (!progress.isReached) return;
-
-    const dedupeKey = `${updatedGoal.id}:${progress.periodKey}`;
-    if (notifiedGoalKeys.includes(dedupeKey)) return;
-
-    setNotifiedGoalKeys((prev) => (prev.includes(dedupeKey) ? prev : [...prev, dedupeKey]));
-    const resetNote =
-      updatedGoal.timeframe === 'monthly'
-        ? ' Resets monthly on the 1st.'
-        : updatedGoal.timeframe === 'yearly'
-          ? ' Resets yearly on Jan 1.'
-          : '';
-    pushNotification({
-      id: `notif-goal-${updatedGoal.id}-${progress.periodKey}-${Date.now()}`,
-      scope: updatedGoal.scope,
-      householdId: updatedGoal.householdId,
-      title: `Goal reached: ${updatedGoal.title}`,
-      detail: `Saved ${formatMoney(progress.savedInPeriod, activeCurrency)} of ${formatMoney(progress.targetAmount, activeCurrency)} (${progress.periodLabel}).${resetNote}`,
-      timeLabel: 'Just now',
-      unread: true,
-    });
-  };
-
-  const evaluateBudgetAlerts = (
-    nextTransactions: Transaction[],
-    nextPlans: BudgetPlan[],
-    targetMonthKey: string
-  ) => {
-    if (space === 'household' && !activeHousehold) return;
-    const scopeId = space === 'personal' ? currentUser.id : activeHousehold!.id;
-    const matchingPlans = nextPlans.filter((bp) => {
-      if (bp.scope !== space) return false;
-      return space === 'personal' ? bp.ownerId === currentUser.id : bp.householdId === activeHousehold?.id;
-    });
-
-    const spentByCategory = new Map<string, number>();
-    nextTransactions.forEach((tx) => {
-      if (tx.monthKey !== targetMonthKey || tx.kind !== 'expense') return;
-      const inScope =
-        space === 'personal'
-          ? tx.visibility === 'personal' && tx.payerId === currentUser.id
-          : tx.visibility === 'shared' && tx.householdId === activeHousehold?.id;
-      if (!inScope) return;
-      spentByCategory.set(tx.category, (spentByCategory.get(tx.category) ?? 0) + tx.amount);
-    });
-
-    const newKeys: string[] = [];
-    const newNotifs: NotificationItem[] = [];
-    const monthLabel = formatShortMonthYear(targetMonthKey);
-
-    matchingPlans.forEach((bp) => {
-      if (bp.limitAmount <= 0) return;
-      const spent = spentByCategory.get(bp.category) ?? 0;
-      const pct = Math.round((spent / bp.limitAmount) * 100);
-      const thresholds = [
-        ...(bp.alertThresholds && bp.alertThresholds.length > 0 ? bp.alertThresholds : [80, 90, 100]),
-      ].sort((a, b) => a - b);
-
-      const newlyCrossed = thresholds.filter((th) => {
-        if (pct < th) return false;
-        const alertKey = `${space}:${scopeId}:${targetMonthKey}:${bp.id}:${th}`;
-        return !triggeredBudgetAlerts.includes(alertKey);
-      });
-
-      if (newlyCrossed.length === 0) return;
-
-      newlyCrossed.forEach((th) => {
-        newKeys.push(`${space}:${scopeId}:${targetMonthKey}:${bp.id}:${th}`);
-      });
-
-      const highest = newlyCrossed[newlyCrossed.length - 1];
-      newNotifs.push({
-        id: `notif-budget-${bp.id}-${targetMonthKey}-${highest}-${Date.now()}`,
-        scope: space,
-        householdId: space === 'household' ? activeHousehold?.id : undefined,
-        title:
-          highest >= 100
-            ? `${bp.category} budget reached ${pct}%`
-            : `${bp.category} budget crossed ${highest}%`,
-        detail: `${formatMoney(spent, activeCurrency)} spent of ${formatMoney(bp.limitAmount, activeCurrency)} limit for ${monthLabel}.`,
-        timeLabel: 'Just now',
-        unread: true,
-      });
-    });
-
-    if (newKeys.length > 0) {
-      setTriggeredBudgetAlerts((prev) => Array.from(new Set([...prev, ...newKeys])));
-    }
-    if (newNotifs.length > 0) {
-      setNotifications((prev) => [...newNotifs, ...prev]);
-      setReminderToast(newNotifs[0]);
-    }
+    void archiveCustomCategoryApi(categoryId)
+      .then((b) => applyBootstrap(b, false))
+      .catch(reportError);
   };
 
   const handleSaveTransaction = (draft: Omit<Transaction, 'id'>, existingId?: string) => {
     if (existingId) {
-      const prevTx = transactions.find((tx) => tx.id === existingId && tx.payerId === currentUser.id);
-      let nextContribId = prevTx?.linkedContributionId;
-
-      if (prevTx?.linkedGoalId && prevTx.linkedContributionId) {
-        if (draft.kind === 'goal_contribution' && draft.linkedGoalId === prevTx.linkedGoalId) {
-          const targetGoal = goals.find((g) => g.id === prevTx.linkedGoalId);
-          const updatedGoal = targetGoal
-            ? {
-                ...targetGoal,
-                contributions: targetGoal.contributions.map((c) =>
-                  c.id === prevTx.linkedContributionId
-                    ? { ...c, amount: draft.amount, dateIso: draft.occurredOn, note: draft.note }
-                    : c
-                ),
-              }
-            : null;
-          setGoals((prev) =>
-            prev.map((g) => (g.id === prevTx.linkedGoalId && updatedGoal ? updatedGoal : g))
-          );
-          if (updatedGoal) {
-            checkGoalCompletionNotification(updatedGoal);
-          }
-        } else {
-          // Detached or moved to another goal
-          const newGoalContrib: GoalContribution | null =
-            draft.kind === 'goal_contribution' && draft.linkedGoalId
-              ? {
-                  id: `gc-${Date.now()}`,
-                  memberId: currentUser.id,
-                  memberName: currentUser.firstName,
-                  amount: draft.amount,
-                  dateIso: draft.occurredOn,
-                  note: draft.note,
-                  linkedTransactionId: existingId,
-                }
-              : null;
-          nextContribId = newGoalContrib?.id;
-          let movedTargetGoal: SavingsGoal | null = null;
-          setGoals((prev) =>
-            prev.map((g) => {
-              if (g.id === prevTx.linkedGoalId) {
-                return {
-                  ...g,
-                  contributions: g.contributions.filter(
-                    (c) => c.id !== prevTx.linkedContributionId
-                  ),
-                };
-              }
-              if (newGoalContrib && g.id === draft.linkedGoalId) {
-                movedTargetGoal = { ...g, contributions: [...g.contributions, newGoalContrib] };
-                return movedTargetGoal;
-              }
-              return g;
-            })
-          );
-          if (movedTargetGoal) {
-            checkGoalCompletionNotification(movedTargetGoal);
-          }
-        }
-      } else if (draft.kind === 'goal_contribution' && draft.linkedGoalId) {
-        const createdContrib: GoalContribution = {
-          id: `gc-${Date.now()}`,
-          memberId: currentUser.id,
-          memberName: currentUser.firstName,
-          amount: draft.amount,
-          dateIso: draft.occurredOn,
-          note: draft.note,
-          linkedTransactionId: existingId,
-        };
-        nextContribId = createdContrib.id;
-        const targetGoal = goals.find((g) => g.id === draft.linkedGoalId);
-        const updatedGoal = targetGoal
-          ? { ...targetGoal, contributions: [...targetGoal.contributions, createdContrib] }
-          : null;
-        setGoals((prev) =>
-          prev.map((g) => (g.id === draft.linkedGoalId && updatedGoal ? updatedGoal : g))
-        );
-        if (updatedGoal) {
-          checkGoalCompletionNotification(updatedGoal);
-        }
-      }
-
-      const nextTransactions = transactions.map((tx) => {
-        if (tx.id !== existingId || tx.payerId !== currentUser.id) return tx;
-        return { ...draft, id: existingId, linkedContributionId: nextContribId };
-      });
-      setTransactions(nextTransactions);
-      if (draft.kind === 'expense') {
-        evaluateBudgetAlerts(nextTransactions, budgetPlans, draft.monthKey);
-      }
-      syncPeriodsToDate(draft.occurredOn, draft.monthKey);
+      void updateTransactionApi(existingId, draft)
+        .then((b) => {
+          applyBootstrap(b, true);
+          syncPeriodsToDate(draft.occurredOn, draft.monthKey);
+        })
+        .catch(reportError);
       return;
     }
 
-    const txId = `tx-${Date.now()}`;
-    let contribId: string | undefined;
-
-    if (draft.kind === 'goal_contribution' && draft.linkedGoalId) {
-      contribId = `gc-${Date.now()}`;
-      const linkedContrib: GoalContribution = {
-        id: contribId,
-        memberId: currentUser.id,
-        memberName: currentUser.firstName,
-        amount: draft.amount,
-        dateIso: draft.occurredOn,
-        note: draft.note,
-        linkedTransactionId: txId,
-      };
-      const targetGoal = goals.find((g) => g.id === draft.linkedGoalId);
-      const updatedGoal = targetGoal
-        ? { ...targetGoal, contributions: [...targetGoal.contributions, linkedContrib] }
-        : null;
-      setGoals((prev) =>
-        prev.map((g) => (g.id === draft.linkedGoalId && updatedGoal ? updatedGoal : g))
-      );
-      if (updatedGoal) {
-        checkGoalCompletionNotification(updatedGoal);
-      }
-    }
-
-    const newTx: Transaction = {
-      ...draft,
-      id: txId,
-      linkedContributionId: contribId,
-    };
-    const nextTransactions = [newTx, ...transactions];
-    setTransactions(nextTransactions);
-    if (newTx.kind === 'expense') {
-      evaluateBudgetAlerts(nextTransactions, budgetPlans, newTx.monthKey);
-    }
-    syncPeriodsToDate(newTx.occurredOn, newTx.monthKey);
-    void persistTransactionToSupabase(newTx, activeCurrency);
+    void createTransactionApi(draft)
+      .then((res) => {
+        applyBootstrap(res.bootstrap, true);
+        syncPeriodsToDate(draft.occurredOn, draft.monthKey);
+      })
+      .catch(reportError);
   };
 
   const handleDeleteTransaction = (txId: string) => {
-    const target = transactions.find((t) => t.id === txId && t.payerId === currentUser.id);
+    const target = transactions.find((t) => t.id === txId);
     if (!target) return;
     setRecentlyDeletedTx(target);
     if (target.linkedGoalId && target.linkedContributionId) {
       const targetGoal = goals.find((g) => g.id === target.linkedGoalId);
-      const targetContrib = targetGoal?.contributions.find(
-        (c) => c.id === target.linkedContributionId
-      );
-      if (targetContrib) {
-        setRecentlyDeletedContrib({ goalId: target.linkedGoalId, contribution: targetContrib });
-      }
-      setGoals((prev) =>
-        prev.map((g) =>
-          g.id === target.linkedGoalId
-            ? {
-                ...g,
-                contributions: g.contributions.filter(
-                  (c) => c.id !== target.linkedContributionId
-                ),
-              }
-            : g
-        )
+      const targetContrib =
+        targetGoal?.contributions.find((c) => c.id === target.linkedContributionId) ?? null;
+      setRecentlyDeletedContrib(
+        targetContrib ? { goalId: target.linkedGoalId, contribution: targetContrib } : null
       );
     } else {
       setRecentlyDeletedContrib(null);
     }
-    setTransactions((prev) => prev.filter((tx) => tx.id !== txId));
+
+    void deleteTransactionApi(txId)
+      .then((b) => applyBootstrap(b, false))
+      .catch(reportError);
   };
 
   const handleUndoDelete = () => {
     if (!recentlyDeletedTx) return;
-    setTransactions((prev) =>
-      prev.some((t) => t.id === recentlyDeletedTx.id) ? prev : [recentlyDeletedTx, ...prev]
-    );
-    if (recentlyDeletedContrib) {
-      setGoals((prev) =>
-        prev.map((g) =>
-          g.id === recentlyDeletedContrib.goalId
-            ? {
-                ...g,
-                contributions: g.contributions.some(
-                  (c) => c.id === recentlyDeletedContrib.contribution.id
-                )
-                  ? g.contributions
-                  : [...g.contributions, recentlyDeletedContrib.contribution],
-              }
-            : g
-        )
-      );
-    }
+    const txToRestore = recentlyDeletedTx;
+    const contribToRestore = recentlyDeletedContrib?.contribution ?? null;
     setRecentlyDeletedTx(null);
     setRecentlyDeletedContrib(null);
+
+    void restoreTransactionApi({ transaction: txToRestore, contribution: contribToRestore })
+      .then((b) => applyBootstrap(b, false))
+      .catch(reportError);
   };
 
   const handleRequestToggleVisibility = (tx: Transaction) => {
-    if (tx.payerId !== currentUser.id) return;
+    if (!currentUser || tx.payerId !== currentUser.id) return;
     if (tx.visibility === 'personal') {
       setPendingShareTx(tx);
       return;
     }
-
-    setTransactions((prev) =>
-      prev.map((item) => {
-        if (item.id !== tx.id) return item;
-        void updateTransactionVisibilityInSupabase(item.id, 'personal');
-        return { ...item, visibility: 'personal', householdId: undefined };
-      })
-    );
+    void updateTransactionVisibilityApi(tx.id, 'personal')
+      .then((b) => applyBootstrap(b, false))
+      .catch(reportError);
   };
 
   const handleConfirmShare = (txId: string, householdId: string) => {
-    setTransactions((prev) =>
-      prev.map((item) => {
-        if (item.id !== txId || item.payerId !== currentUser.id) return item;
-        void updateTransactionVisibilityInSupabase(item.id, 'shared');
-        return { ...item, visibility: 'shared', householdId };
-      })
-    );
     setPendingShareTx(null);
+    void updateTransactionVisibilityApi(txId, 'shared', householdId)
+      .then((b) => applyBootstrap(b, false))
+      .catch(reportError);
   };
 
-  const handleSendInvite = (householdId: string, email: string, role: 'member' | 'owner') => {
-    const normalized = email.trim().toLowerCase();
-    const targetHousehold = households.find((h) => h.id === householdId);
-    if (!targetHousehold) return;
-    if (!knownAccounts.some((a) => a.email.toLowerCase() === normalized)) return;
-    if (targetHousehold.members.some((m) => m.email.toLowerCase() === normalized)) return;
-    if (
-      invitations.some(
-        (i) =>
-          i.householdId === householdId &&
-          i.status === 'pending' &&
-          i.email.toLowerCase() === normalized
-      )
-    ) {
-      return;
+  const handleSendInvite = async (
+    householdId: string,
+    email: string,
+    role: 'member' | 'owner'
+  ): Promise<string | null> => {
+    try {
+      const bootstrap = await sendInviteApi(householdId, email, role);
+      applyBootstrap(bootstrap, false);
+      return null;
+    } catch (err) {
+      return err instanceof Error ? err.message : 'Unable to send invitation.';
     }
-
-    const inv: Invitation = {
-      id: `inv-${Date.now()}`,
-      householdId,
-      email: normalized,
-      role,
-      status: 'pending',
-      sentAtLabel: 'Just now',
-    };
-    setInvitations((prev) => [inv, ...prev]);
-    void createInvitationInSupabase(householdId, inv);
   };
 
   const handleAcceptInvite = (invitationId: string) => {
-    const target = invitations.find((i) => i.id === invitationId);
-    if (!target) return;
+    void acceptInviteApi(invitationId)
+      .then((b) => applyBootstrap(b, false))
+      .catch(reportError);
+  };
 
-    const matchedAccount = knownAccounts.find(
-      (a) => a.email.toLowerCase() === target.email.toLowerCase()
-    );
-    const rawName = target.email.split('@')[0].replace(/[._-]/g, ' ');
-    const formattedName = rawName
-      .split(' ')
-      .filter(Boolean)
-      .map((w) => w[0].toUpperCase() + w.slice(1))
-      .join(' ');
-    const firstName = matchedAccount?.firstName ?? (formattedName.split(' ')[0] || 'Member');
-    const initials =
-      matchedAccount?.initials ??
-      (formattedName
-        .split(' ')
-        .map((p) => p[0])
-        .join('')
-        .slice(0, 2)
-        .toUpperCase() ||
-        'NM');
+  const handleDeclineInvite = (invitationId: string) => {
+    void declineInviteApi(invitationId)
+      .then((b) => applyBootstrap(b, false))
+      .catch(reportError);
+  };
 
-    setInvitations((prev) =>
-      prev.map((i) => (i.id === invitationId ? { ...i, status: 'accepted' } : i))
-    );
-
-    setHouseholds((prev) =>
-      prev.map((h) => {
-        if (h.id !== target.householdId) return h;
-        if (h.members.some((m) => m.email.toLowerCase() === target.email.toLowerCase())) return h;
-        return {
-          ...h,
-          members: [
-            ...h.members,
-            {
-              id: matchedAccount?.id ?? `mem-${Date.now()}`,
-              name: matchedAccount?.name ?? (formattedName || target.email),
-              firstName,
-              initials,
-              role: target.role,
-              email: target.email,
-              language: matchedAccount?.language ?? 'en',
-            },
-          ],
-        };
-      })
-    );
+  const handleRevokeInvite = (invitationId: string) => {
+    void revokeInviteApi(invitationId)
+      .then((b) => applyBootstrap(b, false))
+      .catch(reportError);
   };
 
   const handleRemoveMember = (householdId: string, memberId: string) => {
-    const targetHousehold = households.find((h) => h.id === householdId);
-    const isGroupOwner =
-      targetHousehold?.members.find((m) => m.id === currentUser.id)?.role === 'owner';
-    if (!targetHousehold || !isGroupOwner || memberId === currentUser.id) return;
-    setHouseholds((prev) =>
-      prev.map((h) =>
-        h.id === householdId
-          ? { ...h, members: h.members.filter((m) => m.id !== memberId) }
-          : h
-      )
-    );
+    void removeOrLeaveMemberApi(householdId, memberId)
+      .then((b) => applyBootstrap(b, false))
+      .catch(reportError);
   };
 
   const handleAddBudgetCategory = (
@@ -1100,19 +586,17 @@ export function App() {
         : undefined;
     if (resolvedScope === 'household' && !resolvedHouseholdId) return;
 
-    const newPlan: BudgetPlan = {
-      id: `bp-${Date.now()}`,
-      householdId: resolvedHouseholdId,
-      ownerId: currentUser.id,
-      scope: resolvedScope,
+    void createBudgetApi({
       category,
       limitAmount,
       alertThresholds:
         alertThresholds && alertThresholds.length > 0 ? alertThresholds : [80, 90, 100],
-    };
-    const nextPlans = [...budgetPlans, newPlan];
-    setBudgetPlans(nextPlans);
-    evaluateBudgetAlerts(transactions, nextPlans, budgetsMonth);
+      scope: resolvedScope,
+      householdId: resolvedHouseholdId,
+      monthKey: budgetsMonth,
+    })
+      .then((b) => applyBootstrap(b, true))
+      .catch(reportError);
   };
 
   const handleUpdateBudgetPlan = (
@@ -1131,25 +615,19 @@ export function App() {
         : undefined;
     if (updates.scope === 'household' && !targetHouseholdId) return;
 
-    const nextPlans = budgetPlans.map((b) =>
-      b.id === budgetId
-        ? {
-            ...b,
-            category: updates.category,
-            limitAmount: Math.max(1, updates.limitAmount),
-            alertThresholds: updates.alertThresholds,
-            scope: updates.scope,
-            householdId: targetHouseholdId,
-            ownerId: b.ownerId ?? currentUser.id,
-          }
-        : b
-    );
-    setBudgetPlans(nextPlans);
-    evaluateBudgetAlerts(transactions, nextPlans, budgetsMonth);
+    void updateBudgetApi(budgetId, {
+      ...updates,
+      householdId: targetHouseholdId,
+      monthKey: budgetsMonth,
+    })
+      .then((b) => applyBootstrap(b, true))
+      .catch(reportError);
   };
 
   const handleDeleteBudgetCategory = (budgetId: string) => {
-    setBudgetPlans((prev) => prev.filter((b) => b.id !== budgetId));
+    void deleteBudgetApi(budgetId)
+      .then((b) => applyBootstrap(b, false))
+      .catch(reportError);
   };
 
   const handleUpdateGoal = (
@@ -1162,223 +640,246 @@ export function App() {
       householdId?: string;
     }
   ) => {
-    const targetGoal = goals.find((g) => g.id === goalId);
-    if (!targetGoal) return;
-
-    const nextScope = updates.scope ?? targetGoal.scope;
-    const nextHouseholdId =
-      nextScope === 'household'
-        ? updates.householdId ?? targetGoal.householdId ?? activeHousehold?.id ?? memberHouseholds[0]?.id
-        : undefined;
-    if (nextScope === 'household' && !nextHouseholdId) return;
-
-    const updatedGoal: SavingsGoal = {
-      ...targetGoal,
-      title: updates.title,
-      targetAmount: updates.targetAmount,
-      targetDate: updates.targetDate,
-      scope: nextScope,
-      householdId: nextHouseholdId,
-    };
-    setGoals((prev) => prev.map((g) => (g.id === goalId ? updatedGoal : g)));
-
-    const scopeChanged =
-      nextScope !== targetGoal.scope || nextHouseholdId !== targetGoal.householdId;
-    const titleChanged = updates.title !== targetGoal.title;
-    if (titleChanged || scopeChanged) {
-      const nextVisibility = nextScope === 'household' ? 'shared' : 'personal';
-      setTransactions((prev) =>
-        prev.map((tx) => {
-          if (tx.linkedGoalId !== goalId) return tx;
-          if (scopeChanged) {
-            void updateTransactionVisibilityInSupabase(tx.id, nextVisibility);
-          }
-          return {
-            ...tx,
-            ...(titleChanged ? { title: updates.title } : {}),
-            ...(scopeChanged
-              ? { visibility: nextVisibility, householdId: nextHouseholdId }
-              : {}),
-          };
-        })
-      );
-    }
-    checkGoalCompletionNotification(updatedGoal);
+    void updateGoalApi(goalId, updates)
+      .then((b) => applyBootstrap(b, true))
+      .catch(reportError);
   };
 
   const handleDeleteGoal = (goalId: string) => {
-    const targetGoal = goals.find((g) => g.id === goalId);
-    if (!targetGoal) return;
-    setGoals((prev) => prev.filter((g) => g.id !== goalId));
-    setTransactions((prev) =>
-      prev.map((tx) =>
-        tx.linkedGoalId === goalId
-          ? {
-              ...tx,
-              title: targetGoal.title,
-              linkedGoalId: undefined,
-              linkedContributionId: undefined,
-            }
-          : tx
-      )
-    );
+    void deleteGoalApi(goalId)
+      .then((b) => applyBootstrap(b, false))
+      .catch(reportError);
   };
 
   const handleAddGoal = (draft: Omit<SavingsGoal, 'id'>) => {
-    const goalId = `sg-${Date.now()}`;
-    const linkedTxList: Transaction[] = [];
-    const linkedContribs = draft.contributions.map((c, idx) => {
-      const txId = `tx-goal-${Date.now()}-${idx}`;
-      linkedTxList.push({
-        id: txId,
-        householdId: draft.scope === 'household' ? draft.householdId : undefined,
-        monthKey: c.dateIso.slice(0, 7),
-        occurredOn: c.dateIso,
-        title: draft.title,
-        category: GOAL_CONTRIBUTION_CATEGORY_NAME,
-        kind: 'goal_contribution',
-        visibility: draft.scope === 'household' ? 'shared' : 'personal',
-        payerId: c.memberId,
-        payerName: c.memberName,
-        amount: c.amount,
-        paymentMethod: 'Bank transfer',
-        note: c.note,
-        linkedGoalId: goalId,
-        linkedContributionId: c.id,
-      });
-      return { ...c, linkedTransactionId: txId };
-    });
-
-    const newGoal: SavingsGoal = { ...draft, id: goalId, contributions: linkedContribs };
-    setGoals((prev) => [newGoal, ...prev]);
-    if (linkedTxList.length > 0) {
-      setTransactions((prev) => [...linkedTxList, ...prev]);
-    }
-    checkGoalCompletionNotification(newGoal);
-    void createGoalInSupabase(activeHousehold?.id, newGoal, activeCurrency);
+    void createGoalApi(draft)
+      .then((res) => applyBootstrap(res.bootstrap, true))
+      .catch(reportError);
   };
 
-  const handleCreateQuickGoal = (draft: {
+  const handleCreateQuickGoal = async (draft: {
     title: string;
     targetAmount: number;
     targetDate?: string;
     scope: SpaceKind;
     householdId?: string;
-  }): SavingsGoal => {
+  }): Promise<SavingsGoal | null> => {
+    if (!currentUser) return null;
     const resolvedHouseholdId =
       draft.scope === 'household'
         ? draft.householdId ?? activeHousehold?.id ?? memberHouseholds[0]?.id
         : undefined;
     const resolvedScope: SpaceKind = resolvedHouseholdId ? draft.scope : 'personal';
-    const newGoal: SavingsGoal = {
-      id: `sg-${Date.now()}`,
-      householdId: resolvedHouseholdId,
-      ownerId: currentUser.id,
-      scope: resolvedScope,
-      title: draft.title,
-      targetAmount: draft.targetAmount,
-      timeframe: 'target_date',
-      targetDate: draft.targetDate,
-      contributions: [],
-    };
-    setGoals((prev) => [newGoal, ...prev]);
-    void createGoalInSupabase(resolvedHouseholdId ?? activeHousehold?.id, newGoal, activeCurrency);
-    return newGoal;
+
+    try {
+      const res = await createGoalApi({
+        householdId: resolvedHouseholdId,
+        ownerId: currentUser.id,
+        scope: resolvedScope,
+        title: draft.title,
+        targetAmount: draft.targetAmount,
+        timeframe: 'target_date',
+        targetDate: draft.targetDate,
+        contributions: [],
+      });
+      applyBootstrap(res.bootstrap, true);
+      return res.goal;
+    } catch (err) {
+      reportError(err);
+      return null;
+    }
   };
 
-  if (loggedOut) {
+  const scopedTransactions = useMemo(() => {
+    if (!currentUser) return [];
+    return getScopedTransactions({
+      transactions,
+      space,
+      householdId: activeHousehold?.id,
+      currentUserId: currentUser.id,
+    });
+  }, [transactions, space, activeHousehold?.id, currentUser]);
+
+  const availableYears = useMemo(
+    () =>
+      Array.from(new Set(scopedTransactions.map((tx) => tx.occurredOn.slice(0, 4)))).sort((a, b) =>
+        b.localeCompare(a)
+      ),
+    [scopedTransactions]
+  );
+
+  const scopedGoals = useMemo(() => {
+    if (!currentUser) return [];
+    return goals.filter((g) => {
+      if (space === 'personal') return g.ownerId === currentUser.id;
+      return g.scope === 'household' && g.householdId === activeHousehold?.id;
+    });
+  }, [goals, space, currentUser, activeHousehold?.id]);
+
+  const overviewMonthlyMetrics = useMemo(() => {
+    if (!currentUser) {
+      return {
+        income: 0,
+        incomeContributorCount: 0,
+        spent: 0,
+        savingsThisPeriod: 0,
+        availableToPlan: 0,
+        totalBudgetLimit: 0,
+        budgetRemaining: 0,
+        savingsRecordedThisScope: 0,
+        savingsTargetTotal: 0,
+        savingsProgressPct: 0,
+        categoryBudgets: [],
+      };
+    }
+    return computeScopeMetrics({
+      transactions,
+      budgetPlans,
+      goals,
+      space,
+      householdId: activeHousehold?.id,
+      monthKey: overviewPeriod.monthKey,
+      currentUserId: currentUser.id,
+    });
+  }, [transactions, budgetPlans, goals, space, activeHousehold?.id, overviewPeriod.monthKey, currentUser]);
+
+  const overviewTransactions = useMemo(() => {
+    if (!currentUser) return [];
+    return getTransactionsForPeriodSelection({
+      transactions,
+      space,
+      householdId: activeHousehold?.id,
+      periodSelection: overviewPeriod,
+      currentUserId: currentUser.id,
+    });
+  }, [transactions, space, activeHousehold?.id, overviewPeriod, currentUser]);
+
+  const overviewSummary = useMemo(() => {
+    const incTx = overviewTransactions.filter((t) => t.kind === 'income');
+    const expTx = overviewTransactions.filter((t) => t.kind === 'expense');
+    const income = incTx.reduce((s, t) => s + t.amount, 0);
+    const spent = expTx.reduce((s, t) => s + t.amount, 0);
+    const contributors = new Set(incTx.map((t) => t.payerId)).size;
+    const pie = buildMoneyOutAndSetAsidePieSlices(overviewTransactions, scopedGoals, income, {
+      customCategories,
+      isDark,
+    });
+
+    return {
+      income,
+      incomeContributors: contributors,
+      spent,
+      pieSlices: pie.slices,
+      pieTotal: pie.totalOutAndSetAside,
+    };
+  }, [overviewTransactions, scopedGoals, customCategories, isDark]);
+
+  const budgetsMetrics = useMemo(() => {
+    if (!currentUser) return overviewMonthlyMetrics;
+    return computeScopeMetrics({
+      transactions,
+      budgetPlans,
+      goals,
+      space,
+      householdId: activeHousehold?.id,
+      monthKey: budgetsMonth,
+      currentUserId: currentUser.id,
+    });
+  }, [transactions, budgetPlans, goals, space, activeHousehold?.id, budgetsMonth, currentUser, overviewMonthlyMetrics]);
+
+  const scopedNotifications = useMemo(
+    () =>
+      notifications.filter((n) => {
+        if (n.scope !== space) return false;
+        if (space === 'household') return n.householdId === activeHousehold?.id;
+        return true;
+      }),
+    [notifications, space, activeHousehold?.id]
+  );
+
+  const inviteTargetHousehold = useMemo(
+    () =>
+      inviteHouseholdId
+        ? memberHouseholds.find((h) => h.id === inviteHouseholdId) ?? activeHousehold
+        : null,
+    [inviteHouseholdId, memberHouseholds, activeHousehold]
+  );
+
+  const inviteTargetInvitations = useMemo(
+    () =>
+      inviteTargetHousehold
+        ? invitations.filter(
+            (i) => i.householdId === inviteTargetHousehold.id && i.status === 'pending'
+          )
+        : [],
+    [inviteTargetHousehold, invitations]
+  );
+
+  const pendingIncomingInvitations = useMemo(
+    () =>
+      currentUser
+        ? invitations.filter(
+            (i) =>
+              i.status === 'pending' && i.email.toLowerCase() === currentUser.email.toLowerCase()
+          )
+        : [],
+    [invitations, currentUser]
+  );
+
+  const openCreateGroupModal = () => {
+    setHouseholdActionOpen(true);
+    void fetchBootstrap()
+      .then((b) => applyBootstrap(b, false))
+      .catch(() => {});
+  };
+
+  const openInviteModalForGroup = (householdId: string) => {
+    setInviteHouseholdId(householdId);
+    void fetchBootstrap()
+      .then((b) => applyBootstrap(b, false))
+      .catch(() => {});
+  };
+
+  if (authLoading) {
     return (
       <div
         style={{
           minHeight: '100vh',
           display: 'grid',
           placeItems: 'center',
-          padding: 20,
           background: 'var(--bg-canvas)',
+          color: 'var(--text-secondary)',
         }}
       >
-        <section
-          style={{
-            width: '100%',
-            maxWidth: 380,
-            padding: '26px 24px',
-            borderRadius: 16,
-            background: 'var(--bg-surface)',
-            border: '1px solid var(--border-subtle)',
-            boxShadow: 'var(--shadow-popover)',
-            display: 'flex',
-            flexDirection: 'column',
-            gap: 16,
-          }}
-        >
-          <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
-            <div
-              style={{
-                width: 34,
-                height: 34,
-                borderRadius: 10,
-                background: 'var(--accent-forest-fill)',
-                color: '#FFFFFF',
-                display: 'grid',
-                placeItems: 'center',
-              }}
-            >
-              <Home size={17} />
-            </div>
-            <div>
-              <h1 style={{ fontSize: 18, fontWeight: 700, color: 'var(--text-primary)' }}>
-                Nestwise
-              </h1>
-              <p style={{ fontSize: 12.5, color: 'var(--text-secondary)' }}>
-                You logged out. Choose an account to sign back in.
-              </p>
-            </div>
+        <div style={{ display: 'flex', alignItems: 'center', gap: 10, fontSize: 14, fontWeight: 600 }}>
+          <div
+            style={{
+              width: 30,
+              height: 30,
+              borderRadius: 9,
+              background: 'var(--accent-forest-fill)',
+              color: '#FFFFFF',
+              display: 'grid',
+              placeItems: 'center',
+            }}
+          >
+            <Home size={16} />
           </div>
-
-          <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
-            {users.map((u) => (
-              <button
-                key={u.id}
-                type="button"
-                onClick={() => handleSwitchUser(u.id)}
-                style={{
-                  display: 'flex',
-                  alignItems: 'center',
-                  gap: 11,
-                  padding: '10px 12px',
-                  borderRadius: 10,
-                  border: '1px solid var(--border-subtle)',
-                  background: 'var(--bg-field)',
-                  textAlign: 'left',
-                }}
-              >
-                <div
-                  style={{
-                    width: 34,
-                    height: 34,
-                    borderRadius: '50%',
-                    background: 'var(--bg-avatar)',
-                    color: 'var(--text-primary)',
-                    fontSize: 12.5,
-                    fontWeight: 700,
-                    display: 'grid',
-                    placeItems: 'center',
-                    flexShrink: 0,
-                  }}
-                >
-                  {u.initials}
-                </div>
-                <div style={{ minWidth: 0 }}>
-                  <div style={{ fontSize: 13.5, fontWeight: 600, color: 'var(--text-primary)' }}>
-                    {u.name}
-                  </div>
-                  <div style={{ fontSize: 12, color: 'var(--text-muted)' }}>{u.email}</div>
-                </div>
-              </button>
-            ))}
-          </div>
-        </section>
+          <span>Loading Nestwise workspace...</span>
+        </div>
       </div>
+    );
+  }
+
+  if (!currentUser) {
+    return (
+      <AuthScreen
+        onAuthenticated={(bootstrap) => {
+          applyBootstrap(bootstrap, false);
+          setSpace('personal');
+          setActivePage('overview');
+        }}
+      />
     );
   }
 
@@ -1389,7 +890,7 @@ export function App() {
         onSelectSpace={handleSelectSpace}
         households={memberHouseholds}
         activeHousehold={activeHousehold}
-        onOpenCreateGroup={() => setHouseholdActionOpen(true)}
+        onOpenCreateGroup={openCreateGroupModal}
         activePage={activePage}
         onSelectPage={(page) => {
           if (page === 'transactions') {
@@ -1399,7 +900,7 @@ export function App() {
         }}
         currentUser={currentUser}
         currency={activeCurrency}
-        onOpenInviteModal={(householdId) => setInviteHouseholdId(householdId)}
+        onOpenInviteModal={openInviteModalForGroup}
         onOpenSettings={() => setSettingsOpen(true)}
         mobileOpen={mobileSidebarOpen}
         onCloseMobile={() => setMobileSidebarOpen(false)}
@@ -1415,11 +916,11 @@ export function App() {
           canChangeCurrency={canChangeCurrency}
           language={currentUser.language}
           notifications={scopedNotifications}
-          onMarkAllRead={() =>
-            setNotifications((prev) =>
-              prev.map((n) => (n.scope === space ? { ...n, unread: false } : n))
-            )
-          }
+          onMarkAllRead={() => {
+            void markNotificationsReadApi(space, activeHousehold?.id)
+              .then((b) => applyBootstrap(b, false))
+              .catch(reportError);
+          }}
           onOpenAddTransaction={() => {
             setEditingTx(null);
             setTxInitialKind('expense');
@@ -1430,43 +931,141 @@ export function App() {
         />
 
         <main className={styles.content}>
-          {reminderToast && (
-              <div
-                role="status"
-                style={{
-                  display: 'flex',
-                  alignItems: 'center',
-                  justifyContent: 'space-between',
-                  gap: '12px',
-                  padding: '10px 14px',
-                  marginBottom: '14px',
-                  borderRadius: '10px',
-                  border: '1px solid var(--accent-forest-border)',
-                  background: 'var(--accent-forest-soft)',
-                  fontSize: '0.84rem',
-                  color: 'var(--text-primary)',
-                }}
-              >
-                <div>
-                  <strong>{reminderToast.title}</strong> — {reminderToast.detail}
-                </div>
+          {pendingIncomingInvitations.map((inv) => (
+            <div
+              key={inv.id}
+              role="region"
+              aria-label="Group invitation"
+              style={{
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'space-between',
+                gap: 12,
+                flexWrap: 'wrap',
+                padding: '11px 15px',
+                marginBottom: 14,
+                borderRadius: 11,
+                border: '1px solid var(--accent-forest-border)',
+                background: 'var(--bg-surface)',
+                boxShadow: 'var(--shadow-card)',
+                fontSize: '0.86rem',
+              }}
+            >
+              <div>
+                <strong style={{ color: 'var(--text-primary)' }}>
+                  Group invitation: {inv.householdName ?? 'Shared group'}
+                </strong>
+                <span style={{ color: 'var(--text-secondary)', marginLeft: 8 }}>
+                  Invited as {inv.role} · {inv.sentAtLabel}
+                </span>
+              </div>
+              <div style={{ display: 'inline-flex', alignItems: 'center', gap: 8 }}>
                 <button
                   type="button"
-                  onClick={() => setReminderToast(null)}
+                  onClick={() => handleDeclineInvite(inv.id)}
                   style={{
-                    border: '1px solid var(--border-strong)',
-                    background: 'var(--bg-surface)',
-                    color: 'var(--text-primary)',
-                    borderRadius: '7px',
-                    padding: '4px 10px',
-                    fontSize: '0.78rem',
-                    cursor: 'pointer',
-                    flexShrink: 0,
+                    border: '1px solid var(--border-subtle)',
+                    background: 'var(--bg-field)',
+                    color: 'var(--text-secondary)',
+                    borderRadius: 8,
+                    padding: '5px 12px',
+                    fontSize: '0.8rem',
+                    fontWeight: 600,
                   }}
                 >
-                  Dismiss
+                  Decline
+                </button>
+                <button
+                  type="button"
+                  onClick={() => handleAcceptInvite(inv.id)}
+                  style={{
+                    background: 'var(--accent-forest-fill)',
+                    color: 'var(--text-on-accent)',
+                    borderRadius: 8,
+                    padding: '5px 12px',
+                    fontSize: '0.8rem',
+                    fontWeight: 600,
+                  }}
+                >
+                  Accept &amp; join
                 </button>
               </div>
+            </div>
+          ))}
+
+          {actionError && (
+            <div
+              role="alert"
+              style={{
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'space-between',
+                gap: 12,
+                padding: '10px 14px',
+                marginBottom: 14,
+                borderRadius: 10,
+                border: '1px solid var(--accent-terracotta-border)',
+                background: 'var(--accent-terracotta-soft)',
+                fontSize: '0.84rem',
+                color: 'var(--accent-terracotta)',
+              }}
+            >
+              <span>{actionError}</span>
+              <button
+                type="button"
+                onClick={() => setActionError(null)}
+                style={{
+                  border: '1px solid var(--accent-terracotta-border)',
+                  background: 'var(--bg-surface)',
+                  color: 'var(--text-primary)',
+                  borderRadius: 7,
+                  padding: '4px 10px',
+                  fontSize: '0.78rem',
+                  fontWeight: 600,
+                }}
+              >
+                Dismiss
+              </button>
+            </div>
+          )}
+
+          {reminderToast && (
+            <div
+              role="status"
+              style={{
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'space-between',
+                gap: '12px',
+                padding: '10px 14px',
+                marginBottom: '14px',
+                borderRadius: '10px',
+                border: '1px solid var(--accent-forest-border)',
+                background: 'var(--accent-forest-soft)',
+                fontSize: '0.84rem',
+                color: 'var(--text-primary)',
+              }}
+            >
+              <div>
+                <strong>{reminderToast.title}</strong> — {reminderToast.detail}
+              </div>
+              <button
+                type="button"
+                onClick={() => setReminderToast(null)}
+                style={{
+                  border: '1px solid var(--border-strong)',
+                  background: 'var(--bg-surface)',
+                  color: 'var(--text-primary)',
+                  borderRadius: '7px',
+                  padding: '4px 10px',
+                  fontSize: '0.78rem',
+                  cursor: 'pointer',
+                  flexShrink: 0,
+                }}
+              >
+                Dismiss
+              </button>
+            </div>
           )}
 
           {activePage === 'overview' && (
@@ -1530,12 +1129,12 @@ export function App() {
               currentUserId={currentUser.id}
               recentlyDeletedTx={recentlyDeletedTx}
               onUndoDelete={handleUndoDelete}
-              onRequestToggleVisibility={handleRequestToggleVisibility}
               onEditTransaction={(tx) => {
                 setEditingTx(tx);
                 setTxModalOpen(true);
               }}
               onDeleteTransaction={handleDeleteTransaction}
+              onRequestToggleVisibility={handleRequestToggleVisibility}
               onBackToOverview={() => setActivePage('overview')}
             />
           )}
@@ -1578,9 +1177,7 @@ export function App() {
                 setTxInitialGoalId(goalId);
                 setTxModalOpen(true);
               }}
-              onOpenNewGoal={() => {
-                setNewGoalOpen(true);
-              }}
+              onOpenNewGoal={() => setNewGoalOpen(true)}
               onUpdateGoal={handleUpdateGoal}
               onDeleteGoal={handleDeleteGoal}
             />
@@ -1647,27 +1244,31 @@ export function App() {
         />
       )}
 
-      <CustomizeOverviewModal
-        open={customizeOpen}
-        onClose={() => setCustomizeOpen(false)}
-        widgets={overviewWidgets}
-        onToggleWidget={handleToggleWidget}
-        onMoveWidget={handleMoveWidget}
-        onResetWidgets={handleResetWidgets}
-      />
+      {customizeOpen && (
+        <CustomizeOverviewModal
+          open={customizeOpen}
+          onClose={() => setCustomizeOpen(false)}
+          widgets={overviewWidgets}
+          onToggleWidget={handleToggleWidget}
+          onMoveWidget={handleMoveWidget}
+          onResetWidgets={handleResetWidgets}
+        />
+      )}
 
-      <HouseholdActionModal
-        open={householdActionOpen}
-        onClose={() => setHouseholdActionOpen(false)}
-        currentUser={currentUser}
-        knownAccounts={knownAccounts}
-        onCreate={handleCreateHousehold}
-      />
+      {householdActionOpen && (
+        <HouseholdActionModal
+          open={householdActionOpen}
+          onClose={() => setHouseholdActionOpen(false)}
+          currentUser={currentUser}
+          knownAccounts={knownAccounts}
+          onCreate={handleCreateHousehold}
+        />
+      )}
 
-      {inviteTargetHousehold && (
+      {inviteHouseholdId && inviteTargetHousehold && (
         <InviteMemberModal
           key={inviteTargetHousehold.id}
-          open={Boolean(inviteTargetHousehold)}
+          open
           onClose={() => setInviteHouseholdId(null)}
           household={inviteTargetHousehold}
           currentUser={currentUser}
@@ -1675,6 +1276,7 @@ export function App() {
           invitations={inviteTargetInvitations}
           onSendInvite={handleSendInvite}
           onAcceptInvite={handleAcceptInvite}
+          onRevokeInvite={handleRevokeInvite}
           onRemoveMember={handleRemoveMember}
         />
       )}
@@ -1683,9 +1285,7 @@ export function App() {
         <NewGoalModal
           key="new-goal"
           open={newGoalOpen}
-          onClose={() => {
-            setNewGoalOpen(false);
-          }}
+          onClose={() => setNewGoalOpen(false)}
           space={space}
           households={memberHouseholds}
           activeHousehold={activeHousehold}
@@ -1705,14 +1305,16 @@ export function App() {
           currentUser={currentUser}
           themePreference={themePreference}
           personalCurrency={personalCurrency}
-          onChangeTheme={setThemePreference}
+          onChangeTheme={handleChangeTheme}
           onSaveAccountSettings={handleSaveAccountSettings}
           onLogout={() => {
             setSettingsOpen(false);
-            setLoggedOut(true);
+            void logoutAccount().finally(() => {
+              setCurrentUser(null);
+            });
           }}
           onRenameGroup={handleRenameGroup}
-          onOpenInviteForGroup={(householdId) => setInviteHouseholdId(householdId)}
+          onOpenInviteForGroup={openInviteModalForGroup}
           onRemoveGroupMember={handleRemoveMember}
           onLeaveGroup={handleLeaveGroup}
           onDeleteGroup={handleDeleteGroup}

@@ -1,0 +1,412 @@
+import type {
+  BudgetPlan,
+  CountryCode,
+  CurrencyCode,
+  GoalContribution,
+  Household,
+  Invitation,
+  LanguageCode,
+  Member,
+  NotificationItem,
+  OverviewWidgetConfig,
+  SavingsGoal,
+  SpaceKind,
+  ThemePreference,
+  Transaction,
+  UserCategory,
+  Visibility,
+} from '../types/finance';
+
+const TOKEN_STORAGE_KEY = 'nestwise-session-token';
+
+export interface BootstrapPayload {
+  user: Member;
+  currency: CurrencyCode;
+  theme: ThemePreference;
+  overviewWidgets: OverviewWidgetConfig[];
+  knownAccounts: Member[];
+  households: Household[];
+  transactions: Transaction[];
+  budgetPlans: BudgetPlan[];
+  goals: SavingsGoal[];
+  customCategories: UserCategory[];
+  invitations: Invitation[];
+  notifications: NotificationItem[];
+}
+
+export class ApiError extends Error {
+  status: number;
+  constructor(message: string, status: number) {
+    super(message);
+    this.status = status;
+  }
+}
+
+export function getStoredToken(): string | null {
+  try {
+    return window.localStorage.getItem(TOKEN_STORAGE_KEY);
+  } catch {
+    return null;
+  }
+}
+
+export function setStoredToken(token: string | null): void {
+  try {
+    if (token) {
+      window.localStorage.setItem(TOKEN_STORAGE_KEY, token);
+    } else {
+      window.localStorage.removeItem(TOKEN_STORAGE_KEY);
+    }
+  } catch {
+    // ignore storage errors
+  }
+}
+
+async function apiRequest<T>(path: string, init: RequestInit = {}): Promise<T> {
+  const token = getStoredToken();
+  const headers = new Headers(init.headers);
+  if (!headers.has('Content-Type') && init.body) {
+    headers.set('Content-Type', 'application/json');
+  }
+  if (token) {
+    headers.set('Authorization', `Bearer ${token}`);
+  }
+
+  const res = await fetch(path, { ...init, headers });
+  const text = await res.text();
+  let json: Record<string, unknown> = {};
+  if (text) {
+    try {
+      json = JSON.parse(text) as Record<string, unknown>;
+    } catch {
+      json = {};
+    }
+  }
+
+  if (!res.ok) {
+    const errMsg =
+      typeof json.error === 'string' && json.error.length > 0
+        ? json.error
+        : `Request failed (${res.status})`;
+    if (res.status === 401) {
+      setStoredToken(null);
+    }
+    throw new ApiError(errMsg, res.status);
+  }
+
+  return json as T;
+}
+
+export async function loginAccount(params: {
+  email: string;
+  password: string;
+}): Promise<{ token: string; bootstrap: BootstrapPayload }> {
+  const res = await apiRequest<{ token: string; bootstrap: BootstrapPayload }>('/api/auth/login', {
+    method: 'POST',
+    body: JSON.stringify(params),
+  });
+  setStoredToken(res.token);
+  return res;
+}
+
+export async function registerAccount(params: {
+  name: string;
+  email: string;
+  password: string;
+  preferredCurrency: CurrencyCode;
+  language: LanguageCode;
+}): Promise<{ token: string; bootstrap: BootstrapPayload }> {
+  const res = await apiRequest<{ token: string; bootstrap: BootstrapPayload }>(
+    '/api/auth/register',
+    {
+      method: 'POST',
+      body: JSON.stringify(params),
+    }
+  );
+  setStoredToken(res.token);
+  return res;
+}
+
+export async function logoutAccount(): Promise<void> {
+  try {
+    await apiRequest('/api/auth/logout', { method: 'POST' });
+  } finally {
+    setStoredToken(null);
+  }
+}
+
+export async function fetchBootstrap(): Promise<BootstrapPayload> {
+  const res = await apiRequest<{ bootstrap: BootstrapPayload }>('/api/bootstrap');
+  return res.bootstrap;
+}
+
+export async function updateAccountApi(updates: {
+  name?: string;
+  language?: LanguageCode;
+  preferredCurrency?: CurrencyCode;
+  theme?: ThemePreference;
+  overviewWidgets?: OverviewWidgetConfig[];
+}): Promise<BootstrapPayload> {
+  const res = await apiRequest<{ bootstrap: BootstrapPayload }>('/api/account', {
+    method: 'PATCH',
+    body: JSON.stringify(updates),
+  });
+  return res.bootstrap;
+}
+
+export async function createTransactionApi(
+  draft: Omit<Transaction, 'id'>
+): Promise<{ txId: string; bootstrap: BootstrapPayload }> {
+  return apiRequest('/api/transactions', {
+    method: 'POST',
+    body: JSON.stringify(draft),
+  });
+}
+
+export async function updateTransactionApi(
+  txId: string,
+  draft: Omit<Transaction, 'id'>
+): Promise<BootstrapPayload> {
+  const res = await apiRequest<{ bootstrap: BootstrapPayload }>(
+    `/api/transactions/${encodeURIComponent(txId)}`,
+    {
+      method: 'PUT',
+      body: JSON.stringify(draft),
+    }
+  );
+  return res.bootstrap;
+}
+
+export async function updateTransactionVisibilityApi(
+  txId: string,
+  visibility: Visibility,
+  householdId?: string
+): Promise<BootstrapPayload> {
+  const res = await apiRequest<{ bootstrap: BootstrapPayload }>(
+    `/api/transactions/${encodeURIComponent(txId)}/visibility`,
+    {
+      method: 'PATCH',
+      body: JSON.stringify({ visibility, householdId }),
+    }
+  );
+  return res.bootstrap;
+}
+
+export async function deleteTransactionApi(txId: string): Promise<BootstrapPayload> {
+  const res = await apiRequest<{ bootstrap: BootstrapPayload }>(
+    `/api/transactions/${encodeURIComponent(txId)}`,
+    { method: 'DELETE' }
+  );
+  return res.bootstrap;
+}
+
+export async function restoreTransactionApi(params: {
+  transaction: Transaction;
+  contribution?: GoalContribution | null;
+}): Promise<BootstrapPayload> {
+  const res = await apiRequest<{ bootstrap: BootstrapPayload }>('/api/transactions/restore', {
+    method: 'POST',
+    body: JSON.stringify(params),
+  });
+  return res.bootstrap;
+}
+
+export async function createBudgetApi(params: {
+  category: string;
+  limitAmount: number;
+  alertThresholds: number[];
+  scope: SpaceKind;
+  householdId?: string;
+  monthKey?: string;
+}): Promise<BootstrapPayload> {
+  const res = await apiRequest<{ bootstrap: BootstrapPayload }>('/api/budgets', {
+    method: 'POST',
+    body: JSON.stringify(params),
+  });
+  return res.bootstrap;
+}
+
+export async function updateBudgetApi(
+  budgetId: string,
+  updates: {
+    category: string;
+    limitAmount: number;
+    alertThresholds: number[];
+    scope: SpaceKind;
+    householdId?: string;
+    monthKey?: string;
+  }
+): Promise<BootstrapPayload> {
+  const res = await apiRequest<{ bootstrap: BootstrapPayload }>(
+    `/api/budgets/${encodeURIComponent(budgetId)}`,
+    {
+      method: 'PUT',
+      body: JSON.stringify(updates),
+    }
+  );
+  return res.bootstrap;
+}
+
+export async function deleteBudgetApi(budgetId: string): Promise<BootstrapPayload> {
+  const res = await apiRequest<{ bootstrap: BootstrapPayload }>(
+    `/api/budgets/${encodeURIComponent(budgetId)}`,
+    { method: 'DELETE' }
+  );
+  return res.bootstrap;
+}
+
+export async function createGoalApi(
+  draft: Omit<SavingsGoal, 'id'>
+): Promise<{ goalId: string; goal: SavingsGoal | null; bootstrap: BootstrapPayload }> {
+  return apiRequest('/api/goals', {
+    method: 'POST',
+    body: JSON.stringify(draft),
+  });
+}
+
+export async function updateGoalApi(
+  goalId: string,
+  updates: {
+    title: string;
+    targetAmount: number;
+    targetDate?: string;
+    scope?: SpaceKind;
+    householdId?: string;
+  }
+): Promise<BootstrapPayload> {
+  const res = await apiRequest<{ bootstrap: BootstrapPayload }>(
+    `/api/goals/${encodeURIComponent(goalId)}`,
+    {
+      method: 'PUT',
+      body: JSON.stringify(updates),
+    }
+  );
+  return res.bootstrap;
+}
+
+export async function deleteGoalApi(goalId: string): Promise<BootstrapPayload> {
+  const res = await apiRequest<{ bootstrap: BootstrapPayload }>(
+    `/api/goals/${encodeURIComponent(goalId)}`,
+    { method: 'DELETE' }
+  );
+  return res.bootstrap;
+}
+
+export async function saveCustomCategoryApi(
+  draft: Omit<UserCategory, 'id'>,
+  existingId?: string
+): Promise<{ category: UserCategory; bootstrap: BootstrapPayload }> {
+  if (existingId) {
+    return apiRequest(`/api/categories/${encodeURIComponent(existingId)}`, {
+      method: 'PUT',
+      body: JSON.stringify(draft),
+    });
+  }
+  return apiRequest('/api/categories', {
+    method: 'POST',
+    body: JSON.stringify(draft),
+  });
+}
+
+export async function archiveCustomCategoryApi(categoryId: string): Promise<BootstrapPayload> {
+  const res = await apiRequest<{ bootstrap: BootstrapPayload }>(
+    `/api/categories/${encodeURIComponent(categoryId)}/archive`,
+    { method: 'PATCH' }
+  );
+  return res.bootstrap;
+}
+
+export async function createHouseholdApi(params: {
+  name: string;
+  country: CountryCode;
+  currency: CurrencyCode;
+  invitedEmails: string[];
+}): Promise<{ householdId: string; bootstrap: BootstrapPayload }> {
+  return apiRequest('/api/households', {
+    method: 'POST',
+    body: JSON.stringify(params),
+  });
+}
+
+export async function updateHouseholdApi(
+  householdId: string,
+  updates: { name?: string; currency?: CurrencyCode }
+): Promise<BootstrapPayload> {
+  const res = await apiRequest<{ bootstrap: BootstrapPayload }>(
+    `/api/households/${encodeURIComponent(householdId)}`,
+    {
+      method: 'PATCH',
+      body: JSON.stringify(updates),
+    }
+  );
+  return res.bootstrap;
+}
+
+export async function sendInviteApi(
+  householdId: string,
+  email: string,
+  role: 'member' | 'owner'
+): Promise<BootstrapPayload> {
+  const res = await apiRequest<{ bootstrap: BootstrapPayload }>(
+    `/api/households/${encodeURIComponent(householdId)}/invitations`,
+    {
+      method: 'POST',
+      body: JSON.stringify({ email, role }),
+    }
+  );
+  return res.bootstrap;
+}
+
+export async function acceptInviteApi(invitationId: string): Promise<BootstrapPayload> {
+  const res = await apiRequest<{ bootstrap: BootstrapPayload }>(
+    `/api/invitations/${encodeURIComponent(invitationId)}/accept`,
+    { method: 'POST' }
+  );
+  return res.bootstrap;
+}
+
+export async function declineInviteApi(invitationId: string): Promise<BootstrapPayload> {
+  const res = await apiRequest<{ bootstrap: BootstrapPayload }>(
+    `/api/invitations/${encodeURIComponent(invitationId)}/decline`,
+    { method: 'POST' }
+  );
+  return res.bootstrap;
+}
+
+export async function revokeInviteApi(invitationId: string): Promise<BootstrapPayload> {
+  const res = await apiRequest<{ bootstrap: BootstrapPayload }>(
+    `/api/invitations/${encodeURIComponent(invitationId)}`,
+    { method: 'DELETE' }
+  );
+  return res.bootstrap;
+}
+
+export async function removeOrLeaveMemberApi(
+  householdId: string,
+  memberId: string
+): Promise<BootstrapPayload> {
+  const res = await apiRequest<{ bootstrap: BootstrapPayload }>(
+    `/api/households/${encodeURIComponent(householdId)}/members/${encodeURIComponent(memberId)}`,
+    { method: 'DELETE' }
+  );
+  return res.bootstrap;
+}
+
+export async function deleteHouseholdApi(householdId: string): Promise<BootstrapPayload> {
+  const res = await apiRequest<{ bootstrap: BootstrapPayload }>(
+    `/api/households/${encodeURIComponent(householdId)}`,
+    { method: 'DELETE' }
+  );
+  return res.bootstrap;
+}
+
+export async function markNotificationsReadApi(
+  scope: SpaceKind,
+  householdId?: string
+): Promise<BootstrapPayload> {
+  const res = await apiRequest<{ bootstrap: BootstrapPayload }>('/api/notifications/mark-read', {
+    method: 'POST',
+    body: JSON.stringify({ scope, householdId }),
+  });
+  return res.bootstrap;
+}

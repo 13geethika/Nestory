@@ -237,8 +237,9 @@ export interface NotificationItem {
 export interface Invitation {
   id: string;
   householdId: string;
+  householdName?: string;
   email: string;
   role: 'member' | 'owner';
-  status: 'pending' | 'accepted';
+  status: 'pending' | 'accepted' | 'declined';
   sentAtLabel: string;
 }

@@ -1,11 +1,14 @@
 {
   "name": "moneysharingapp",
   "private": true,
-  "version": "0.0.0",
+  "version": "1.0.0",
   "type": "module",
   "scripts": {
     "dev": "vite",
+    "server": "node backend/server.mjs",
+    "dev:full": "node backend/dev-runner.mjs",
     "build": "tsc -b && vite build",
+    "start": "npm run build && node backend/server.mjs",
     "lint": "oxlint",
     "preview": "vite preview"
   },

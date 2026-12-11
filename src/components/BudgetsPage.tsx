@@ -1,15 +1,14 @@
 import { useState } from 'react';
 import { Bell, Calendar, Plus } from 'lucide-react';
-import { MONTH_OPTIONS } from '../data/sampleData';
 import {
   BUILTIN_EXPENSE_CATEGORIES,
   getIconComponent,
   resolveCategoryVisual,
 } from '../lib/categoryRegistry';
-import { formatMoney, getCurrencyPrefix } from '../lib/currency';
+import { formatMoney, getCurrencyPrefix, getTodayLocalIso } from '../lib/currency';
 import { getNearLimitThreshold, type DerivedMetrics } from '../lib/financeSelectors';
 import { getTranslations } from '../lib/i18n';
-import { formatShortMonthYear } from '../lib/periodUtils';
+import { formatShortMonthYear, getMonthOptions } from '../lib/periodUtils';
 import type {
   BudgetCategory,
   BudgetPlan,
@@ -223,7 +222,7 @@ export function BudgetsPage({
                 cursor: 'pointer',
               }}
             >
-              {MONTH_OPTIONS.map((m) => (
+              {getMonthOptions(getTodayLocalIso().slice(0, 7), 14).map((m) => (
                 <option key={m.key} value={m.key}>
                   {formatShortMonthYear(m.key)}
                 </option>
@@ -390,15 +389,27 @@ export function BudgetsPage({
       )}
 
       {/* Creative responsive grid of category budget cards with radial progress rings */}
-      <div
-        style={{
-          display: 'grid',
-          gridTemplateColumns: 'repeat(auto-fill, minmax(280px, 1fr))',
-          gap: 14,
-          alignItems: 'stretch',
-        }}
-      >
-        {pagedBudgets.map((b) => {
+      {metrics.categoryBudgets.length === 0 ? (
+        <section className={shared.card} style={{ maxWidth: 480 }}>
+          <h2 className={shared.cardTitle}>No category budgets yet</h2>
+          <p style={{ fontSize: 13.5, color: 'var(--text-secondary)', marginTop: 6, marginBottom: 14 }}>
+            Set monthly limits for categories like Home &amp; bills, Groceries, or Transport to track spending and get threshold alerts.
+          </p>
+          <button type="button" className={shared.primaryBtn} onClick={() => setAdding(true)}>
+            <Plus size={15} />
+            <span>Add your first budget</span>
+          </button>
+        </section>
+      ) : (
+        <div
+          style={{
+            display: 'grid',
+            gridTemplateColumns: 'repeat(auto-fill, minmax(280px, 1fr))',
+            gap: 14,
+            alignItems: 'stretch',
+          }}
+        >
+          {pagedBudgets.map((b) => {
           const rawPct = b.limitCad > 0 ? Math.round((b.spentCad / b.limitCad) * 100) : 0;
           const pct = Math.min(100, rawPct);
           const remaining = b.limitCad - b.spentCad;
@@ -598,7 +609,8 @@ export function BudgetsPage({
             </article>
           );
         })}
-      </div>
+        </div>
+      )}
 
       <Pagination
         currentPage={safePage}

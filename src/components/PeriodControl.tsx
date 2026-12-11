@@ -1,11 +1,13 @@
 import { Calendar, ChevronLeft, ChevronRight } from 'lucide-react';
-import { MONTH_OPTIONS, WEEK_OPTIONS, YEAR_OPTIONS } from '../data/sampleData';
 import { getTodayLocalIso } from '../lib/currency';
 import {
   addDaysIso,
   formatConciseRange,
   formatShortDate,
   formatShortMonthYear,
+  getMonthOptions,
+  getWeekOptions,
+  getYearOptions,
 } from '../lib/periodUtils';
 import type { PeriodGranularity, PeriodSelection } from '../types/finance';
 import styles from './PeriodControl.module.css';
@@ -35,8 +37,11 @@ export function PeriodControl({
 }: PeriodControlProps) {
   const modes = allowDaily ? ALL_MODES : ALL_MODES.filter((m) => m.id !== 'daily');
   const todayIso = getTodayLocalIso();
+  const monthOptions = getMonthOptions(todayIso.slice(0, 7), 15);
+  const weekOptions = getWeekOptions(todayIso, 10);
+  const yearOptions = getYearOptions();
 
-  const years = Array.from(new Set([...YEAR_OPTIONS.map((y) => y.key), ...availableYears])).sort(
+  const years = Array.from(new Set([...yearOptions.map((y) => y.key), ...availableYears])).sort(
     (a, b) => b.localeCompare(a)
   );
 
@@ -152,7 +157,7 @@ export function PeriodControl({
               })
             }
           >
-            {WEEK_OPTIONS.map((w) => (
+            {weekOptions.map((w) => (
               <option key={w.key} value={w.startIso}>
                 {formatConciseRange(w.startIso, w.endIso)}
               </option>
@@ -175,7 +180,7 @@ export function PeriodControl({
               })
             }
           >
-            {MONTH_OPTIONS.map((m) => (
+            {monthOptions.map((m) => (
               <option key={m.key} value={m.key}>
                 {formatShortMonthYear(m.key)}
               </option>

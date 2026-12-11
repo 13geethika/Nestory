@@ -167,3 +167,49 @@ export function getPreviousMonths(monthKey: string, count: number): string[] {
   }
   return result;
 }
+
+export function getMonthOptions(anchorMonthKey?: string, pastMonths = 12): { key: MonthKey; label: string }[] {
+  const now = new Date();
+  const baseKey =
+    anchorMonthKey ||
+    `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}`;
+  return getPreviousMonths(baseKey, pastMonths)
+    .reverse()
+    .map((key) => ({
+      key,
+      label: formatShortMonthYear(key),
+    }));
+}
+
+export function getWeekOptions(anchorDateIso?: string, weekCount = 8): {
+  key: string;
+  label: string;
+  startIso: string;
+  endIso: string;
+}[] {
+  const now = new Date();
+  const todayIso =
+    anchorDateIso ||
+    `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
+  const currentMonday = getMondayOfIso(todayIso);
+  const options = [];
+  for (let i = 0; i < weekCount; i += 1) {
+    const startIso = addDaysIso(currentMonday, -i * 7);
+    const endIso = addDaysIso(startIso, 6);
+    options.push({
+      key: startIso,
+      startIso,
+      endIso,
+      label: formatConciseRange(startIso, endIso),
+    });
+  }
+  return options;
+}
+
+export function getYearOptions(): { key: string; label: string }[] {
+  const curYear = new Date().getFullYear();
+  return [curYear, curYear - 1, curYear - 2].map((yr) => ({
+    key: String(yr),
+    label: String(yr),
+  }));
+}

@@ -15,7 +15,6 @@ import {
   Users,
   X,
 } from 'lucide-react';
-import { MONTH_OPTIONS } from '../data/sampleData';
 import {
   adaptColorForTheme,
   BUILTIN_EXPENSE_CATEGORIES,
@@ -27,7 +26,7 @@ import {
 } from '../lib/categoryRegistry';
 import { formatMoney, getCurrencyPrefix, getTodayLocalIso } from '../lib/currency';
 import { computeGoalProgressForPeriod } from '../lib/financeSelectors';
-import { formatShortMonthYear } from '../lib/periodUtils';
+import { formatShortMonthYear, getMonthOptions } from '../lib/periodUtils';
 import type {
   BudgetCategory,
   BudgetPlan,
@@ -89,11 +88,11 @@ interface TransactionModalProps {
     targetDate?: string;
     scope: SpaceKind;
     householdId?: string;
-  }) => SavingsGoal;
+  }) => Promise<SavingsGoal | null>;
   onSaveCustomCategory: (
     draft: Omit<UserCategory, 'id'>,
     existingId?: string
-  ) => { error?: string; saved?: UserCategory };
+  ) => Promise<{ error?: string; saved?: UserCategory }>;
   onArchiveCustomCategory: (categoryId: string) => void;
   onSave: (tx: Omit<Transaction, 'id'>, existingId?: string) => void;
 }
@@ -198,13 +197,13 @@ export function TransactionModal({
     setCatFormOpen(true);
   };
 
-  const handleSaveCategoryForm = () => {
+  const handleSaveCategoryForm = async () => {
     const trimmed = catNameInput.trim();
     if (!trimmed) {
       setCatError('Enter a category name.');
       return;
     }
-    const result = onSaveCustomCategory(
+    const result = await onSaveCustomCategory(
       {
         ownerId: currentUser.id,
         name: trimmed,
@@ -227,7 +226,7 @@ export function TransactionModal({
     setCatError(null);
   };
 
-  const handleCreateInlineGoal = () => {
+  const handleCreateInlineGoal = async () => {
     const trimmed = quickGoalName.trim();
     const targetNum = Number(quickGoalTarget);
     if (!trimmed) {
@@ -245,13 +244,17 @@ export function TransactionModal({
         setQuickGoalError('Join or create a household first to share a goal.');
         return;
       }
-      const created = onCreateQuickGoal({
+      const created = await onCreateQuickGoal({
         title: trimmed,
         targetAmount: Math.round(targetNum),
         targetDate: quickGoalDate.trim() || undefined,
         scope: quickGoalScope,
         householdId: quickGoalScope === 'household' ? targetQuickHh : undefined,
       });
+      if (!created) {
+        setQuickGoalError('Unable to create goal. Please try again.');
+        return;
+      }
       setLinkedGoalId(created.id);
       setQuickGoalOpen(false);
       setQuickGoalName('');
@@ -1260,7 +1263,7 @@ interface HouseholdActionModalProps {
     country: CountryCode,
     currency: CurrencyCode,
     invitedEmails: string[]
-  ) => void;
+  ) => Promise<string | null>;
 }
 
 export function HouseholdActionModal({
@@ -1276,6 +1279,7 @@ export function HouseholdActionModal({
   const [emailInput, setEmailInput] = useState('');
   const [invitedEmails, setInvitedEmails] = useState<string[]>([]);
   const [emailError, setEmailError] = useState<string | null>(null);
+  const [submitting, setSubmitting] = useState(false);
 
   if (!open) return null;
 
@@ -1317,9 +1321,9 @@ export function HouseholdActionModal({
     setEmailError(null);
   };
 
-  const handleCreateSubmit = (e: React.FormEvent) => {
+  const handleCreateSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!name.trim()) return;
+    if (!name.trim() || submitting) return;
 
     let finalInvites = invitedEmails;
     if (emailInput.trim()) {
@@ -1331,7 +1335,14 @@ export function HouseholdActionModal({
       finalInvites = result.list;
     }
 
-    onCreate(name.trim(), country, currency, finalInvites);
+    setSubmitting(true);
+    const serverError = await onCreate(name.trim(), country, currency, finalInvites);
+    setSubmitting(false);
+    if (serverError) {
+      setEmailError(serverError);
+      return;
+    }
+
     setName('');
     setEmailInput('');
     setInvitedEmails([]);
@@ -1499,8 +1510,13 @@ interface InviteMemberModalProps {
   currentUser: Member;
   knownAccounts: Member[];
   invitations: Invitation[];
-  onSendInvite: (householdId: string, email: string, role: 'member' | 'owner') => void;
+  onSendInvite: (
+    householdId: string,
+    email: string,
+    role: 'member' | 'owner'
+  ) => Promise<string | null>;
   onAcceptInvite: (invitationId: string) => void;
+  onRevokeInvite?: (invitationId: string) => void;
   onRemoveMember: (householdId: string, memberId: string) => void;
 }
 
@@ -1513,27 +1529,30 @@ export function InviteMemberModal({
   invitations,
   onSendInvite,
   onAcceptInvite,
+  onRevokeInvite,
   onRemoveMember,
 }: InviteMemberModalProps) {
   const [email, setEmail] = useState('');
   const [role, setRole] = useState<'member' | 'owner'>('member');
   const [inviteError, setInviteError] = useState<string | null>(null);
+  const [sending, setSending] = useState(false);
 
   if (!open) return null;
 
   const myMemberRecord = household.members.find((m) => m.id === currentUser.id);
   const isOwner = myMemberRecord?.role === 'owner';
+  const pendingInvitations = invitations.filter((i) => i.status === 'pending');
 
-  const handleSubmit = (e: React.FormEvent) => {
+  const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!isOwner) return;
+    if (!isOwner || sending) return;
 
     const result = validateNestwiseInviteEmail({
       rawEmail: email,
       knownAccounts,
       currentUserEmail: currentUser.email,
       existingMemberEmails: household.members.map((m) => m.email),
-      pendingInviteEmails: invitations.map((i) => i.email),
+      pendingInviteEmails: pendingInvitations.map((i) => i.email),
       groupName: household.name,
     });
 
@@ -1542,7 +1561,14 @@ export function InviteMemberModal({
       return;
     }
 
-    onSendInvite(household.id, result.normalizedEmail, role);
+    setSending(true);
+    const serverError = await onSendInvite(household.id, result.normalizedEmail, role);
+    setSending(false);
+    if (serverError) {
+      setInviteError(serverError);
+      return;
+    }
+
     setEmail('');
     setInviteError(null);
   };
@@ -1665,43 +1691,65 @@ export function InviteMemberModal({
           </p>
         )}
 
-        {invitations.length > 0 && (
+        {pendingInvitations.length > 0 && (
           <div style={{ borderTop: '1px solid var(--border-divider)', paddingTop: 12 }}>
             <div style={{ fontSize: 12, fontWeight: 600, color: 'var(--text-secondary)', marginBottom: 8 }}>
               Pending invitations for {household.name}
             </div>
             <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
-              {invitations.map((inv) => (
-                <div
-                  key={inv.id}
-                  style={{
-                    display: 'flex',
-                    alignItems: 'center',
-                    justifyContent: 'space-between',
-                    gap: 8,
-                    padding: '8px 10px',
-                    borderRadius: 8,
-                    background: 'var(--bg-inset)',
-                    fontSize: 12.5,
-                  }}
-                >
-                  <div style={{ minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis' }}>
-                    {inv.email}
-                  </div>
-                  <button
-                    type="button"
-                    onClick={() => onAcceptInvite(inv.id)}
+              {pendingInvitations.map((inv) => {
+                const isSelfInvite = inv.email.toLowerCase() === currentUser.email.toLowerCase();
+                return (
+                  <div
+                    key={inv.id}
                     style={{
-                      fontSize: 12,
-                      fontWeight: 600,
-                      color: 'var(--accent-forest)',
-                      whiteSpace: 'nowrap',
+                      display: 'flex',
+                      alignItems: 'center',
+                      justifyContent: 'space-between',
+                      gap: 8,
+                      padding: '8px 10px',
+                      borderRadius: 8,
+                      background: 'var(--bg-inset)',
+                      fontSize: 12.5,
                     }}
                   >
-                    Accept invite
-                  </button>
-                </div>
-              ))}
+                    <div style={{ minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis' }}>
+                      {inv.email}
+                    </div>
+                    <div style={{ display: 'inline-flex', alignItems: 'center', gap: 8, flexShrink: 0 }}>
+                      {isSelfInvite ? (
+                        <button
+                          type="button"
+                          onClick={() => onAcceptInvite(inv.id)}
+                          style={{
+                            fontSize: 12,
+                            fontWeight: 600,
+                            color: 'var(--accent-forest)',
+                            whiteSpace: 'nowrap',
+                          }}
+                        >
+                          Accept invite
+                        </button>
+                      ) : isOwner && onRevokeInvite ? (
+                        <button
+                          type="button"
+                          onClick={() => onRevokeInvite(inv.id)}
+                          style={{
+                            fontSize: 12,
+                            fontWeight: 600,
+                            color: 'var(--accent-terracotta)',
+                            whiteSpace: 'nowrap',
+                          }}
+                        >
+                          Cancel invite
+                        </button>
+                      ) : (
+                        <span style={{ fontSize: 11.5, color: 'var(--text-muted)' }}>Pending</span>
+                      )}
+                    </div>
+                  </div>
+                );
+              })}
             </div>
           </div>
         )}
@@ -2479,7 +2527,7 @@ export function BudgetDetailsModal({
                 value={selectedMonth}
                 onChange={(e) => onChangeMonth(e.target.value)}
               >
-                {MONTH_OPTIONS.map((m) => (
+                {getMonthOptions(getTodayLocalIso().slice(0, 7), 14).map((m) => (
                   <option key={m.key} value={m.key}>
                     Monthly · {formatShortMonthYear(m.key)}
                   </option>

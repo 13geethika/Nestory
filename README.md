@@ -1,24 +1,52 @@
-# Nestwise — Shared Household & Personal Finance Dashboard
+# Nestwise — Enterprise Personal & Shared Household Finance
 
-A calm, responsive desktop web application for couples and families to track personal finances, manage a shared household budget, monitor savings goals, and split group expenses.
+A production-ready full-stack web application built with **React 19 + TypeScript + Vite**, backed by a **Node.js REST API + SQLite database** (`node:sqlite`).
 
-## Tech Stack
+## Architecture
 
-- **React 19 + TypeScript + Vite**
-- **CSS Modules & Design Tokens** (`src/styles/tokens.css`, `src/styles/global.css`)
-- **Recharts** for cash-flow and category spending visualizations
-- **Supabase** (`@supabase/supabase-js` + PostgreSQL RLS schema in `supabase/schema.sql`)
+- **Frontend (`src/`)**: React 19, TypeScript, CSS Modules with Light/Dark/System design tokens (`src/styles/tokens.css`), Recharts visualizations, and REST integration (`src/lib/apiClient.ts`).
+- **Backend (`backend/`)**:
+  - `backend/server.mjs`: Native Node HTTP REST API (`/api/*`) + static production asset server (`dist/`).
+  - `backend/db.mjs`: Relational SQLite schema (`backend/data/nestwise.sqlite`) using Node's built-in `node:sqlite` (`DatabaseSync`) with foreign keys, WAL mode, and atomic transactions.
+  - `backend/auth.mjs`: Salted `scrypt` password hashing (`timingSafeEqual`) and bearer session tokens.
+  - `backend/workspaceService.mjs`: Workspace hydration, multi-tenant personal/household scoping, and server-side budget threshold & goal completion alerts.
 
-## Getting Started
+## Prerequisites
+
+- **Node.js v22.5+** (tested on Node v24.14.0 — required for built-in `node:sqlite`).
+
+## How to Run
+
+### Option 1: Development mode (API server + Vite HMR)
 
 ```bash
 npm install
+npm run dev:full
+```
+
+- Frontend runs on `http://localhost:5173` (automatically proxies `/api/*` requests to port `4000`).
+- Backend REST API runs on `http://127.0.0.1:4000`.
+
+You can also start them in two separate terminals:
+
+```bash
+# Terminal 1 (Backend API)
+npm run server
+
+# Terminal 2 (Frontend Vite dev server)
 npm run dev
 ```
 
-Nestwise runs immediately with realistic Canadian-dollar (`CA$`) sample data and includes an inline **CA$ / ₹ INR** switcher so both currencies can be previewed cleanly.
+### Option 2: Production build (Single server)
 
-## Optional Supabase Setup
+```bash
+npm install
+npm run start
+```
 
-1. Copy `.env.example` to `.env` and fill in `VITE_SUPABASE_URL` and `VITE_SUPABASE_ANON_KEY`.
-2. Run `supabase/schema.sql` in your Supabase SQL Editor to create the tables and Row Level Security (RLS) policies enforcing private `personal` vs. shared `household` transaction visibility.
+This builds `dist/` (`tsc -b && vite build`) and launches `node backend/server.mjs` on `http://127.0.0.1:4000`, serving both the compiled frontend and `/api/*` endpoints from one process.
+
+## Getting Started in the App
+
+1. Open the app in your browser and switch to **Create account** to register your workspace (data is saved persistently to `backend/data/nestwise.sqlite`).
+2. Add transactions, monthly category budgets, savings goals, or create a shared household group and invite a second registered account by email.

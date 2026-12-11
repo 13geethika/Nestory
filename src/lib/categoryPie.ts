@@ -7,7 +7,6 @@ import type {
   Transaction,
   TransactionKind,
   UserCategory,
-  YearKey,
 } from '../types/finance';
 import { adaptColorForTheme, resolveCategoryVisual } from './categoryRegistry';
 
@@ -22,36 +21,33 @@ export interface PieSlice {
   groupedNames?: string[];
 }
 
-export type YearOption = YearKey;
-
-// Distinct, high-contrast colors aligned with Nestwise's editorial tone
+// Balanced, contrasting editorial palette: distinct warm/cool hues without harsh neon clashes
 const CATEGORY_COLOR_MAP: Record<string, string> = {
-  'Home & bills': '#1F5744',              // Deep forest green
-  Groceries: '#C7983E',                   // Warm ochre gold
-  Transport: '#356E8E',                   // Steel slate blue
-  'Personal & gear': '#B85D49',           // Warm terracotta
-  'Subscriptions & utilities': '#6E4C7A', // Plum aubergine
-  'Household & wellness': '#2B8073',      // Deep teal
-  'Eating out': '#8F6235',                // Warm bronze
-  Salary: '#1F5744',
-  Consulting: '#356E8E',
-  Freelance: '#C7983E',
-  Gift: '#6E4C7A',
+  'Home & bills': '#1B5E4A',              // Deep forest emerald
+  Groceries: '#D99B26',                   // Warm amber gold
+  Transport: '#2E6F95',                   // Slate steel blue
+  'Personal & gear': '#C9644A',           // Muted terracotta
+  'Subscriptions & utilities': '#9E4D6B', // Muted berry
+  'Household & wellness': '#268F82',      // Seafoam teal
+  'Eating out': '#A66B38',                // Warm bronze
+  Salary: '#1B5E4A',
+  Consulting: '#2E6F95',
+  Freelance: '#D99B26',
+  Gift: '#685B8E',
 };
 
 const DISTINCT_PALETTE = [
-  '#1F5744', // Deep forest green
-  '#C7983E', // Warm ochre gold
-  '#356E8E', // Steel slate blue
-  '#B85D49', // Terracotta
-  '#6E4C7A', // Plum aubergine
-  '#2B8073', // Deep teal
-  '#8F6235', // Warm bronze
-  '#567A39', // Olive sage
-  '#9C4962', // Muted berry
+  '#1B5E4A', // Deep forest emerald
+  '#D99B26', // Warm amber gold
+  '#685B8E', // Indigo plum
+  '#2E6F95', // Slate steel blue
+  '#C9644A', // Muted terracotta
+  '#268F82', // Seafoam teal
+  '#A66B38', // Warm bronze
+  '#9E4D6B', // Muted berry
 ];
 
-const OTHER_COLOR = '#6E7570'; // Distinct neutral slate for grouped "Other"
+const OTHER_COLOR = '#74807B'; // Neutral pewter slate for grouped "Other"
 
 function pickDistinctColor(
   categoryName: string,
@@ -167,94 +163,6 @@ export function buildCategoryPieSlices(
   return sliceFromSorted(scoped, periodIncome, maxPrimary, options?.customCategories);
 }
 
-// Realistic yearly category totals for 2026 & 2025
-const YEARLY_CATEGORY_BASELINE: Record<
-  SpaceKind,
-  Record<string, { income: number; categories: { category: string; amount: number }[] }>
-> = {
-  personal: {
-    '2026': {
-      income: 58400,
-      categories: [
-        { category: 'Home & bills', amount: 18600 },
-        { category: 'Groceries', amount: 4480 },
-        { category: 'Transport', amount: 3560 },
-        { category: 'Personal & gear', amount: 1620 },
-        { category: 'Eating out', amount: 720 },
-      ],
-    },
-    '2025': {
-      income: 61400,
-      categories: [
-        { category: 'Home & bills', amount: 19200 },
-        { category: 'Groceries', amount: 4620 },
-        { category: 'Transport', amount: 3420 },
-        { category: 'Personal & gear', amount: 1580 },
-        { category: 'Eating out', amount: 780 },
-      ],
-    },
-  },
-  household: {
-    '2026': {
-      income: 91450,
-      categories: [
-        { category: 'Home & bills', amount: 21400 },
-        { category: 'Household & wellness', amount: 9420 },
-        { category: 'Groceries', amount: 8840 },
-        { category: 'Subscriptions & utilities', amount: 7020 },
-        { category: 'Transport', amount: 4680 },
-        { category: 'Eating out', amount: 3560 },
-      ],
-    },
-    '2025': {
-      income: 93800,
-      categories: [
-        { category: 'Home & bills', amount: 22800 },
-        { category: 'Household & wellness', amount: 10200 },
-        { category: 'Groceries', amount: 9600 },
-        { category: 'Subscriptions & utilities', amount: 7900 },
-        { category: 'Transport', amount: 5800 },
-        { category: 'Eating out', amount: 4800 },
-      ],
-    },
-  },
-};
-
-export function buildYearlyCategoryPieSlices(params: {
-  space: SpaceKind;
-  year: YearKey;
-  currencyMultiplier?: number;
-  maxPrimary?: number;
-  transactions?: Transaction[];
-}): { slices: PieSlice[]; totalExpenses: number; totalIncome: number } {
-  const { space, year, currencyMultiplier = 1, maxPrimary = 4, transactions = [] } = params;
-  const baseline = YEARLY_CATEGORY_BASELINE[space][year];
-
-  if (!baseline) {
-    // Fallback strictly from recorded transactions for arbitrary years
-    const inc = transactions
-      .filter((t) => t.kind === 'income')
-      .reduce((s, t) => s + t.amount, 0);
-    const pie = buildTransactionPieSlices(transactions, 'expense', inc, { maxPrimary });
-    return {
-      slices: pie.slices,
-      totalExpenses: pie.totalExpenses,
-      totalIncome: inc,
-    };
-  }
-
-  const sorted = baseline.categories
-    .map((c) => ({
-      category: c.category,
-      amount: Math.round(c.amount * currencyMultiplier),
-    }))
-    .sort((a, b) => b.amount - a.amount);
-
-  const totalIncome = Math.round(baseline.income * currencyMultiplier);
-  const { slices, totalExpenses } = sliceFromSorted(sorted, totalIncome, maxPrimary);
-  return { slices, totalExpenses, totalIncome };
-}
-
 export function buildTransactionPieSlices(
   transactions: Transaction[],
   kind: TransactionKind,
@@ -341,7 +249,7 @@ export function buildMoneyOutAndSetAsidePieSlices(
       value: totalSetAside,
       pctOfExpenses: Math.round((totalSetAside / safeCombined) * 100),
       pctOfIncome: Math.round((totalSetAside / safeIncome) * 100),
-      color: adaptColorForTheme('#2B8073', isDark),
+      color: adaptColorForTheme('#685B8E', isDark),
       isGoalSlice: true,
       groupedNames: goalNames.length > 1 ? goalNames : undefined,
     });

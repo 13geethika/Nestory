@@ -13,6 +13,10 @@ dist-ssr
 .env
 *.local
 
+# Database files
+backend/data/*.sqlite
+backend/data/*.sqlite-*
+
 # Editor directories and files
 .vscode/*
 !.vscode/extensions.json
