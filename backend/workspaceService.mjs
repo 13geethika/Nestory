@@ -212,7 +212,6 @@ export function buildBootstrapPayload(db, userId) {
           `SELECT i.*, hh.name AS household_name
            FROM invitations i
            JOIN households hh ON hh.id = i.household_id
-           JOIN users target_u ON LOWER(target_u.email) = LOWER(i.email)
            WHERE i.status = 'pending'
              AND (i.household_id IN (${hhPlaceholders}) OR LOWER(i.email) = LOWER(?))
            ORDER BY i.created_at DESC`
@@ -223,7 +222,6 @@ export function buildBootstrapPayload(db, userId) {
           `SELECT i.*, hh.name AS household_name
            FROM invitations i
            JOIN households hh ON hh.id = i.household_id
-           JOIN users target_u ON LOWER(target_u.email) = LOWER(i.email)
            WHERE i.status = 'pending'
              AND LOWER(i.email) = LOWER(?)
            ORDER BY i.created_at DESC`

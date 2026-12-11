@@ -21,7 +21,20 @@ import {
 } from './workspaceService.mjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
-const DIST_DIR = path.resolve(__dirname, '..', 'dist');
+const DIST_DIR = path.resolve(__dirname, '..', 'frontend', 'dist');
+
+function resolveCorsOrigin(reqOrigin) {
+  const configured = (process.env.FRONTEND_ORIGIN || '*').trim();
+  if (!configured || configured === '*') return '*';
+  const allowed = configured
+    .split(',')
+    .map((s) => s.trim().replace(/\/+$/, ''))
+    .filter(Boolean);
+  if (reqOrigin && allowed.includes(reqOrigin.replace(/\/+$/, ''))) {
+    return reqOrigin;
+  }
+  return allowed[0] || '*';
+}
 
 const MIME_TYPES = {
   '.html': 'text/html; charset=utf-8',
@@ -117,8 +130,9 @@ export function createAppServer(db = initDatabase()) {
   const startedAt = Date.now();
 
   const server = http.createServer(async (req, res) => {
-    // Allow local dev origins cleanly
-    res.setHeader('Access-Control-Allow-Origin', '*');
+    const corsOrigin = resolveCorsOrigin(req.headers.origin);
+    res.setHeader('Access-Control-Allow-Origin', corsOrigin);
+    res.setHeader('Vary', 'Origin');
     res.setHeader('Access-Control-Allow-Methods', 'GET,POST,PUT,PATCH,DELETE,OPTIONS');
     res.setHeader('Access-Control-Allow-Headers', 'Content-Type, Authorization');
 
@@ -143,6 +157,39 @@ export function createAppServer(db = initDatabase()) {
           ok: true,
           database: 'sqlite',
           uptimeSeconds: Math.round((Date.now() - startedAt) / 1000),
+        });
+        return;
+      }
+
+      // Public invitation preview for copy-link sign-in / create-account redirect
+      const invPreviewMatch = pathname.match(/^\/api\/invitations\/([^/]+)\/preview$/);
+      if (req.method === 'GET' && invPreviewMatch) {
+        const invId = decodeURIComponent(invPreviewMatch[1]);
+        const row = db
+          .prepare(
+            `SELECT i.id, i.household_id, i.email, i.role, i.status, hh.name AS household_name
+             FROM invitations i
+             JOIN households hh ON hh.id = i.household_id
+             WHERE i.id = ?`
+          )
+          .get(invId);
+        if (!row) {
+          sendJson(res, 404, { error: 'This invitation link is invalid or has been revoked.' });
+          return;
+        }
+        const existingUser = db
+          .prepare('SELECT id FROM users WHERE LOWER(email) = LOWER(?)')
+          .get(row.email);
+        sendJson(res, 200, {
+          invitation: {
+            id: row.id,
+            householdId: row.household_id,
+            householdName: row.household_name,
+            email: row.email,
+            role: row.role,
+            status: row.status,
+            hasAccount: Boolean(existingUser),
+          },
         });
         return;
       }
@@ -1086,20 +1133,11 @@ export function createAppServer(db = initDatabase()) {
           return;
         }
 
-        const invitedUserRows = [];
         for (const em of invitedEmails) {
           if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(em)) {
             sendJson(res, 400, { error: `"${em}" is not a valid email address.` });
             return;
           }
-          const exists = db.prepare('SELECT id, email FROM users WHERE LOWER(email) = LOWER(?)').get(em);
-          if (!exists) {
-            sendJson(res, 400, {
-              error: `No Nestwise account belongs to "${em}". Only registered Nestwise accounts can receive invitations.`,
-            });
-            return;
-          }
-          invitedUserRows.push(exists);
         }
 
         const householdId = `hh-${crypto.randomUUID()}`;
@@ -1134,22 +1172,29 @@ export function createAppServer(db = initDatabase()) {
             );
           }
 
-          for (const targetUser of invitedUserRows) {
+          for (const em of invitedEmails) {
+            const targetUser = db
+              .prepare('SELECT id, email FROM users WHERE LOWER(email) = LOWER(?)')
+              .get(em);
+            const canonicalEmail = targetUser?.email ?? em;
+
             db.prepare(
               `INSERT INTO invitations (id, household_id, email, role, status, invited_by, created_at)
                VALUES (?, ?, ?, 'member', 'pending', ?, ?)`
-            ).run(`inv-${crypto.randomUUID()}`, householdId, targetUser.email, sessionUser.id, nowIso);
+            ).run(`inv-${crypto.randomUUID()}`, householdId, canonicalEmail, sessionUser.id, nowIso);
 
-            db.prepare(
-              `INSERT INTO notifications (id, user_id, scope, household_id, title, detail, time_label, unread, created_at)
-               VALUES (?, ?, 'personal', NULL, ?, ?, 'Just now', 1, ?)`
-            ).run(
-              `notif-inv-${crypto.randomUUID()}`,
-              targetUser.id,
-              `Group invitation: ${name}`,
-              `${sessionUser.first_name} invited you to join ${name}.`,
-              nowIso
-            );
+            if (targetUser) {
+              db.prepare(
+                `INSERT INTO notifications (id, user_id, scope, household_id, title, detail, time_label, unread, created_at)
+                 VALUES (?, ?, 'personal', NULL, ?, ?, 'Just now', 1, ?)`
+              ).run(
+                `notif-inv-${crypto.randomUUID()}`,
+                targetUser.id,
+                `Group invitation: ${name}`,
+                `${sessionUser.first_name} invited you to join ${name}.`,
+                nowIso
+              );
+            }
           }
         });
 
@@ -1233,13 +1278,7 @@ export function createAppServer(db = initDatabase()) {
         const targetUser = db
           .prepare('SELECT id, email FROM users WHERE LOWER(email) = LOWER(?)')
           .get(email);
-        if (!targetUser) {
-          sendJson(res, 404, {
-            error: 'No Nestwise account belongs to that email address. Only registered Nestwise accounts can be invited.',
-          });
-          return;
-        }
-        if (isUserHouseholdMember(db, householdId, targetUser.id)) {
+        if (targetUser && isUserHouseholdMember(db, householdId, targetUser.id)) {
           sendJson(res, 409, { error: 'This user is already a member of this group.' });
           return;
         }
@@ -1253,26 +1292,30 @@ export function createAppServer(db = initDatabase()) {
           return;
         }
 
+        const invitationId = `inv-${crypto.randomUUID()}`;
+        const canonicalEmail = targetUser?.email ?? email;
         const nowIso = new Date().toISOString();
         runInTransaction(db, () => {
           db.prepare(
             `INSERT INTO invitations (id, household_id, email, role, status, invited_by, created_at)
              VALUES (?, ?, ?, ?, 'pending', ?, ?)`
-          ).run(`inv-${crypto.randomUUID()}`, householdId, targetUser.email, role, sessionUser.id, nowIso);
+          ).run(invitationId, householdId, canonicalEmail, role, sessionUser.id, nowIso);
 
-          db.prepare(
-            `INSERT INTO notifications (id, user_id, scope, household_id, title, detail, time_label, unread, created_at)
-             VALUES (?, ?, 'personal', NULL, ?, ?, 'Just now', 1, ?)`
-          ).run(
-            `notif-inv-${crypto.randomUUID()}`,
-            targetUser.id,
-            `Group invitation: ${householdRow?.name ?? 'Shared group'}`,
-            `${sessionUser.first_name} invited you to join ${householdRow?.name ?? 'a shared group'}.`,
-            nowIso
-          );
+          if (targetUser) {
+            db.prepare(
+              `INSERT INTO notifications (id, user_id, scope, household_id, title, detail, time_label, unread, created_at)
+               VALUES (?, ?, 'personal', NULL, ?, ?, 'Just now', 1, ?)`
+            ).run(
+              `notif-inv-${crypto.randomUUID()}`,
+              targetUser.id,
+              `Group invitation: ${householdRow?.name ?? 'Shared group'}`,
+              `${sessionUser.first_name} invited you to join ${householdRow?.name ?? 'a shared group'}.`,
+              nowIso
+            );
+          }
         });
 
-        sendJson(res, 201, { bootstrap: buildBootstrapPayload(db, sessionUser.id) });
+        sendJson(res, 201, { invitationId, bootstrap: buildBootstrapPayload(db, sessionUser.id) });
         return;
       }
 
@@ -1414,7 +1457,7 @@ const isEntrypoint =
 
 if (isEntrypoint) {
   const port = Number(process.env.PORT || 4000);
-  const host = process.env.HOST || '127.0.0.1';
+  const host = process.env.HOST || '0.0.0.0';
   const db = initDatabase();
   const server = createAppServer(db);
 

@@ -4,16 +4,17 @@ import { fileURLToPath } from 'node:url';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const rootDir = path.resolve(__dirname, '..');
+const frontendDir = path.join(rootDir, 'frontend');
 
 const serverProc = spawn(process.execPath, [path.join(__dirname, 'server.mjs')], {
-  cwd: rootDir,
+  cwd: __dirname,
   stdio: 'inherit',
-  env: { ...process.env, PORT: process.env.PORT || '4000' },
+  env: { ...process.env, PORT: process.env.PORT || '4000', HOST: '127.0.0.1' },
 });
 
 const npmBin = process.platform === 'win32' ? 'npm.cmd' : 'npm';
 const viteProc = spawn(npmBin, ['run', 'dev'], {
-  cwd: rootDir,
+  cwd: frontendDir,
   stdio: 'inherit',
   shell: process.platform === 'win32',
 });

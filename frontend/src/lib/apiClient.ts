@@ -18,6 +18,17 @@ import type {
 } from '../types/finance';
 
 const TOKEN_STORAGE_KEY = 'nestwise-session-token';
+const API_BASE_URL = String(import.meta.env.VITE_API_URL || '').replace(/\/+$/, '');
+
+export interface InvitationPreview {
+  id: string;
+  householdId: string;
+  householdName: string;
+  email: string;
+  role: 'member' | 'owner';
+  status: 'pending' | 'accepted' | 'declined';
+  hasAccount: boolean;
+}
 
 export interface BootstrapPayload {
   user: Member;
@@ -72,12 +83,23 @@ async function apiRequest<T>(path: string, init: RequestInit = {}): Promise<T> {
     headers.set('Authorization', `Bearer ${token}`);
   }
 
-  const res = await fetch(path, { ...init, headers });
+  const targetUrl = `${API_BASE_URL}${path}`;
+  let res: Response;
+  try {
+    res = await fetch(targetUrl, { ...init, headers });
+  } catch {
+    throw new ApiError(
+      'Unable to reach the Nestwise backend API. Ensure the backend server is running and VITE_API_URL is configured if deployed separately.',
+      0
+    );
+  }
   const text = await res.text();
   let json: Record<string, unknown> = {};
+  let parsedJson = false;
   if (text) {
     try {
       json = JSON.parse(text) as Record<string, unknown>;
+      parsedJson = true;
     } catch {
       json = {};
     }
@@ -87,11 +109,20 @@ async function apiRequest<T>(path: string, init: RequestInit = {}): Promise<T> {
     const errMsg =
       typeof json.error === 'string' && json.error.length > 0
         ? json.error
-        : `Request failed (${res.status})`;
+        : res.status === 404 && !parsedJson
+          ? 'Backend API not found (404). Make sure the backend server is deployed and VITE_API_URL is set on Vercel.'
+          : `Request failed (${res.status})`;
     if (res.status === 401) {
       setStoredToken(null);
     }
     throw new ApiError(errMsg, res.status);
+  }
+
+  if (!parsedJson && text) {
+    throw new ApiError(
+      'Received a non-JSON response from the server. Check that VITE_API_URL points to the Nestwise backend.',
+      res.status
+    );
   }
 
   return json as T;
@@ -346,15 +377,18 @@ export async function sendInviteApi(
   householdId: string,
   email: string,
   role: 'member' | 'owner'
-): Promise<BootstrapPayload> {
-  const res = await apiRequest<{ bootstrap: BootstrapPayload }>(
-    `/api/households/${encodeURIComponent(householdId)}/invitations`,
-    {
-      method: 'POST',
-      body: JSON.stringify({ email, role }),
-    }
+): Promise<{ invitationId: string; bootstrap: BootstrapPayload }> {
+  return apiRequest(`/api/households/${encodeURIComponent(householdId)}/invitations`, {
+    method: 'POST',
+    body: JSON.stringify({ email, role }),
+  });
+}
+
+export async function fetchInvitationPreview(inviteId: string): Promise<InvitationPreview> {
+  const res = await apiRequest<{ invitation: InvitationPreview }>(
+    `/api/invitations/${encodeURIComponent(inviteId)}/preview`
   );
-  return res.bootstrap;
+  return res.invitation;
 }
 
 export async function acceptInviteApi(invitationId: string): Promise<BootstrapPayload> {

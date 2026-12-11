@@ -5,6 +5,7 @@ import {
   ArrowUp,
   Bell,
   Check,
+  Copy,
   Info,
   Lock,
   Pencil,
@@ -1211,9 +1212,13 @@ export function TransactionModal({
 
 const EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
+function buildInviteLink(invitationId: string): string {
+  if (typeof window === 'undefined') return `/?invite=${encodeURIComponent(invitationId)}`;
+  return `${window.location.origin}/?invite=${encodeURIComponent(invitationId)}`;
+}
+
 function validateNestwiseInviteEmail(params: {
   rawEmail: string;
-  knownAccounts: Member[];
   currentUserEmail: string;
   existingMemberEmails?: string[];
   pendingInviteEmails?: string[];
@@ -1229,14 +1234,6 @@ function validateNestwiseInviteEmail(params: {
   }
   if (normalized === params.currentUserEmail.toLowerCase()) {
     return { error: 'You are already included as the group owner.' };
-  }
-  const matchesAccount = params.knownAccounts.some(
-    (acct) => acct.email.toLowerCase() === normalized
-  );
-  if (!matchesAccount) {
-    return {
-      error: `No Nestwise account found for "${trimmed}". Invitations are limited to existing Nestwise accounts.`,
-    };
   }
   if (params.existingMemberEmails?.some((m) => m.toLowerCase() === normalized)) {
     return {
@@ -1257,20 +1254,18 @@ interface HouseholdActionModalProps {
   open: boolean;
   onClose: () => void;
   currentUser: Member;
-  knownAccounts: Member[];
   onCreate: (
     name: string,
     country: CountryCode,
     currency: CurrencyCode,
     invitedEmails: string[]
-  ) => Promise<string | null>;
+  ) => Promise<{ error?: string | null; invitations?: Invitation[] }>;
 }
 
 export function HouseholdActionModal({
   open,
   onClose,
   currentUser,
-  knownAccounts,
   onCreate,
 }: HouseholdActionModalProps) {
   const [name, setName] = useState('');
@@ -1280,8 +1275,30 @@ export function HouseholdActionModal({
   const [invitedEmails, setInvitedEmails] = useState<string[]>([]);
   const [emailError, setEmailError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
+  const [createdInvites, setCreatedInvites] = useState<Invitation[] | null>(null);
+  const [copiedId, setCopiedId] = useState<string | null>(null);
 
   if (!open) return null;
+
+  const copyInviteUrl = async (invId: string) => {
+    try {
+      await navigator.clipboard.writeText(buildInviteLink(invId));
+      setCopiedId(invId);
+      setTimeout(() => setCopiedId((prev) => (prev === invId ? null : prev)), 2200);
+    } catch {
+      // clipboard unavailable
+    }
+  };
+
+  const handleCloseReset = () => {
+    setName('');
+    setEmailInput('');
+    setInvitedEmails([]);
+    setEmailError(null);
+    setCreatedInvites(null);
+    setCopiedId(null);
+    onClose();
+  };
 
   const handleCountryChange = (nextCountry: CountryCode) => {
     setCountry(nextCountry);
@@ -1297,7 +1314,6 @@ export function HouseholdActionModal({
     for (const token of tokens) {
       const check = validateNestwiseInviteEmail({
         rawEmail: token,
-        knownAccounts,
         currentUserEmail: currentUser.email,
         pendingInviteEmails: nextList,
       });
@@ -1336,19 +1352,87 @@ export function HouseholdActionModal({
     }
 
     setSubmitting(true);
-    const serverError = await onCreate(name.trim(), country, currency, finalInvites);
+    const result = await onCreate(name.trim(), country, currency, finalInvites);
     setSubmitting(false);
-    if (serverError) {
-      setEmailError(serverError);
+    if (result.error) {
+      setEmailError(result.error);
       return;
     }
 
-    setName('');
-    setEmailInput('');
-    setInvitedEmails([]);
-    setEmailError(null);
-    onClose();
+    if (result.invitations && result.invitations.length > 0) {
+      setCreatedInvites(result.invitations);
+      setEmailError(null);
+      return;
+    }
+
+    handleCloseReset();
   };
+
+  if (createdInvites) {
+    return (
+      <div className={styles.overlay} role="dialog" aria-modal="true" aria-label="Share invite links">
+        <div className={styles.dialog}>
+          <div className={styles.header}>
+            <div>
+              <h2 className={styles.title}>Group created · Share invite links</h2>
+              <p className={styles.subtitle}>
+                Copy and share these invite links. Recipients can sign in or create an account to
+                join as a member.
+              </p>
+            </div>
+            <button
+              type="button"
+              className={styles.closeBtn}
+              onClick={handleCloseReset}
+              aria-label="Close"
+            >
+              <X size={17} />
+            </button>
+          </div>
+
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+            {createdInvites.map((inv) => {
+              const isCopied = copiedId === inv.id;
+              return (
+                <div
+                  key={inv.id}
+                  style={{
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'space-between',
+                    gap: 10,
+                    padding: '10px 12px',
+                    borderRadius: 10,
+                    background: 'var(--bg-inset)',
+                    border: '1px solid var(--border-subtle)',
+                  }}
+                >
+                  <span style={{ fontSize: 13, fontWeight: 600, color: 'var(--text-primary)' }}>
+                    {inv.email}
+                  </span>
+                  <button
+                    type="button"
+                    className={shared.secondaryBtn}
+                    style={{ padding: '5px 11px', fontSize: 12 }}
+                    onClick={() => void copyInviteUrl(inv.id)}
+                  >
+                    {isCopied ? <Check size={13} color="var(--accent-forest)" /> : <Copy size={13} />}
+                    <span>{isCopied ? 'Copied!' : 'Copy invite link'}</span>
+                  </button>
+                </div>
+              );
+            })}
+          </div>
+
+          <div className={styles.footer}>
+            <button type="button" className={shared.primaryBtn} onClick={handleCloseReset}>
+              Done
+            </button>
+          </div>
+        </div>
+      </div>
+    );
+  }
 
   return (
     <div className={styles.overlay} role="dialog" aria-modal="true" aria-label="Create group">
@@ -1446,7 +1530,8 @@ export function HouseholdActionModal({
               </button>
             </div>
             <p style={{ fontSize: 11.5, color: 'var(--text-muted)', marginTop: 4 }}>
-              Only email addresses belonging to existing Nestwise accounts can be invited.
+              Invite any email address. Copy the invite link after creating to let them sign in or
+              create a Nestwise account and join.
             </p>
             {emailError && (
               <div style={{ fontSize: 12, color: 'var(--accent-terracotta)', marginTop: 4 }}>
@@ -1514,7 +1599,7 @@ interface InviteMemberModalProps {
     householdId: string,
     email: string,
     role: 'member' | 'owner'
-  ) => Promise<string | null>;
+  ) => Promise<{ error?: string | null; invitationId?: string }>;
   onAcceptInvite: (invitationId: string) => void;
   onRevokeInvite?: (invitationId: string) => void;
   onRemoveMember: (householdId: string, memberId: string) => void;
@@ -1536,6 +1621,8 @@ export function InviteMemberModal({
   const [role, setRole] = useState<'member' | 'owner'>('member');
   const [inviteError, setInviteError] = useState<string | null>(null);
   const [sending, setSending] = useState(false);
+  const [lastSent, setLastSent] = useState<{ id: string; email: string } | null>(null);
+  const [copiedId, setCopiedId] = useState<string | null>(null);
 
   if (!open) return null;
 
@@ -1543,13 +1630,22 @@ export function InviteMemberModal({
   const isOwner = myMemberRecord?.role === 'owner';
   const pendingInvitations = invitations.filter((i) => i.status === 'pending');
 
+  const copyInviteUrl = async (invId: string) => {
+    try {
+      await navigator.clipboard.writeText(buildInviteLink(invId));
+      setCopiedId(invId);
+      setTimeout(() => setCopiedId((prev) => (prev === invId ? null : prev)), 2200);
+    } catch {
+      // clipboard unavailable
+    }
+  };
+
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!isOwner || sending) return;
 
     const result = validateNestwiseInviteEmail({
       rawEmail: email,
-      knownAccounts,
       currentUserEmail: currentUser.email,
       existingMemberEmails: household.members.map((m) => m.email),
       pendingInviteEmails: pendingInvitations.map((i) => i.email),
@@ -1557,18 +1653,21 @@ export function InviteMemberModal({
     });
 
     if (result.error || !result.normalizedEmail) {
-      setInviteError(result.error ?? 'Enter a valid Nestwise account email.');
+      setInviteError(result.error ?? 'Enter a valid email address.');
       return;
     }
 
     setSending(true);
-    const serverError = await onSendInvite(household.id, result.normalizedEmail, role);
+    const response = await onSendInvite(household.id, result.normalizedEmail, role);
     setSending(false);
-    if (serverError) {
-      setInviteError(serverError);
+    if (response.error) {
+      setInviteError(response.error);
       return;
     }
 
+    if (response.invitationId) {
+      setLastSent({ id: response.invitationId, email: result.normalizedEmail });
+    }
     setEmail('');
     setInviteError(null);
   };
@@ -1585,8 +1684,8 @@ export function InviteMemberModal({
           <div>
             <h2 className={styles.title}>Invite member · {household.name}</h2>
             <p className={styles.subtitle}>
-              Invite existing Nestwise accounts to {household.name}. Personal transactions stay
-              private.
+              Invite anyone by email to {household.name}, then copy the invite link so they can sign
+              in or create an account to join.
             </p>
           </div>
           <button type="button" className={styles.closeBtn} onClick={onClose} aria-label="Close">
@@ -1640,7 +1739,7 @@ export function InviteMemberModal({
           <form className={styles.form} onSubmit={handleSubmit}>
             <div className={styles.field}>
               <label className={styles.label} htmlFor="invite-email">
-                Nestwise account email
+                Email address
               </label>
               <input
                 id="invite-email"
@@ -1652,7 +1751,7 @@ export function InviteMemberModal({
                   setEmail(e.target.value);
                   setInviteError(null);
                 }}
-                placeholder="member@nestwise.example"
+                placeholder="teammate@company.com"
               />
               {inviteError && (
                 <div style={{ fontSize: 12, color: 'var(--accent-terracotta)', marginTop: 4 }}>
@@ -1680,8 +1779,8 @@ export function InviteMemberModal({
               <button type="button" className={shared.secondaryBtn} onClick={onClose}>
                 Close
               </button>
-              <button type="submit" className={shared.primaryBtn}>
-                Send invite
+              <button type="submit" className={shared.primaryBtn} disabled={sending}>
+                {sending ? 'Sending...' : 'Send invite'}
               </button>
             </div>
           </form>
@@ -1689,6 +1788,35 @@ export function InviteMemberModal({
           <p style={{ fontSize: 12.5, color: 'var(--text-secondary)' }}>
             Only the group owner can send invitations or remove members.
           </p>
+        )}
+
+        {lastSent && (
+          <div
+            style={{
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'space-between',
+              gap: 10,
+              flexWrap: 'wrap',
+              padding: '10px 12px',
+              borderRadius: 10,
+              background: 'var(--accent-forest-soft)',
+              border: '1px solid var(--accent-forest-border)',
+            }}
+          >
+            <div style={{ fontSize: 12.5, color: 'var(--text-primary)' }}>
+              Invite sent to <strong>{lastSent.email}</strong>
+            </div>
+            <button
+              type="button"
+              className={shared.primaryBtn}
+              style={{ padding: '6px 11px', fontSize: 12 }}
+              onClick={() => void copyInviteUrl(lastSent.id)}
+            >
+              {copiedId === lastSent.id ? <Check size={13} /> : <Copy size={13} />}
+              <span>{copiedId === lastSent.id ? 'Copied link!' : 'Copy invite link'}</span>
+            </button>
+          </div>
         )}
 
         {pendingInvitations.length > 0 && (
@@ -1699,6 +1827,10 @@ export function InviteMemberModal({
             <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
               {pendingInvitations.map((inv) => {
                 const isSelfInvite = inv.email.toLowerCase() === currentUser.email.toLowerCase();
+                const isCopied = copiedId === inv.id;
+                const hasRegisteredAccount = knownAccounts.some(
+                  (a) => a.email.toLowerCase() === inv.email.toLowerCase()
+                );
                 return (
                   <div
                     key={inv.id}
@@ -1713,10 +1845,32 @@ export function InviteMemberModal({
                       fontSize: 12.5,
                     }}
                   >
-                    <div style={{ minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis' }}>
-                      {inv.email}
+                    <div style={{ minWidth: 0 }}>
+                      <div style={{ overflow: 'hidden', textOverflow: 'ellipsis', fontWeight: 500 }}>
+                        {inv.email}
+                      </div>
+                      <div style={{ fontSize: 11, color: 'var(--text-muted)' }}>
+                        {hasRegisteredAccount ? 'Registered account' : 'Needs sign up via invite link'}
+                      </div>
                     </div>
-                    <div style={{ display: 'inline-flex', alignItems: 'center', gap: 8, flexShrink: 0 }}>
+                    <div style={{ display: 'inline-flex', alignItems: 'center', gap: 10, flexShrink: 0 }}>
+                      <button
+                        type="button"
+                        onClick={() => void copyInviteUrl(inv.id)}
+                        style={{
+                          display: 'inline-flex',
+                          alignItems: 'center',
+                          gap: 4,
+                          fontSize: 12,
+                          fontWeight: 600,
+                          color: 'var(--text-secondary)',
+                          whiteSpace: 'nowrap',
+                        }}
+                      >
+                        {isCopied ? <Check size={12} color="var(--accent-forest)" /> : <Copy size={12} />}
+                        <span>{isCopied ? 'Copied!' : 'Copy link'}</span>
+                      </button>
+
                       {isSelfInvite ? (
                         <button
                           type="button"
@@ -1741,7 +1895,7 @@ export function InviteMemberModal({
                             whiteSpace: 'nowrap',
                           }}
                         >
-                          Cancel invite
+                          Cancel
                         </button>
                       ) : (
                         <span style={{ fontSize: 11.5, color: 'var(--text-muted)' }}>Pending</span>

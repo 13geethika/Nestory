@@ -13,19 +13,34 @@ import {
   loginAccount,
   registerAccount,
   type BootstrapPayload,
+  type InvitationPreview,
 } from '../lib/apiClient';
 import { LANGUAGE_OPTIONS } from '../lib/i18n';
 import type { CurrencyCode, LanguageCode } from '../types/finance';
 import styles from './AuthScreen.module.css';
 
 interface AuthScreenProps {
+  invitePreview?: InvitationPreview | null;
+  inviteNotice?: string | null;
   onAuthenticated: (bootstrap: BootstrapPayload) => void;
 }
 
-export function AuthScreen({ onAuthenticated }: AuthScreenProps) {
-  const [mode, setMode] = useState<'login' | 'register'>('login');
+export function AuthScreen({
+  invitePreview = null,
+  inviteNotice = null,
+  onAuthenticated,
+}: AuthScreenProps) {
+  const [mode, setMode] = useState<'login' | 'register'>(
+    invitePreview && invitePreview.status === 'pending'
+      ? invitePreview.hasAccount
+        ? 'login'
+        : 'register'
+      : 'login'
+  );
   const [name, setName] = useState('');
-  const [email, setEmail] = useState('');
+  const [email, setEmail] = useState(
+    invitePreview && invitePreview.status === 'pending' ? invitePreview.email : ''
+  );
   const [password, setPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
   const [preferredCurrency, setPreferredCurrency] = useState<CurrencyCode>('CAD');
@@ -113,6 +128,37 @@ export function AuthScreen({ onAuthenticated }: AuthScreenProps) {
         </section>
 
         <section className={styles.formPane}>
+          {invitePreview && invitePreview.status === 'pending' && (
+            <div
+              role="status"
+              style={{
+                padding: '11px 13px',
+                borderRadius: 10,
+                background: 'var(--accent-forest-soft)',
+                border: '1px solid var(--accent-forest-border)',
+                fontSize: 12.5,
+                color: 'var(--text-primary)',
+                lineHeight: 1.45,
+              }}
+            >
+              <div style={{ fontWeight: 700, color: 'var(--accent-forest)' }}>
+                You&apos;re invited to join {invitePreview.householdName}
+              </div>
+              <div style={{ marginTop: 2, color: 'var(--text-secondary)' }}>
+                {invitePreview.hasAccount ? 'Sign in with ' : 'Create a Nestwise account with '}
+                <strong>{invitePreview.email}</strong> to accept this {invitePreview.role}{' '}
+                invitation.
+              </div>
+            </div>
+          )}
+
+          {inviteNotice && (
+            <div className={styles.errorBox} role="status">
+              <AlertCircle size={15} style={{ flexShrink: 0 }} />
+              <span>{inviteNotice}</span>
+            </div>
+          )}
+
           <div className={styles.modeTabs} role="tablist" aria-label="Authentication mode">
             <button
               type="button"

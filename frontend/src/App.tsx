@@ -13,6 +13,7 @@ import {
   deleteHouseholdApi,
   deleteTransactionApi,
   fetchBootstrap,
+  fetchInvitationPreview,
   getStoredToken,
   logoutAccount,
   markNotificationsReadApi,
@@ -28,6 +29,7 @@ import {
   updateTransactionApi,
   updateTransactionVisibilityApi,
   type BootstrapPayload,
+  type InvitationPreview,
 } from './lib/apiClient';
 import { getTodayLocalIso } from './lib/currency';
 import { buildMoneyOutAndSetAsidePieSlices } from './lib/categoryPie';
@@ -162,6 +164,12 @@ export function App() {
   const [reminderToast, setReminderToast] = useState<NotificationItem | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
   const [invitations, setInvitations] = useState<Invitation[]>([]);
+  const [urlInviteId] = useState<string | null>(() => {
+    if (typeof window === 'undefined') return null;
+    return new URLSearchParams(window.location.search).get('invite');
+  });
+  const [invitePreview, setInvitePreview] = useState<InvitationPreview | null>(null);
+  const [inviteNotice, setInviteNotice] = useState<string | null>(null);
 
   const [mobileSidebarOpen, setMobileSidebarOpen] = useState(false);
   const [txModalOpen, setTxModalOpen] = useState(false);
@@ -235,6 +243,46 @@ export function App() {
     });
     setActionError(null);
   }, []);
+
+  useEffect(() => {
+    if (!urlInviteId) return;
+    let active = true;
+    fetchInvitationPreview(urlInviteId)
+      .then((preview) => {
+        if (!active) return;
+        setInvitePreview(preview);
+        setInviteNotice(
+          preview.status === 'pending'
+            ? null
+            : `This invitation to ${preview.householdName} has already been ${preview.status}.`
+        );
+      })
+      .catch((err) => {
+        if (!active) return;
+        setInviteNotice(
+          err instanceof Error ? err.message : 'Unable to load invitation details.'
+        );
+      });
+
+    return () => {
+      active = false;
+    };
+  }, [urlInviteId]);
+
+  useEffect(() => {
+    if (!currentUser || !invitePreview) return;
+    if (typeof window !== 'undefined' && window.location.search.includes('invite=')) {
+      window.history.replaceState({}, '', window.location.pathname);
+    }
+  }, [currentUser, invitePreview]);
+
+  const inviteMismatchMessage =
+    currentUser &&
+    invitePreview &&
+    invitePreview.status === 'pending' &&
+    invitePreview.email.toLowerCase() !== currentUser.email.toLowerCase()
+      ? `This invitation link was sent to ${invitePreview.email}. Log out and sign in or create an account with that email to join ${invitePreview.householdName}.`
+      : null;
 
   useEffect(() => {
     let active = true;
@@ -406,7 +454,7 @@ export function App() {
     country: CountryCode,
     currency: CurrencyCode,
     invitedEmails: string[]
-  ): Promise<string | null> => {
+  ): Promise<{ error?: string | null; invitations?: Invitation[] }> => {
     try {
       const { householdId, bootstrap } = await createHouseholdApi({
         name,
@@ -418,9 +466,12 @@ export function App() {
       setActiveHouseholdId(householdId);
       setSpace('household');
       setActivePage('overview');
-      return null;
+      const createdInvites = bootstrap.invitations.filter(
+        (i) => i.householdId === householdId && i.status === 'pending'
+      );
+      return { error: null, invitations: createdInvites };
     } catch (err) {
-      return err instanceof Error ? err.message : 'Unable to create group.';
+      return { error: err instanceof Error ? err.message : 'Unable to create group.' };
     }
   };
 
@@ -539,13 +590,13 @@ export function App() {
     householdId: string,
     email: string,
     role: 'member' | 'owner'
-  ): Promise<string | null> => {
+  ): Promise<{ error?: string | null; invitationId?: string }> => {
     try {
-      const bootstrap = await sendInviteApi(householdId, email, role);
-      applyBootstrap(bootstrap, false);
-      return null;
+      const res = await sendInviteApi(householdId, email, role);
+      applyBootstrap(res.bootstrap, false);
+      return { error: null, invitationId: res.invitationId };
     } catch (err) {
-      return err instanceof Error ? err.message : 'Unable to send invitation.';
+      return { error: err instanceof Error ? err.message : 'Unable to send invitation.' };
     }
   };
 
@@ -874,6 +925,9 @@ export function App() {
   if (!currentUser) {
     return (
       <AuthScreen
+        key={invitePreview?.id ?? 'default-auth'}
+        invitePreview={invitePreview}
+        inviteNotice={inviteNotice}
         onAuthenticated={(bootstrap) => {
           applyBootstrap(bootstrap, false);
           setSpace('personal');
@@ -993,7 +1047,7 @@ export function App() {
             </div>
           ))}
 
-          {actionError && (
+          {(actionError || inviteMismatchMessage) && (
             <div
               role="alert"
               style={{
@@ -1010,10 +1064,13 @@ export function App() {
                 color: 'var(--accent-terracotta)',
               }}
             >
-              <span>{actionError}</span>
+              <span>{actionError ?? inviteMismatchMessage}</span>
               <button
                 type="button"
-                onClick={() => setActionError(null)}
+                onClick={() => {
+                  setActionError(null);
+                  setInvitePreview(null);
+                }}
                 style={{
                   border: '1px solid var(--accent-terracotta-border)',
                   background: 'var(--bg-surface)',
@@ -1260,7 +1317,6 @@ export function App() {
           open={householdActionOpen}
           onClose={() => setHouseholdActionOpen(false)}
           currentUser={currentUser}
-          knownAccounts={knownAccounts}
           onCreate={handleCreateHousehold}
         />
       )}

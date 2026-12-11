@@ -1,19 +1,23 @@
 {
-  "name": "moneysharingapp",
+  "name": "nestwise",
   "private": true,
   "version": "1.0.0",
   "type": "module",
+  "workspaces": [
+    "frontend",
+    "backend"
+  ],
   "scripts": {
-    "dev": "vite",
+    "dev": "npm --prefix frontend run dev",
+    "dev:frontend": "npm --prefix frontend run dev",
+    "dev:backend": "node backend/server.mjs",
     "server": "node backend/server.mjs",
     "dev:full": "node backend/dev-runner.mjs",
-    "build": "tsc -b && vite build",
-    "start": "npm run build && node backend/server.mjs",
-    "lint": "oxlint",
-    "preview": "vite preview"
+    "build": "npm --prefix frontend run build",
+    "lint": "npm --prefix frontend run lint",
+    "start": "npm run build && node backend/server.mjs"
   },
   "dependencies": {
-    "@supabase/supabase-js": "^2.120.0",
     "lucide-react": "^1.88.0",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
