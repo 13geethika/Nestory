@@ -52,7 +52,7 @@ Any Node 22.5+ host works with **zero external npm dependencies** (e.g., **Rende
 
 1. Create a new **Web Service** pointing to this repository.
 2. Set **Root Directory** to `backend`.
-3. Set **Build Command** to `npm install` (or leave empty; zero external packages).
+3. Set **Build Command** to `npm install && npm run build` (runs syntax verification on all backend modules).
 4. Set **Start Command** to `npm start` (runs `node server.mjs`).
 5. Ensure Node `>=22.5` is selected (specified in `backend/package.json` `"engines"`).
 6. Add Environment Variables:
