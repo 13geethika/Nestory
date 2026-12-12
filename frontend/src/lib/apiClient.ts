@@ -18,7 +18,19 @@ import type {
 } from '../types/finance';
 
 const TOKEN_STORAGE_KEY = 'nestwise-session-token';
-const API_BASE_URL = String(import.meta.env.VITE_API_URL || '').replace(/\/+$/, '');
+
+function normalizeApiBaseUrl(rawValue: string | undefined): string {
+  const cleaned = String(rawValue || '')
+    .trim()
+    .replace(/^["']|["']$/g, '')
+    .replace(/\/+$/, '')
+    .replace(/\/api$/i, '');
+  if (!cleaned) return '';
+  if (/^https?:\/\//i.test(cleaned)) return cleaned;
+  return `https://${cleaned}`;
+}
+
+const API_BASE_URL = normalizeApiBaseUrl(import.meta.env.VITE_API_URL);
 
 export interface InvitationPreview {
   id: string;
@@ -87,9 +99,14 @@ async function apiRequest<T>(path: string, init: RequestInit = {}): Promise<T> {
   let res: Response;
   try {
     res = await fetch(targetUrl, { ...init, headers });
-  } catch {
+  } catch (err) {
+    console.error('[Nestwise API connection error]', targetUrl, err);
+    const originHint =
+      typeof window !== 'undefined' ? ` (origin: ${window.location.origin})` : '';
     throw new ApiError(
-      'Unable to reach the Nestwise backend API. Ensure the backend server is running and VITE_API_URL is configured if deployed separately.',
+      API_BASE_URL
+        ? `Unable to reach Nestwise backend at ${API_BASE_URL}. If Render just woke up, wait a few seconds and retry, and verify FRONTEND_ORIGIN allows ${originHint || 'your Vercel URL'}.`
+        : 'Unable to reach Nestwise backend API. Set VITE_API_URL to your Render backend URL in Vercel and redeploy.',
       0
     );
   }

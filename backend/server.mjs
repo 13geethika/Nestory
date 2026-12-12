@@ -25,13 +25,24 @@ const DIST_DIR = path.resolve(__dirname, '..', 'frontend', 'dist');
 
 function resolveCorsOrigin(reqOrigin) {
   const configured = (process.env.FRONTEND_ORIGIN || '*').trim();
-  if (!configured || configured === '*') return '*';
+  if (!configured || configured === '*' || configured === 'https://your-app.vercel.app') {
+    return '*';
+  }
+  const normalizedReqOrigin = reqOrigin ? reqOrigin.replace(/\/+$/, '') : '';
   const allowed = configured
     .split(',')
-    .map((s) => s.trim().replace(/\/+$/, ''))
+    .map((s) => s.trim().replace(/^["']|["']$/g, '').replace(/\/+$/, ''))
     .filter(Boolean);
-  if (reqOrigin && allowed.includes(reqOrigin.replace(/\/+$/, ''))) {
-    return reqOrigin;
+
+  if (allowed.includes('*')) return '*';
+  if (normalizedReqOrigin) {
+    for (const pattern of allowed) {
+      if (pattern === normalizedReqOrigin) return reqOrigin;
+      if (pattern.startsWith('https://*.') && normalizedReqOrigin.startsWith('https://')) {
+        const suffix = pattern.slice('https://*'.length);
+        if (normalizedReqOrigin.endsWith(suffix)) return reqOrigin;
+      }
+    }
   }
   return allowed[0] || '*';
 }
@@ -97,18 +108,27 @@ function readJsonBody(req, maxBytes = 1_048_576) {
   });
 }
 
-function getEffectiveCurrency(db, user, scope, householdId) {
+async function getEffectiveCurrency(db, user, scope, householdId) {
   if (scope === 'household' && householdId) {
-    const hh = db.prepare('SELECT currency FROM households WHERE id = ?').get(householdId);
-    if (hh?.currency) return hh.currency;
+    const { rows } = await db.query('SELECT currency FROM households WHERE id = $1', [householdId]);
+    if (rows[0]?.currency) return rows[0].currency;
   }
   return user.preferred_currency || 'CAD';
 }
 
 function serveStaticFile(res, urlPathname) {
   if (!fs.existsSync(DIST_DIR)) {
+    if (urlPathname === '/' || urlPathname === '/healthz') {
+      sendJson(res, 200, {
+        ok: true,
+        service: 'nestwise-backend',
+        database: 'postgresql',
+        endpoints: ['/api/health', '/api/auth/register', '/api/auth/login'],
+      });
+      return;
+    }
     sendJson(res, 404, {
-      error: 'Frontend build not found. Run Vite dev server (`npm run dev:full`) or `npm run build`.',
+      error: 'Frontend is hosted separately. API routes live under /api/*.',
     });
     return;
   }
@@ -116,7 +136,11 @@ function serveStaticFile(res, urlPathname) {
   const safePath = path.normalize(urlPathname === '/' ? '/index.html' : urlPathname);
   let targetFile = path.join(DIST_DIR, safePath);
 
-  if (!targetFile.startsWith(DIST_DIR) || !fs.existsSync(targetFile) || fs.statSync(targetFile).isDirectory()) {
+  if (
+    !targetFile.startsWith(DIST_DIR) ||
+    !fs.existsSync(targetFile) ||
+    fs.statSync(targetFile).isDirectory()
+  ) {
     targetFile = path.join(DIST_DIR, 'index.html');
   }
 
@@ -126,7 +150,11 @@ function serveStaticFile(res, urlPathname) {
   fs.createReadStream(targetFile).pipe(res);
 }
 
-export function createAppServer(db = initDatabase()) {
+export function createAppServer(db) {
+  if (!db || typeof db.query !== 'function') {
+    throw new Error('createAppServer requires an initialized PostgreSQL Pool.');
+  }
+
   const startedAt = Date.now();
 
   const server = http.createServer(async (req, res) => {
@@ -135,6 +163,7 @@ export function createAppServer(db = initDatabase()) {
     res.setHeader('Vary', 'Origin');
     res.setHeader('Access-Control-Allow-Methods', 'GET,POST,PUT,PATCH,DELETE,OPTIONS');
     res.setHeader('Access-Control-Allow-Headers', 'Content-Type, Authorization');
+    res.setHeader('Access-Control-Max-Age', '86400');
 
     if (req.method === 'OPTIONS') {
       res.writeHead(204);
@@ -153,11 +182,25 @@ export function createAppServer(db = initDatabase()) {
     try {
       // Health check
       if (req.method === 'GET' && pathname === '/api/health') {
-        sendJson(res, 200, {
-          ok: true,
-          database: 'sqlite',
-          uptimeSeconds: Math.round((Date.now() - startedAt) / 1000),
-        });
+        try {
+          const { rows } = await db.query('SELECT COUNT(*)::int AS cnt FROM users');
+          const usersCount = rows[0]?.cnt ?? 0;
+          sendJson(res, 200, {
+            ok: true,
+            database: 'postgresql',
+            connected: true,
+            usersCount,
+            uptimeSeconds: Math.round((Date.now() - startedAt) / 1000),
+          });
+        } catch {
+          sendJson(res, 503, {
+            ok: false,
+            database: 'postgresql',
+            connected: false,
+            error: 'Database connection check failed.',
+            uptimeSeconds: Math.round((Date.now() - startedAt) / 1000),
+          });
+        }
         return;
       }
 
@@ -165,21 +208,22 @@ export function createAppServer(db = initDatabase()) {
       const invPreviewMatch = pathname.match(/^\/api\/invitations\/([^/]+)\/preview$/);
       if (req.method === 'GET' && invPreviewMatch) {
         const invId = decodeURIComponent(invPreviewMatch[1]);
-        const row = db
-          .prepare(
-            `SELECT i.id, i.household_id, i.email, i.role, i.status, hh.name AS household_name
-             FROM invitations i
-             JOIN households hh ON hh.id = i.household_id
-             WHERE i.id = ?`
-          )
-          .get(invId);
+        const { rows } = await db.query(
+          `SELECT i.id, i.household_id, i.email, i.role, i.status, hh.name AS household_name
+           FROM invitations i
+           JOIN households hh ON hh.id = i.household_id
+           WHERE i.id = $1`,
+          [invId]
+        );
+        const row = rows[0];
         if (!row) {
           sendJson(res, 404, { error: 'This invitation link is invalid or has been revoked.' });
           return;
         }
-        const existingUser = db
-          .prepare('SELECT id FROM users WHERE LOWER(email) = LOWER(?)')
-          .get(row.email);
+        const { rows: existingUsers } = await db.query(
+          'SELECT id FROM users WHERE LOWER(email) = LOWER($1)',
+          [row.email]
+        );
         sendJson(res, 200, {
           invitation: {
             id: row.id,
@@ -188,7 +232,7 @@ export function createAppServer(db = initDatabase()) {
             email: row.email,
             role: row.role,
             status: row.status,
-            hasAccount: Boolean(existingUser),
+            hasAccount: existingUsers.length > 0,
           },
         });
         return;
@@ -216,8 +260,11 @@ export function createAppServer(db = initDatabase()) {
           return;
         }
 
-        const existing = db.prepare('SELECT id FROM users WHERE LOWER(email) = LOWER(?)').get(email);
-        if (existing) {
+        const { rows: existing } = await db.query(
+          'SELECT id FROM users WHERE LOWER(email) = LOWER($1)',
+          [email]
+        );
+        if (existing.length > 0) {
           sendJson(res, 409, { error: 'An account with this email already exists.' });
           return;
         }
@@ -226,24 +273,25 @@ export function createAppServer(db = initDatabase()) {
         const userId = `usr-${crypto.randomUUID()}`;
         const nowIso = new Date().toISOString();
 
-        db.prepare(
+        await db.query(
           `INSERT INTO users (id, name, first_name, initials, email, password_hash, preferred_currency, language, theme, overview_widgets_json, created_at)
-           VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'system', ?, ?)`
-        ).run(
-          userId,
-          name,
-          firstName,
-          initials,
-          email,
-          hashPassword(password),
-          currency,
-          language,
-          JSON.stringify(DEFAULT_OVERVIEW_WIDGETS),
-          nowIso
+           VALUES ($1, $2, $3, $4, $5, $6, $7, $8, 'system', $9, $10)`,
+          [
+            userId,
+            name,
+            firstName,
+            initials,
+            email,
+            hashPassword(password),
+            currency,
+            language,
+            JSON.stringify(DEFAULT_OVERVIEW_WIDGETS),
+            nowIso,
+          ]
         );
 
-        const token = createSession(db, userId);
-        const bootstrap = buildBootstrapPayload(db, userId);
+        const token = await createSession(db, userId);
+        const bootstrap = await buildBootstrapPayload(db, userId);
         sendJson(res, 201, { token, bootstrap });
         return;
       }
@@ -254,17 +302,34 @@ export function createAppServer(db = initDatabase()) {
         const email = String(body.email ?? '').trim().toLowerCase();
         const password = String(body.password ?? '');
 
-        const userRow = db
-          .prepare('SELECT id, password_hash FROM users WHERE LOWER(email) = LOWER(?)')
-          .get(email);
+        const { rows: userRows } = await db.query(
+          'SELECT id, password_hash FROM users WHERE LOWER(email) = LOWER($1)',
+          [email]
+        );
+        const userRow = userRows[0];
 
-        if (!userRow || !verifyPassword(password, userRow.password_hash)) {
-          sendJson(res, 401, { error: 'Invalid email or password.' });
+        if (!userRow) {
+          const { rows: countRows } = await db.query('SELECT COUNT(*)::int AS cnt FROM users');
+          const totalUsers = countRows[0]?.cnt ?? 0;
+          if (totalUsers === 0) {
+            sendJson(res, 401, {
+              error: 'No accounts exist in the database yet. Please create a new account.',
+            });
+            return;
+          }
+          sendJson(res, 401, {
+            error: `No account found for "${email}". Switch to Create account to register.`,
+          });
           return;
         }
 
-        const token = createSession(db, userRow.id);
-        const bootstrap = buildBootstrapPayload(db, userRow.id);
+        if (!verifyPassword(password, userRow.password_hash)) {
+          sendJson(res, 401, { error: 'Incorrect password. Please try again.' });
+          return;
+        }
+
+        const token = await createSession(db, userRow.id);
+        const bootstrap = await buildBootstrapPayload(db, userRow.id);
         sendJson(res, 200, { token, bootstrap });
         return;
       }
@@ -272,13 +337,13 @@ export function createAppServer(db = initDatabase()) {
       // Auth: Logout
       if (req.method === 'POST' && pathname === '/api/auth/logout') {
         const token = extractBearerToken(req);
-        deleteSession(db, token);
+        await deleteSession(db, token);
         sendJson(res, 200, { ok: true });
         return;
       }
 
       // Protected routes require valid session
-      const sessionUser = resolveSessionUser(db, req);
+      const sessionUser = await resolveSessionUser(db, req);
       if (!sessionUser) {
         sendJson(res, 401, { error: 'Authentication required. Please sign in.' });
         return;
@@ -286,7 +351,7 @@ export function createAppServer(db = initDatabase()) {
 
       // GET /api/bootstrap
       if (req.method === 'GET' && pathname === '/api/bootstrap') {
-        sendJson(res, 200, { bootstrap: buildBootstrapPayload(db, sessionUser.id) });
+        sendJson(res, 200, { bootstrap: await buildBootstrapPayload(db, sessionUser.id) });
         return;
       }
 
@@ -312,26 +377,27 @@ export function createAppServer(db = initDatabase()) {
           ? JSON.stringify(body.overviewWidgets)
           : sessionUser.overview_widgets_json;
 
-        runInTransaction(db, () => {
-          db.prepare(
+        await runInTransaction(db, async (client) => {
+          await client.query(
             `UPDATE users
-             SET name = ?, first_name = ?, initials = ?, language = ?, preferred_currency = ?, theme = ?, overview_widgets_json = ?
-             WHERE id = ?`
-          ).run(name, firstName, initials, language, preferredCurrency, theme, widgetsJson, sessionUser.id);
+             SET name = $1, first_name = $2, initials = $3, language = $4, preferred_currency = $5, theme = $6, overview_widgets_json = $7
+             WHERE id = $8`,
+            [name, firstName, initials, language, preferredCurrency, theme, widgetsJson, sessionUser.id]
+          );
 
           if (firstName !== sessionUser.first_name) {
-            db.prepare('UPDATE transactions SET payer_name = ? WHERE payer_id = ?').run(
+            await client.query('UPDATE transactions SET payer_name = $1 WHERE payer_id = $2', [
               firstName,
-              sessionUser.id
-            );
-            db.prepare('UPDATE goal_contributions SET member_name = ? WHERE member_id = ?').run(
+              sessionUser.id,
+            ]);
+            await client.query('UPDATE goal_contributions SET member_name = $1 WHERE member_id = $2', [
               firstName,
-              sessionUser.id
-            );
+              sessionUser.id,
+            ]);
           }
         });
 
-        sendJson(res, 200, { bootstrap: buildBootstrapPayload(db, sessionUser.id) });
+        sendJson(res, 200, { bootstrap: await buildBootstrapPayload(db, sessionUser.id) });
         return;
       }
 
@@ -359,7 +425,7 @@ export function createAppServer(db = initDatabase()) {
           sendJson(res, 400, { error: 'Valid occurrence date (YYYY-MM-DD) is required.' });
           return;
         }
-        if (visibility === 'shared' && !isUserHouseholdMember(db, householdId, sessionUser.id)) {
+        if (visibility === 'shared' && !(await isUserHouseholdMember(db, householdId, sessionUser.id))) {
           sendJson(res, 403, { error: 'You are not a member of the selected group.' });
           return;
         }
@@ -368,65 +434,75 @@ export function createAppServer(db = initDatabase()) {
         const nowIso = new Date().toISOString();
         let contribId = null;
 
-        runInTransaction(db, () => {
+        await runInTransaction(db, async (client) => {
           if (kind === 'goal_contribution' && body.linkedGoalId) {
-            const goal = db
-              .prepare('SELECT id, scope, household_id, owner_id FROM savings_goals WHERE id = ?')
-              .get(body.linkedGoalId);
+            const { rows: goalRows } = await client.query(
+              'SELECT id, scope, household_id, owner_id FROM savings_goals WHERE id = $1',
+              [body.linkedGoalId]
+            );
+            const goal = goalRows[0];
             if (!goal) {
               throw Object.assign(new Error('Selected savings goal not found.'), { statusCode: 404 });
             }
             const allowedGoal =
               goal.owner_id === sessionUser.id ||
-              (goal.scope === 'household' && isUserHouseholdMember(db, goal.household_id, sessionUser.id));
+              (goal.scope === 'household' &&
+                (await isUserHouseholdMember(client, goal.household_id, sessionUser.id)));
             if (!allowedGoal) {
               throw Object.assign(new Error('Access denied to linked goal.'), { statusCode: 403 });
             }
 
             contribId = `gc-${crypto.randomUUID()}`;
-            db.prepare(
+            await client.query(
               `INSERT INTO goal_contributions (id, goal_id, member_id, member_name, amount, date_iso, note, linked_transaction_id, created_at)
-               VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`
-            ).run(
-              contribId,
-              goal.id,
-              sessionUser.id,
-              sessionUser.first_name,
-              amount,
-              occurredOn,
-              body.note ? String(body.note) : null,
-              txId,
-              nowIso
+               VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)`,
+              [
+                contribId,
+                goal.id,
+                sessionUser.id,
+                sessionUser.first_name,
+                amount,
+                occurredOn,
+                body.note ? String(body.note) : null,
+                txId,
+                nowIso,
+              ]
             );
           }
 
-          db.prepare(
+          await client.query(
             `INSERT INTO transactions
               (id, household_id, month_key, occurred_on, title, category, kind, visibility, payer_id, payer_name, amount, payment_method, recurring, note, linked_goal_id, linked_contribution_id, created_at)
-             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
-          ).run(
-            txId,
-            householdId,
-            monthKey,
-            occurredOn,
-            title,
-            category,
-            kind,
-            visibility,
-            sessionUser.id,
-            sessionUser.first_name,
-            amount,
-            body.paymentMethod ? String(body.paymentMethod) : null,
-            body.recurring ? String(body.recurring) : null,
-            body.note ? String(body.note) : null,
-            body.linkedGoalId || null,
-            contribId,
-            nowIso
+             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17)`,
+            [
+              txId,
+              householdId,
+              monthKey,
+              occurredOn,
+              title,
+              category,
+              kind,
+              visibility,
+              sessionUser.id,
+              sessionUser.first_name,
+              amount,
+              body.paymentMethod ? String(body.paymentMethod) : null,
+              body.recurring ? String(body.recurring) : null,
+              body.note ? String(body.note) : null,
+              body.linkedGoalId || null,
+              contribId,
+              nowIso,
+            ]
           );
 
-          const currency = getEffectiveCurrency(db, sessionUser, visibility === 'shared' ? 'household' : 'personal', householdId);
+          const currency = await getEffectiveCurrency(
+            client,
+            sessionUser,
+            visibility === 'shared' ? 'household' : 'personal',
+            householdId
+          );
           if (kind === 'expense') {
-            evaluateServerBudgetAlerts(db, {
+            await evaluateServerBudgetAlerts(client, {
               userId: sessionUser.id,
               scope: visibility === 'shared' ? 'household' : 'personal',
               householdId,
@@ -434,7 +510,7 @@ export function createAppServer(db = initDatabase()) {
               currency,
             });
           } else if (kind === 'goal_contribution' && body.linkedGoalId) {
-            evaluateServerGoalCompletion(db, {
+            await evaluateServerGoalCompletion(client, {
               goalId: body.linkedGoalId,
               actorUserId: sessionUser.id,
               currency,
@@ -442,7 +518,7 @@ export function createAppServer(db = initDatabase()) {
           }
         });
 
-        sendJson(res, 201, { txId, bootstrap: buildBootstrapPayload(db, sessionUser.id) });
+        sendJson(res, 201, { txId, bootstrap: await buildBootstrapPayload(db, sessionUser.id) });
         return;
       }
 
@@ -456,55 +532,60 @@ export function createAppServer(db = initDatabase()) {
           return;
         }
         const nowIso = new Date().toISOString();
-        runInTransaction(db, () => {
-          db.prepare(
-            `INSERT OR IGNORE INTO transactions
+        await runInTransaction(db, async (client) => {
+          await client.query(
+            `INSERT INTO transactions
               (id, household_id, month_key, occurred_on, title, category, kind, visibility, payer_id, payer_name, amount, payment_method, recurring, note, linked_goal_id, linked_contribution_id, created_at)
-             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
-          ).run(
-            tx.id,
-            tx.householdId || null,
-            tx.monthKey,
-            tx.occurredOn,
-            tx.title,
-            tx.category,
-            tx.kind,
-            tx.visibility,
-            sessionUser.id,
-            tx.payerName || sessionUser.first_name,
-            Number(tx.amount),
-            tx.paymentMethod || null,
-            tx.recurring || null,
-            tx.note || null,
-            tx.linkedGoalId || null,
-            tx.linkedContributionId || null,
-            nowIso
+             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17)
+             ON CONFLICT (id) DO NOTHING`,
+            [
+              tx.id,
+              tx.householdId || null,
+              tx.monthKey,
+              tx.occurredOn,
+              tx.title,
+              tx.category,
+              tx.kind,
+              tx.visibility,
+              sessionUser.id,
+              tx.payerName || sessionUser.first_name,
+              Number(tx.amount),
+              tx.paymentMethod || null,
+              tx.recurring || null,
+              tx.note || null,
+              tx.linkedGoalId || null,
+              tx.linkedContributionId || null,
+              nowIso,
+            ]
           );
 
           if (contrib && tx.linkedGoalId) {
-            const goalExists = db
-              .prepare('SELECT id FROM savings_goals WHERE id = ?')
-              .get(tx.linkedGoalId);
-            if (goalExists) {
-              db.prepare(
-                `INSERT OR IGNORE INTO goal_contributions (id, goal_id, member_id, member_name, amount, date_iso, note, linked_transaction_id, created_at)
-                 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`
-              ).run(
-                contrib.id,
-                tx.linkedGoalId,
-                contrib.memberId || sessionUser.id,
-                contrib.memberName || sessionUser.first_name,
-                Number(contrib.amount),
-                contrib.dateIso,
-                contrib.note || null,
-                tx.id,
-                nowIso
+            const { rows: goalExists } = await client.query(
+              'SELECT id FROM savings_goals WHERE id = $1',
+              [tx.linkedGoalId]
+            );
+            if (goalExists.length > 0) {
+              await client.query(
+                `INSERT INTO goal_contributions (id, goal_id, member_id, member_name, amount, date_iso, note, linked_transaction_id, created_at)
+                 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
+                 ON CONFLICT (id) DO NOTHING`,
+                [
+                  contrib.id,
+                  tx.linkedGoalId,
+                  contrib.memberId || sessionUser.id,
+                  contrib.memberName || sessionUser.first_name,
+                  Number(contrib.amount),
+                  contrib.dateIso,
+                  contrib.note || null,
+                  tx.id,
+                  nowIso,
+                ]
               );
             }
           }
         });
 
-        sendJson(res, 200, { bootstrap: buildBootstrapPayload(db, sessionUser.id) });
+        sendJson(res, 200, { bootstrap: await buildBootstrapPayload(db, sessionUser.id) });
         return;
       }
 
@@ -512,7 +593,8 @@ export function createAppServer(db = initDatabase()) {
       const txMatch = pathname.match(/^\/api\/transactions\/([^/]+)$/);
       if (req.method === 'PUT' && txMatch) {
         const txId = decodeURIComponent(txMatch[1]);
-        const prevTx = db.prepare('SELECT * FROM transactions WHERE id = ?').get(txId);
+        const { rows: prevRows } = await db.query('SELECT * FROM transactions WHERE id = $1', [txId]);
+        const prevTx = prevRows[0];
         if (!prevTx) {
           sendJson(res, 404, { error: 'Transaction not found.' });
           return;
@@ -540,86 +622,97 @@ export function createAppServer(db = initDatabase()) {
           sendJson(res, 400, { error: 'Amount must be greater than zero.' });
           return;
         }
-        if (visibility === 'shared' && !isUserHouseholdMember(db, householdId, sessionUser.id)) {
+        if (visibility === 'shared' && !(await isUserHouseholdMember(db, householdId, sessionUser.id))) {
           sendJson(res, 403, { error: 'You are not a member of the selected group.' });
           return;
         }
 
         const nowIso = new Date().toISOString();
 
-        runInTransaction(db, () => {
+        await runInTransaction(db, async (client) => {
           let nextContribId = prevTx.linked_contribution_id;
 
           if (prevTx.linked_goal_id && prevTx.linked_contribution_id) {
             if (kind === 'goal_contribution' && body.linkedGoalId === prevTx.linked_goal_id) {
-              db.prepare(
-                'UPDATE goal_contributions SET amount = ?, date_iso = ?, note = ? WHERE id = ?'
-              ).run(amount, occurredOn, body.note ? String(body.note) : null, prevTx.linked_contribution_id);
+              await client.query(
+                'UPDATE goal_contributions SET amount = $1, date_iso = $2, note = $3 WHERE id = $4',
+                [amount, occurredOn, body.note ? String(body.note) : null, prevTx.linked_contribution_id]
+              );
             } else {
-              db.prepare('DELETE FROM goal_contributions WHERE id = ?').run(prevTx.linked_contribution_id);
+              await client.query('DELETE FROM goal_contributions WHERE id = $1', [
+                prevTx.linked_contribution_id,
+              ]);
               nextContribId = null;
               if (kind === 'goal_contribution' && body.linkedGoalId) {
                 nextContribId = `gc-${crypto.randomUUID()}`;
-                db.prepare(
+                await client.query(
                   `INSERT INTO goal_contributions (id, goal_id, member_id, member_name, amount, date_iso, note, linked_transaction_id, created_at)
-                   VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`
-                ).run(
-                  nextContribId,
-                  body.linkedGoalId,
-                  sessionUser.id,
-                  sessionUser.first_name,
-                  amount,
-                  occurredOn,
-                  body.note ? String(body.note) : null,
-                  txId,
-                  nowIso
+                   VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)`,
+                  [
+                    nextContribId,
+                    body.linkedGoalId,
+                    sessionUser.id,
+                    sessionUser.first_name,
+                    amount,
+                    occurredOn,
+                    body.note ? String(body.note) : null,
+                    txId,
+                    nowIso,
+                  ]
                 );
               }
             }
           } else if (kind === 'goal_contribution' && body.linkedGoalId) {
             nextContribId = `gc-${crypto.randomUUID()}`;
-            db.prepare(
+            await client.query(
               `INSERT INTO goal_contributions (id, goal_id, member_id, member_name, amount, date_iso, note, linked_transaction_id, created_at)
-               VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`
-            ).run(
-              nextContribId,
-              body.linkedGoalId,
-              sessionUser.id,
-              sessionUser.first_name,
-              amount,
-              occurredOn,
-              body.note ? String(body.note) : null,
-              txId,
-              nowIso
+               VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)`,
+              [
+                nextContribId,
+                body.linkedGoalId,
+                sessionUser.id,
+                sessionUser.first_name,
+                amount,
+                occurredOn,
+                body.note ? String(body.note) : null,
+                txId,
+                nowIso,
+              ]
             );
           }
 
-          db.prepare(
+          await client.query(
             `UPDATE transactions
-             SET household_id = ?, month_key = ?, occurred_on = ?, title = ?, category = ?, kind = ?,
-                 visibility = ?, amount = ?, payment_method = ?, recurring = ?, note = ?,
-                 linked_goal_id = ?, linked_contribution_id = ?
-             WHERE id = ?`
-          ).run(
-            householdId,
-            monthKey,
-            occurredOn,
-            title,
-            category,
-            kind,
-            visibility,
-            amount,
-            body.paymentMethod ? String(body.paymentMethod) : null,
-            body.recurring ? String(body.recurring) : null,
-            body.note ? String(body.note) : null,
-            kind === 'goal_contribution' ? body.linkedGoalId || null : null,
-            nextContribId,
-            txId
+             SET household_id = $1, month_key = $2, occurred_on = $3, title = $4, category = $5, kind = $6,
+                 visibility = $7, amount = $8, payment_method = $9, recurring = $10, note = $11,
+                 linked_goal_id = $12, linked_contribution_id = $13
+             WHERE id = $14`,
+            [
+              householdId,
+              monthKey,
+              occurredOn,
+              title,
+              category,
+              kind,
+              visibility,
+              amount,
+              body.paymentMethod ? String(body.paymentMethod) : null,
+              body.recurring ? String(body.recurring) : null,
+              body.note ? String(body.note) : null,
+              kind === 'goal_contribution' ? body.linkedGoalId || null : null,
+              nextContribId,
+              txId,
+            ]
           );
 
-          const currency = getEffectiveCurrency(db, sessionUser, visibility === 'shared' ? 'household' : 'personal', householdId);
+          const currency = await getEffectiveCurrency(
+            client,
+            sessionUser,
+            visibility === 'shared' ? 'household' : 'personal',
+            householdId
+          );
           if (kind === 'expense') {
-            evaluateServerBudgetAlerts(db, {
+            await evaluateServerBudgetAlerts(client, {
               userId: sessionUser.id,
               scope: visibility === 'shared' ? 'household' : 'personal',
               householdId,
@@ -627,7 +720,7 @@ export function createAppServer(db = initDatabase()) {
               currency,
             });
           } else if (kind === 'goal_contribution' && body.linkedGoalId) {
-            evaluateServerGoalCompletion(db, {
+            await evaluateServerGoalCompletion(client, {
               goalId: body.linkedGoalId,
               actorUserId: sessionUser.id,
               currency,
@@ -635,7 +728,7 @@ export function createAppServer(db = initDatabase()) {
           }
         });
 
-        sendJson(res, 200, { bootstrap: buildBootstrapPayload(db, sessionUser.id) });
+        sendJson(res, 200, { bootstrap: await buildBootstrapPayload(db, sessionUser.id) });
         return;
       }
 
@@ -643,7 +736,8 @@ export function createAppServer(db = initDatabase()) {
       const txVisMatch = pathname.match(/^\/api\/transactions\/([^/]+)\/visibility$/);
       if (req.method === 'PATCH' && txVisMatch) {
         const txId = decodeURIComponent(txVisMatch[1]);
-        const prevTx = db.prepare('SELECT * FROM transactions WHERE id = ?').get(txId);
+        const { rows: prevRows } = await db.query('SELECT * FROM transactions WHERE id = $1', [txId]);
+        const prevTx = prevRows[0];
         if (!prevTx) {
           sendJson(res, 404, { error: 'Transaction not found.' });
           return;
@@ -656,25 +750,26 @@ export function createAppServer(db = initDatabase()) {
         const body = await readJsonBody(req);
         const visibility = body.visibility === 'shared' ? 'shared' : 'personal';
         const householdId = visibility === 'shared' ? body.householdId || null : null;
-        if (visibility === 'shared' && !isUserHouseholdMember(db, householdId, sessionUser.id)) {
+        if (visibility === 'shared' && !(await isUserHouseholdMember(db, householdId, sessionUser.id))) {
           sendJson(res, 403, { error: 'You are not a member of the target group.' });
           return;
         }
 
-        db.prepare('UPDATE transactions SET visibility = ?, household_id = ? WHERE id = ?').run(
+        await db.query('UPDATE transactions SET visibility = $1, household_id = $2 WHERE id = $3', [
           visibility,
           householdId,
-          txId
-        );
+          txId,
+        ]);
 
-        sendJson(res, 200, { bootstrap: buildBootstrapPayload(db, sessionUser.id) });
+        sendJson(res, 200, { bootstrap: await buildBootstrapPayload(db, sessionUser.id) });
         return;
       }
 
       // DELETE /api/transactions/:id
       if (req.method === 'DELETE' && txMatch) {
         const txId = decodeURIComponent(txMatch[1]);
-        const prevTx = db.prepare('SELECT * FROM transactions WHERE id = ?').get(txId);
+        const { rows: prevRows } = await db.query('SELECT * FROM transactions WHERE id = $1', [txId]);
+        const prevTx = prevRows[0];
         if (!prevTx) {
           sendJson(res, 404, { error: 'Transaction not found.' });
           return;
@@ -684,14 +779,16 @@ export function createAppServer(db = initDatabase()) {
           return;
         }
 
-        runInTransaction(db, () => {
+        await runInTransaction(db, async (client) => {
           if (prevTx.linked_contribution_id) {
-            db.prepare('DELETE FROM goal_contributions WHERE id = ?').run(prevTx.linked_contribution_id);
+            await client.query('DELETE FROM goal_contributions WHERE id = $1', [
+              prevTx.linked_contribution_id,
+            ]);
           }
-          db.prepare('DELETE FROM transactions WHERE id = ?').run(txId);
+          await client.query('DELETE FROM transactions WHERE id = $1', [txId]);
         });
 
-        sendJson(res, 200, { bootstrap: buildBootstrapPayload(db, sessionUser.id) });
+        sendJson(res, 200, { bootstrap: await buildBootstrapPayload(db, sessionUser.id) });
         return;
       }
 
@@ -702,38 +799,40 @@ export function createAppServer(db = initDatabase()) {
         const limitAmount = Math.round(Number(body.limitAmount));
         const scope = body.scope === 'household' ? 'household' : 'personal';
         const householdId = scope === 'household' ? body.householdId || null : null;
-        const alertThresholds = Array.isArray(body.alertThresholds) && body.alertThresholds.length > 0
-          ? body.alertThresholds
-          : [80, 90, 100];
+        const alertThresholds =
+          Array.isArray(body.alertThresholds) && body.alertThresholds.length > 0
+            ? body.alertThresholds
+            : [80, 90, 100];
 
         if (!category || !Number.isFinite(limitAmount) || limitAmount <= 0) {
           sendJson(res, 400, { error: 'Category and positive budget limit are required.' });
           return;
         }
-        if (scope === 'household' && !isUserHouseholdMember(db, householdId, sessionUser.id)) {
+        if (scope === 'household' && !(await isUserHouseholdMember(db, householdId, sessionUser.id))) {
           sendJson(res, 403, { error: 'You are not a member of the target group.' });
           return;
         }
 
         const budgetId = `bp-${crypto.randomUUID()}`;
         const nowIso = new Date().toISOString();
-        db.prepare(
+        await db.query(
           `INSERT INTO budget_plans (id, household_id, owner_id, scope, category, limit_amount, alert_thresholds_json, created_at)
-           VALUES (?, ?, ?, ?, ?, ?, ?, ?)`
-        ).run(
-          budgetId,
-          householdId,
-          sessionUser.id,
-          scope,
-          category,
-          limitAmount,
-          JSON.stringify(alertThresholds),
-          nowIso
+           VALUES ($1, $2, $3, $4, $5, $6, $7, $8)`,
+          [
+            budgetId,
+            householdId,
+            sessionUser.id,
+            scope,
+            category,
+            limitAmount,
+            JSON.stringify(alertThresholds),
+            nowIso,
+          ]
         );
 
         if (body.monthKey) {
-          const currency = getEffectiveCurrency(db, sessionUser, scope, householdId);
-          evaluateServerBudgetAlerts(db, {
+          const currency = await getEffectiveCurrency(db, sessionUser, scope, householdId);
+          await evaluateServerBudgetAlerts(db, {
             userId: sessionUser.id,
             scope,
             householdId,
@@ -742,7 +841,7 @@ export function createAppServer(db = initDatabase()) {
           });
         }
 
-        sendJson(res, 201, { budgetId, bootstrap: buildBootstrapPayload(db, sessionUser.id) });
+        sendJson(res, 201, { budgetId, bootstrap: await buildBootstrapPayload(db, sessionUser.id) });
         return;
       }
 
@@ -750,14 +849,19 @@ export function createAppServer(db = initDatabase()) {
       const budgetMatch = pathname.match(/^\/api\/budgets\/([^/]+)$/);
       if (req.method === 'PUT' && budgetMatch) {
         const budgetId = decodeURIComponent(budgetMatch[1]);
-        const prev = db.prepare('SELECT * FROM budget_plans WHERE id = ?').get(budgetId);
+        const { rows: prevRows } = await db.query('SELECT * FROM budget_plans WHERE id = $1', [
+          budgetId,
+        ]);
+        const prev = prevRows[0];
         if (!prev) {
           sendJson(res, 404, { error: 'Budget not found.' });
           return;
         }
         const canEdit =
           prev.owner_id === sessionUser.id ||
-          (prev.scope === 'household' && !prev.owner_id && isUserHouseholdMember(db, prev.household_id, sessionUser.id));
+          (prev.scope === 'household' &&
+            !prev.owner_id &&
+            (await isUserHouseholdMember(db, prev.household_id, sessionUser.id)));
         if (!canEdit) {
           sendJson(res, 403, { error: 'Permission denied to edit this budget.' });
           return;
@@ -772,28 +876,29 @@ export function createAppServer(db = initDatabase()) {
           ? body.alertThresholds
           : JSON.parse(prev.alert_thresholds_json || '[80,90,100]');
 
-        if (scope === 'household' && !isUserHouseholdMember(db, householdId, sessionUser.id)) {
+        if (scope === 'household' && !(await isUserHouseholdMember(db, householdId, sessionUser.id))) {
           sendJson(res, 403, { error: 'You are not a member of the target group.' });
           return;
         }
 
-        db.prepare(
+        await db.query(
           `UPDATE budget_plans
-           SET category = ?, limit_amount = ?, alert_thresholds_json = ?, scope = ?, household_id = ?, owner_id = ?
-           WHERE id = ?`
-        ).run(
-          category,
-          limitAmount,
-          JSON.stringify(alertThresholds),
-          scope,
-          householdId,
-          prev.owner_id || sessionUser.id,
-          budgetId
+           SET category = $1, limit_amount = $2, alert_thresholds_json = $3, scope = $4, household_id = $5, owner_id = $6
+           WHERE id = $7`,
+          [
+            category,
+            limitAmount,
+            JSON.stringify(alertThresholds),
+            scope,
+            householdId,
+            prev.owner_id || sessionUser.id,
+            budgetId,
+          ]
         );
 
         if (body.monthKey) {
-          const currency = getEffectiveCurrency(db, sessionUser, scope, householdId);
-          evaluateServerBudgetAlerts(db, {
+          const currency = await getEffectiveCurrency(db, sessionUser, scope, householdId);
+          await evaluateServerBudgetAlerts(db, {
             userId: sessionUser.id,
             scope,
             householdId,
@@ -802,27 +907,31 @@ export function createAppServer(db = initDatabase()) {
           });
         }
 
-        sendJson(res, 200, { bootstrap: buildBootstrapPayload(db, sessionUser.id) });
+        sendJson(res, 200, { bootstrap: await buildBootstrapPayload(db, sessionUser.id) });
         return;
       }
 
       // DELETE /api/budgets/:id
       if (req.method === 'DELETE' && budgetMatch) {
         const budgetId = decodeURIComponent(budgetMatch[1]);
-        const prev = db.prepare('SELECT * FROM budget_plans WHERE id = ?').get(budgetId);
+        const { rows: prevRows } = await db.query('SELECT * FROM budget_plans WHERE id = $1', [
+          budgetId,
+        ]);
+        const prev = prevRows[0];
         if (!prev) {
           sendJson(res, 404, { error: 'Budget not found.' });
           return;
         }
         const canDelete =
           prev.owner_id === sessionUser.id ||
-          (prev.scope === 'household' && isUserHouseholdMember(db, prev.household_id, sessionUser.id));
+          (prev.scope === 'household' &&
+            (await isUserHouseholdMember(db, prev.household_id, sessionUser.id)));
         if (!canDelete) {
           sendJson(res, 403, { error: 'Permission denied to delete this budget.' });
           return;
         }
-        db.prepare('DELETE FROM budget_plans WHERE id = ?').run(budgetId);
-        sendJson(res, 200, { bootstrap: buildBootstrapPayload(db, sessionUser.id) });
+        await db.query('DELETE FROM budget_plans WHERE id = $1', [budgetId]);
+        sendJson(res, 200, { bootstrap: await buildBootstrapPayload(db, sessionUser.id) });
         return;
       }
 
@@ -840,7 +949,7 @@ export function createAppServer(db = initDatabase()) {
           sendJson(res, 400, { error: 'Goal name and positive target amount are required.' });
           return;
         }
-        if (scope === 'household' && !isUserHouseholdMember(db, householdId, sessionUser.id)) {
+        if (scope === 'household' && !(await isUserHouseholdMember(db, householdId, sessionUser.id))) {
           sendJson(res, 403, { error: 'You are not a member of the target group.' });
           return;
         }
@@ -848,20 +957,21 @@ export function createAppServer(db = initDatabase()) {
         const goalId = `sg-${crypto.randomUUID()}`;
         const nowIso = new Date().toISOString();
 
-        runInTransaction(db, () => {
-          db.prepare(
+        await runInTransaction(db, async (client) => {
+          await client.query(
             `INSERT INTO savings_goals (id, household_id, owner_id, scope, title, target_amount, timeframe, target_date, created_at)
-             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`
-          ).run(
-            goalId,
-            householdId,
-            sessionUser.id,
-            scope,
-            title,
-            targetAmount,
-            timeframe,
-            targetDate || null,
-            nowIso
+             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)`,
+            [
+              goalId,
+              householdId,
+              sessionUser.id,
+              scope,
+              title,
+              targetAmount,
+              timeframe,
+              targetDate || null,
+              nowIso,
+            ]
           );
 
           const initialContribs = Array.isArray(body.contributions) ? body.contributions : [];
@@ -872,47 +982,49 @@ export function createAppServer(db = initDatabase()) {
             const txId = `tx-${crypto.randomUUID()}`;
             const dateIso = String(c.dateIso || nowIso.slice(0, 10));
 
-            db.prepare(
+            await client.query(
               `INSERT INTO goal_contributions (id, goal_id, member_id, member_name, amount, date_iso, note, linked_transaction_id, created_at)
-               VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`
-            ).run(
-              contribId,
-              goalId,
-              sessionUser.id,
-              sessionUser.first_name,
-              amt,
-              dateIso,
-              c.note || null,
-              txId,
-              nowIso
+               VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)`,
+              [
+                contribId,
+                goalId,
+                sessionUser.id,
+                sessionUser.first_name,
+                amt,
+                dateIso,
+                c.note || null,
+                txId,
+                nowIso,
+              ]
             );
 
-            db.prepare(
+            await client.query(
               `INSERT INTO transactions
                 (id, household_id, month_key, occurred_on, title, category, kind, visibility, payer_id, payer_name, amount, payment_method, note, linked_goal_id, linked_contribution_id, created_at)
-               VALUES (?, ?, ?, ?, ?, 'Goal contribution', 'goal_contribution', ?, ?, ?, ?, 'Bank transfer', ?, ?, ?, ?)`
-            ).run(
-              txId,
-              householdId,
-              dateIso.slice(0, 7),
-              dateIso,
-              title,
-              scope === 'household' ? 'shared' : 'personal',
-              sessionUser.id,
-              sessionUser.first_name,
-              amt,
-              c.note || null,
-              goalId,
-              contribId,
-              nowIso
+               VALUES ($1, $2, $3, $4, $5, 'Goal contribution', 'goal_contribution', $6, $7, $8, $9, 'Bank transfer', $10, $11, $12, $13)`,
+              [
+                txId,
+                householdId,
+                dateIso.slice(0, 7),
+                dateIso,
+                title,
+                scope === 'household' ? 'shared' : 'personal',
+                sessionUser.id,
+                sessionUser.first_name,
+                amt,
+                c.note || null,
+                goalId,
+                contribId,
+                nowIso,
+              ]
             );
           }
 
-          const currency = getEffectiveCurrency(db, sessionUser, scope, householdId);
-          evaluateServerGoalCompletion(db, { goalId, actorUserId: sessionUser.id, currency });
+          const currency = await getEffectiveCurrency(client, sessionUser, scope, householdId);
+          await evaluateServerGoalCompletion(client, { goalId, actorUserId: sessionUser.id, currency });
         });
 
-        const bootstrap = buildBootstrapPayload(db, sessionUser.id);
+        const bootstrap = await buildBootstrapPayload(db, sessionUser.id);
         const createdGoal = bootstrap.goals.find((g) => g.id === goalId) || null;
         sendJson(res, 201, { goalId, goal: createdGoal, bootstrap });
         return;
@@ -922,7 +1034,10 @@ export function createAppServer(db = initDatabase()) {
       const goalMatch = pathname.match(/^\/api\/goals\/([^/]+)$/);
       if (req.method === 'PUT' && goalMatch) {
         const goalId = decodeURIComponent(goalMatch[1]);
-        const prev = db.prepare('SELECT * FROM savings_goals WHERE id = ?').get(goalId);
+        const { rows: prevRows } = await db.query('SELECT * FROM savings_goals WHERE id = $1', [
+          goalId,
+        ]);
+        const prev = prevRows[0];
         if (!prev) {
           sendJson(res, 404, { error: 'Goal not found.' });
           return;
@@ -943,37 +1058,42 @@ export function createAppServer(db = initDatabase()) {
           sendJson(res, 400, { error: 'Goal title cannot be empty.' });
           return;
         }
-        if (scope === 'household' && !isUserHouseholdMember(db, householdId, sessionUser.id)) {
+        if (scope === 'household' && !(await isUserHouseholdMember(db, householdId, sessionUser.id))) {
           sendJson(res, 403, { error: 'You are not a member of the selected group.' });
           return;
         }
 
         const nextVis = scope === 'household' ? 'shared' : 'personal';
-        runInTransaction(db, () => {
-          db.prepare(
+        await runInTransaction(db, async (client) => {
+          await client.query(
             `UPDATE savings_goals
-             SET title = ?, target_amount = ?, target_date = ?, scope = ?, household_id = ?
-             WHERE id = ?`
-          ).run(title, targetAmount, targetDate, scope, householdId, goalId);
+             SET title = $1, target_amount = $2, target_date = $3, scope = $4, household_id = $5
+             WHERE id = $6`,
+            [title, targetAmount, targetDate, scope, householdId, goalId]
+          );
 
-          db.prepare(
+          await client.query(
             `UPDATE transactions
-             SET title = ?, visibility = ?, household_id = ?
-             WHERE linked_goal_id = ?`
-          ).run(title, nextVis, householdId, goalId);
+             SET title = $1, visibility = $2, household_id = $3
+             WHERE linked_goal_id = $4`,
+            [title, nextVis, householdId, goalId]
+          );
 
-          const currency = getEffectiveCurrency(db, sessionUser, scope, householdId);
-          evaluateServerGoalCompletion(db, { goalId, actorUserId: sessionUser.id, currency });
+          const currency = await getEffectiveCurrency(client, sessionUser, scope, householdId);
+          await evaluateServerGoalCompletion(client, { goalId, actorUserId: sessionUser.id, currency });
         });
 
-        sendJson(res, 200, { bootstrap: buildBootstrapPayload(db, sessionUser.id) });
+        sendJson(res, 200, { bootstrap: await buildBootstrapPayload(db, sessionUser.id) });
         return;
       }
 
       // DELETE /api/goals/:id
       if (req.method === 'DELETE' && goalMatch) {
         const goalId = decodeURIComponent(goalMatch[1]);
-        const prev = db.prepare('SELECT * FROM savings_goals WHERE id = ?').get(goalId);
+        const { rows: prevRows } = await db.query('SELECT * FROM savings_goals WHERE id = $1', [
+          goalId,
+        ]);
+        const prev = prevRows[0];
         if (!prev) {
           sendJson(res, 404, { error: 'Goal not found.' });
           return;
@@ -983,17 +1103,18 @@ export function createAppServer(db = initDatabase()) {
           return;
         }
 
-        runInTransaction(db, () => {
-          db.prepare(
+        await runInTransaction(db, async (client) => {
+          await client.query(
             `UPDATE transactions
-             SET title = ?, linked_goal_id = NULL, linked_contribution_id = NULL
-             WHERE linked_goal_id = ?`
-          ).run(prev.title, goalId);
+             SET title = $1, linked_goal_id = NULL, linked_contribution_id = NULL
+             WHERE linked_goal_id = $2`,
+            [prev.title, goalId]
+          );
 
-          db.prepare('DELETE FROM savings_goals WHERE id = ?').run(goalId);
+          await client.query('DELETE FROM savings_goals WHERE id = $1', [goalId]);
         });
 
-        sendJson(res, 200, { bootstrap: buildBootstrapPayload(db, sessionUser.id) });
+        sendJson(res, 200, { bootstrap: await buildBootstrapPayload(db, sessionUser.id) });
         return;
       }
 
@@ -1019,25 +1140,28 @@ export function createAppServer(db = initDatabase()) {
           sendJson(res, 400, { error: `"${name}" already exists as a built-in category.` });
           return;
         }
-        const dup = db
-          .prepare(
-            'SELECT name FROM custom_categories WHERE owner_id = ? AND kind = ? AND archived = 0 AND LOWER(name) = LOWER(?)'
-          )
-          .get(sessionUser.id, kind, name);
-        if (dup) {
-          sendJson(res, 409, { error: `You already have a "${dup.name}" category.` });
+        const { rows: dupRows } = await db.query(
+          'SELECT name FROM custom_categories WHERE owner_id = $1 AND kind = $2 AND archived = FALSE AND LOWER(name) = LOWER($3)',
+          [sessionUser.id, kind, name]
+        );
+        if (dupRows[0]) {
+          sendJson(res, 409, { error: `You already have a "${dupRows[0].name}" category.` });
           return;
         }
 
         const id = `cat-${crypto.randomUUID()}`;
         const nowIso = new Date().toISOString();
-        db.prepare(
+        await db.query(
           `INSERT INTO custom_categories (id, owner_id, name, kind, icon, color, archived, created_at)
-           VALUES (?, ?, ?, ?, ?, ?, 0, ?)`
-        ).run(id, sessionUser.id, name, kind, icon, color, nowIso);
+           VALUES ($1, $2, $3, $4, $5, $6, FALSE, $7)`,
+          [id, sessionUser.id, name, kind, icon, color, nowIso]
+        );
 
         const saved = { id, ownerId: sessionUser.id, name, kind, icon, color, archived: false };
-        sendJson(res, 201, { category: saved, bootstrap: buildBootstrapPayload(db, sessionUser.id) });
+        sendJson(res, 201, {
+          category: saved,
+          bootstrap: await buildBootstrapPayload(db, sessionUser.id),
+        });
         return;
       }
 
@@ -1045,9 +1169,11 @@ export function createAppServer(db = initDatabase()) {
       const catMatch = pathname.match(/^\/api\/categories\/([^/]+)$/);
       if (req.method === 'PUT' && catMatch) {
         const catId = decodeURIComponent(catMatch[1]);
-        const prev = db
-          .prepare('SELECT * FROM custom_categories WHERE id = ? AND owner_id = ?')
-          .get(catId, sessionUser.id);
+        const { rows: prevRows } = await db.query(
+          'SELECT * FROM custom_categories WHERE id = $1 AND owner_id = $2',
+          [catId, sessionUser.id]
+        );
+        const prev = prevRows[0];
         if (!prev) {
           sendJson(res, 404, { error: 'Category not found.' });
           return;
@@ -1069,37 +1195,38 @@ export function createAppServer(db = initDatabase()) {
           sendJson(res, 400, { error: `"${name}" already exists as a built-in category.` });
           return;
         }
-        const dup = db
-          .prepare(
-            'SELECT name FROM custom_categories WHERE id != ? AND owner_id = ? AND kind = ? AND archived = 0 AND LOWER(name) = LOWER(?)'
-          )
-          .get(catId, sessionUser.id, kind, name);
-        if (dup) {
-          sendJson(res, 409, { error: `You already have a "${dup.name}" category.` });
+        const { rows: dupRows } = await db.query(
+          'SELECT name FROM custom_categories WHERE id != $1 AND owner_id = $2 AND kind = $3 AND archived = FALSE AND LOWER(name) = LOWER($4)',
+          [catId, sessionUser.id, kind, name]
+        );
+        if (dupRows[0]) {
+          sendJson(res, 409, { error: `You already have a "${dupRows[0].name}" category.` });
           return;
         }
 
-        runInTransaction(db, () => {
-          db.prepare(
-            'UPDATE custom_categories SET name = ?, kind = ?, icon = ?, color = ? WHERE id = ?'
-          ).run(name, kind, icon, color, catId);
+        await runInTransaction(db, async (client) => {
+          await client.query(
+            'UPDATE custom_categories SET name = $1, kind = $2, icon = $3, color = $4 WHERE id = $5',
+            [name, kind, icon, color, catId]
+          );
 
           if (prev.name !== name) {
-            db.prepare('UPDATE transactions SET category = ? WHERE payer_id = ? AND category = ?').run(
-              name,
-              sessionUser.id,
-              prev.name
+            await client.query(
+              'UPDATE transactions SET category = $1 WHERE payer_id = $2 AND category = $3',
+              [name, sessionUser.id, prev.name]
             );
-            db.prepare('UPDATE budget_plans SET category = ? WHERE owner_id = ? AND category = ?').run(
-              name,
-              sessionUser.id,
-              prev.name
+            await client.query(
+              'UPDATE budget_plans SET category = $1 WHERE owner_id = $2 AND category = $3',
+              [name, sessionUser.id, prev.name]
             );
           }
         });
 
         const saved = { id: catId, ownerId: sessionUser.id, name, kind, icon, color, archived: false };
-        sendJson(res, 200, { category: saved, bootstrap: buildBootstrapPayload(db, sessionUser.id) });
+        sendJson(res, 200, {
+          category: saved,
+          bootstrap: await buildBootstrapPayload(db, sessionUser.id),
+        });
         return;
       }
 
@@ -1107,11 +1234,11 @@ export function createAppServer(db = initDatabase()) {
       const catArchMatch = pathname.match(/^\/api\/categories\/([^/]+)\/archive$/);
       if (req.method === 'PATCH' && catArchMatch) {
         const catId = decodeURIComponent(catArchMatch[1]);
-        db.prepare('UPDATE custom_categories SET archived = 1 WHERE id = ? AND owner_id = ?').run(
+        await db.query('UPDATE custom_categories SET archived = TRUE WHERE id = $1 AND owner_id = $2', [
           catId,
-          sessionUser.id
-        );
-        sendJson(res, 200, { bootstrap: buildBootstrapPayload(db, sessionUser.id) });
+          sessionUser.id,
+        ]);
+        sendJson(res, 200, { bootstrap: await buildBootstrapPayload(db, sessionUser.id) });
         return;
       }
 
@@ -1144,14 +1271,16 @@ export function createAppServer(db = initDatabase()) {
         const nowIso = new Date().toISOString();
         const starterScale = currency === 'INR' ? 20 : 1;
 
-        runInTransaction(db, () => {
-          db.prepare(
-            'INSERT INTO households (id, name, country, currency, created_by, created_at) VALUES (?, ?, ?, ?, ?, ?)'
-          ).run(householdId, name, country, currency, sessionUser.id, nowIso);
+        await runInTransaction(db, async (client) => {
+          await client.query(
+            'INSERT INTO households (id, name, country, currency, created_by, created_at) VALUES ($1, $2, $3, $4, $5, $6)',
+            [householdId, name, country, currency, sessionUser.id, nowIso]
+          );
 
-          db.prepare(
-            "INSERT INTO household_members (household_id, user_id, role, joined_at) VALUES (?, ?, 'owner', ?)"
-          ).run(householdId, sessionUser.id, nowIso);
+          await client.query(
+            "INSERT INTO household_members (household_id, user_id, role, joined_at) VALUES ($1, $2, 'owner', $3)",
+            [householdId, sessionUser.id, nowIso]
+          );
 
           const starterCategories = [
             { category: 'Home & bills', limitAmount: 2000 * starterScale },
@@ -1159,46 +1288,54 @@ export function createAppServer(db = initDatabase()) {
             { category: 'Transport', limitAmount: 500 * starterScale },
           ];
           for (const starter of starterCategories) {
-            db.prepare(
+            await client.query(
               `INSERT INTO budget_plans (id, household_id, owner_id, scope, category, limit_amount, alert_thresholds_json, created_at)
-               VALUES (?, ?, ?, 'household', ?, ?, '[80,90,100]', ?)`
-            ).run(
-              `bp-${crypto.randomUUID()}`,
-              householdId,
-              sessionUser.id,
-              starter.category,
-              starter.limitAmount,
-              nowIso
+               VALUES ($1, $2, $3, 'household', $4, $5, '[80,90,100]', $6)`,
+              [
+                `bp-${crypto.randomUUID()}`,
+                householdId,
+                sessionUser.id,
+                starter.category,
+                starter.limitAmount,
+                nowIso,
+              ]
             );
           }
 
           for (const em of invitedEmails) {
-            const targetUser = db
-              .prepare('SELECT id, email FROM users WHERE LOWER(email) = LOWER(?)')
-              .get(em);
+            const { rows: targetUsers } = await client.query(
+              'SELECT id, email FROM users WHERE LOWER(email) = LOWER($1)',
+              [em]
+            );
+            const targetUser = targetUsers[0];
             const canonicalEmail = targetUser?.email ?? em;
 
-            db.prepare(
+            await client.query(
               `INSERT INTO invitations (id, household_id, email, role, status, invited_by, created_at)
-               VALUES (?, ?, ?, 'member', 'pending', ?, ?)`
-            ).run(`inv-${crypto.randomUUID()}`, householdId, canonicalEmail, sessionUser.id, nowIso);
+               VALUES ($1, $2, $3, 'member', 'pending', $4, $5)`,
+              [`inv-${crypto.randomUUID()}`, householdId, canonicalEmail, sessionUser.id, nowIso]
+            );
 
             if (targetUser) {
-              db.prepare(
+              await client.query(
                 `INSERT INTO notifications (id, user_id, scope, household_id, title, detail, time_label, unread, created_at)
-                 VALUES (?, ?, 'personal', NULL, ?, ?, 'Just now', 1, ?)`
-              ).run(
-                `notif-inv-${crypto.randomUUID()}`,
-                targetUser.id,
-                `Group invitation: ${name}`,
-                `${sessionUser.first_name} invited you to join ${name}.`,
-                nowIso
+                 VALUES ($1, $2, 'personal', NULL, $3, $4, 'Just now', TRUE, $5)`,
+                [
+                  `notif-inv-${crypto.randomUUID()}`,
+                  targetUser.id,
+                  `Group invitation: ${name}`,
+                  `${sessionUser.first_name} invited you to join ${name}.`,
+                  nowIso,
+                ]
               );
             }
           }
         });
 
-        sendJson(res, 201, { householdId, bootstrap: buildBootstrapPayload(db, sessionUser.id) });
+        sendJson(res, 201, {
+          householdId,
+          bootstrap: await buildBootstrapPayload(db, sessionUser.id),
+        });
         return;
       }
 
@@ -1206,13 +1343,16 @@ export function createAppServer(db = initDatabase()) {
       const hhMatch = pathname.match(/^\/api\/households\/([^/]+)$/);
       if (req.method === 'PATCH' && hhMatch) {
         const householdId = decodeURIComponent(hhMatch[1]);
-        const membership = isUserHouseholdMember(db, householdId, sessionUser.id);
+        const membership = await isUserHouseholdMember(db, householdId, sessionUser.id);
         if (!membership || membership.role !== 'owner') {
           sendJson(res, 403, { error: 'Only the group owner can update group settings.' });
           return;
         }
         const body = await readJsonBody(req);
-        const prev = db.prepare('SELECT * FROM households WHERE id = ?').get(householdId);
+        const { rows: prevRows } = await db.query('SELECT * FROM households WHERE id = $1', [
+          householdId,
+        ]);
+        const prev = prevRows[0];
         if (!prev) {
           sendJson(res, 404, { error: 'Group not found.' });
           return;
@@ -1220,35 +1360,37 @@ export function createAppServer(db = initDatabase()) {
         const name = typeof body.name === 'string' && body.name.trim() ? body.name.trim() : prev.name;
         const currency =
           body.currency === 'CAD' || body.currency === 'INR' ? body.currency : prev.currency;
-        db.prepare('UPDATE households SET name = ?, currency = ? WHERE id = ?').run(
+        await db.query('UPDATE households SET name = $1, currency = $2 WHERE id = $3', [
           name,
           currency,
-          householdId
-        );
-        sendJson(res, 200, { bootstrap: buildBootstrapPayload(db, sessionUser.id) });
+          householdId,
+        ]);
+        sendJson(res, 200, { bootstrap: await buildBootstrapPayload(db, sessionUser.id) });
         return;
       }
 
       // DELETE /api/households/:id
       if (req.method === 'DELETE' && hhMatch) {
         const householdId = decodeURIComponent(hhMatch[1]);
-        const membership = isUserHouseholdMember(db, householdId, sessionUser.id);
+        const membership = await isUserHouseholdMember(db, householdId, sessionUser.id);
         if (!membership || membership.role !== 'owner') {
           sendJson(res, 403, { error: 'Only the group owner can delete this group.' });
           return;
         }
 
-        runInTransaction(db, () => {
-          db.prepare(
-            "UPDATE transactions SET visibility = 'personal', household_id = NULL WHERE household_id = ?"
-          ).run(householdId);
-          db.prepare(
-            "UPDATE savings_goals SET scope = 'personal', household_id = NULL WHERE household_id = ?"
-          ).run(householdId);
-          db.prepare('DELETE FROM households WHERE id = ?').run(householdId);
+        await runInTransaction(db, async (client) => {
+          await client.query(
+            "UPDATE transactions SET visibility = 'personal', household_id = NULL WHERE household_id = $1",
+            [householdId]
+          );
+          await client.query(
+            "UPDATE savings_goals SET scope = 'personal', household_id = NULL WHERE household_id = $1",
+            [householdId]
+          );
+          await client.query('DELETE FROM households WHERE id = $1', [householdId]);
         });
 
-        sendJson(res, 200, { bootstrap: buildBootstrapPayload(db, sessionUser.id) });
+        sendJson(res, 200, { bootstrap: await buildBootstrapPayload(db, sessionUser.id) });
         return;
       }
 
@@ -1256,12 +1398,15 @@ export function createAppServer(db = initDatabase()) {
       const hhInviteMatch = pathname.match(/^\/api\/households\/([^/]+)\/invitations$/);
       if (req.method === 'POST' && hhInviteMatch) {
         const householdId = decodeURIComponent(hhInviteMatch[1]);
-        const actor = isUserHouseholdMember(db, householdId, sessionUser.id);
+        const actor = await isUserHouseholdMember(db, householdId, sessionUser.id);
         if (!actor || actor.role !== 'owner') {
           sendJson(res, 403, { error: 'Only the group owner can send invitations.' });
           return;
         }
-        const householdRow = db.prepare('SELECT name FROM households WHERE id = ?').get(householdId);
+        const { rows: hhRows } = await db.query('SELECT name FROM households WHERE id = $1', [
+          householdId,
+        ]);
+        const householdRow = hhRows[0];
         const body = await readJsonBody(req);
         const email = String(body.email ?? '').trim().toLowerCase();
         const role = body.role === 'owner' ? 'owner' : 'member';
@@ -1275,19 +1420,20 @@ export function createAppServer(db = initDatabase()) {
           return;
         }
 
-        const targetUser = db
-          .prepare('SELECT id, email FROM users WHERE LOWER(email) = LOWER(?)')
-          .get(email);
-        if (targetUser && isUserHouseholdMember(db, householdId, targetUser.id)) {
+        const { rows: targetUsers } = await db.query(
+          'SELECT id, email FROM users WHERE LOWER(email) = LOWER($1)',
+          [email]
+        );
+        const targetUser = targetUsers[0];
+        if (targetUser && (await isUserHouseholdMember(db, householdId, targetUser.id))) {
           sendJson(res, 409, { error: 'This user is already a member of this group.' });
           return;
         }
-        const existingPending = db
-          .prepare(
-            "SELECT id FROM invitations WHERE household_id = ? AND status = 'pending' AND LOWER(email) = LOWER(?)"
-          )
-          .get(householdId, email);
-        if (existingPending) {
+        const { rows: existingPending } = await db.query(
+          "SELECT id FROM invitations WHERE household_id = $1 AND status = 'pending' AND LOWER(email) = LOWER($2)",
+          [householdId, email]
+        );
+        if (existingPending.length > 0) {
           sendJson(res, 409, { error: 'An invitation is already pending for this email.' });
           return;
         }
@@ -1295,27 +1441,32 @@ export function createAppServer(db = initDatabase()) {
         const invitationId = `inv-${crypto.randomUUID()}`;
         const canonicalEmail = targetUser?.email ?? email;
         const nowIso = new Date().toISOString();
-        runInTransaction(db, () => {
-          db.prepare(
+        await runInTransaction(db, async (client) => {
+          await client.query(
             `INSERT INTO invitations (id, household_id, email, role, status, invited_by, created_at)
-             VALUES (?, ?, ?, ?, 'pending', ?, ?)`
-          ).run(invitationId, householdId, canonicalEmail, role, sessionUser.id, nowIso);
+             VALUES ($1, $2, $3, $4, 'pending', $5, $6)`,
+            [invitationId, householdId, canonicalEmail, role, sessionUser.id, nowIso]
+          );
 
           if (targetUser) {
-            db.prepare(
+            await client.query(
               `INSERT INTO notifications (id, user_id, scope, household_id, title, detail, time_label, unread, created_at)
-               VALUES (?, ?, 'personal', NULL, ?, ?, 'Just now', 1, ?)`
-            ).run(
-              `notif-inv-${crypto.randomUUID()}`,
-              targetUser.id,
-              `Group invitation: ${householdRow?.name ?? 'Shared group'}`,
-              `${sessionUser.first_name} invited you to join ${householdRow?.name ?? 'a shared group'}.`,
-              nowIso
+               VALUES ($1, $2, 'personal', NULL, $3, $4, 'Just now', TRUE, $5)`,
+              [
+                `notif-inv-${crypto.randomUUID()}`,
+                targetUser.id,
+                `Group invitation: ${householdRow?.name ?? 'Shared group'}`,
+                `${sessionUser.first_name} invited you to join ${householdRow?.name ?? 'a shared group'}.`,
+                nowIso,
+              ]
             );
           }
         });
 
-        sendJson(res, 201, { invitationId, bootstrap: buildBootstrapPayload(db, sessionUser.id) });
+        sendJson(res, 201, {
+          invitationId,
+          bootstrap: await buildBootstrapPayload(db, sessionUser.id),
+        });
         return;
       }
 
@@ -1323,7 +1474,8 @@ export function createAppServer(db = initDatabase()) {
       const invAcceptMatch = pathname.match(/^\/api\/invitations\/([^/]+)\/accept$/);
       if (req.method === 'POST' && invAcceptMatch) {
         const invId = decodeURIComponent(invAcceptMatch[1]);
-        const inv = db.prepare('SELECT * FROM invitations WHERE id = ?').get(invId);
+        const { rows: invRows } = await db.query('SELECT * FROM invitations WHERE id = $1', [invId]);
+        const inv = invRows[0];
         if (!inv) {
           sendJson(res, 404, { error: 'Invitation not found.' });
           return;
@@ -1337,9 +1489,11 @@ export function createAppServer(db = initDatabase()) {
           return;
         }
 
-        const invitedUser = db
-          .prepare('SELECT id FROM users WHERE LOWER(email) = LOWER(?)')
-          .get(inv.email);
+        const { rows: invitedUsers } = await db.query(
+          'SELECT id FROM users WHERE LOWER(email) = LOWER($1)',
+          [inv.email]
+        );
+        const invitedUser = invitedUsers[0];
         if (!invitedUser) {
           sendJson(res, 404, {
             error: 'Only registered Nestwise accounts can become group members.',
@@ -1347,14 +1501,17 @@ export function createAppServer(db = initDatabase()) {
           return;
         }
 
-        runInTransaction(db, () => {
-          db.prepare("UPDATE invitations SET status = 'accepted' WHERE id = ?").run(invId);
-          db.prepare(
-            'INSERT OR IGNORE INTO household_members (household_id, user_id, role, joined_at) VALUES (?, ?, ?, ?)'
-          ).run(inv.household_id, invitedUser.id, inv.role, new Date().toISOString());
+        await runInTransaction(db, async (client) => {
+          await client.query("UPDATE invitations SET status = 'accepted' WHERE id = $1", [invId]);
+          await client.query(
+            `INSERT INTO household_members (household_id, user_id, role, joined_at)
+             VALUES ($1, $2, $3, $4)
+             ON CONFLICT (household_id, user_id) DO NOTHING`,
+            [inv.household_id, invitedUser.id, inv.role, new Date().toISOString()]
+          );
         });
 
-        sendJson(res, 200, { bootstrap: buildBootstrapPayload(db, sessionUser.id) });
+        sendJson(res, 200, { bootstrap: await buildBootstrapPayload(db, sessionUser.id) });
         return;
       }
 
@@ -1362,7 +1519,8 @@ export function createAppServer(db = initDatabase()) {
       const invDeclineMatch = pathname.match(/^\/api\/invitations\/([^/]+)\/decline$/);
       if (req.method === 'POST' && invDeclineMatch) {
         const invId = decodeURIComponent(invDeclineMatch[1]);
-        const inv = db.prepare('SELECT * FROM invitations WHERE id = ?').get(invId);
+        const { rows: invRows } = await db.query('SELECT * FROM invitations WHERE id = $1', [invId]);
+        const inv = invRows[0];
         if (!inv) {
           sendJson(res, 404, { error: 'Invitation not found.' });
           return;
@@ -1371,8 +1529,8 @@ export function createAppServer(db = initDatabase()) {
           sendJson(res, 403, { error: 'Only the invited account can decline this invitation.' });
           return;
         }
-        db.prepare("UPDATE invitations SET status = 'declined' WHERE id = ?").run(invId);
-        sendJson(res, 200, { bootstrap: buildBootstrapPayload(db, sessionUser.id) });
+        await db.query("UPDATE invitations SET status = 'declined' WHERE id = $1", [invId]);
+        sendJson(res, 200, { bootstrap: await buildBootstrapPayload(db, sessionUser.id) });
         return;
       }
 
@@ -1380,18 +1538,19 @@ export function createAppServer(db = initDatabase()) {
       const invDeleteMatch = pathname.match(/^\/api\/invitations\/([^/]+)$/);
       if (req.method === 'DELETE' && invDeleteMatch) {
         const invId = decodeURIComponent(invDeleteMatch[1]);
-        const inv = db.prepare('SELECT * FROM invitations WHERE id = ?').get(invId);
+        const { rows: invRows } = await db.query('SELECT * FROM invitations WHERE id = $1', [invId]);
+        const inv = invRows[0];
         if (!inv) {
           sendJson(res, 404, { error: 'Invitation not found.' });
           return;
         }
-        const actor = isUserHouseholdMember(db, inv.household_id, sessionUser.id);
+        const actor = await isUserHouseholdMember(db, inv.household_id, sessionUser.id);
         if (!actor || actor.role !== 'owner') {
           sendJson(res, 403, { error: 'Only the group owner can cancel invitations.' });
           return;
         }
-        db.prepare('DELETE FROM invitations WHERE id = ?').run(invId);
-        sendJson(res, 200, { bootstrap: buildBootstrapPayload(db, sessionUser.id) });
+        await db.query('DELETE FROM invitations WHERE id = $1', [invId]);
+        sendJson(res, 200, { bootstrap: await buildBootstrapPayload(db, sessionUser.id) });
         return;
       }
 
@@ -1400,7 +1559,7 @@ export function createAppServer(db = initDatabase()) {
       if (req.method === 'DELETE' && hhMemberMatch) {
         const householdId = decodeURIComponent(hhMemberMatch[1]);
         const memberId = decodeURIComponent(hhMemberMatch[2]);
-        const actor = isUserHouseholdMember(db, householdId, sessionUser.id);
+        const actor = await isUserHouseholdMember(db, householdId, sessionUser.id);
         if (!actor) {
           sendJson(res, 403, { error: 'Not a member of this group.' });
           return;
@@ -1412,11 +1571,11 @@ export function createAppServer(db = initDatabase()) {
           return;
         }
 
-        db.prepare('DELETE FROM household_members WHERE household_id = ? AND user_id = ?').run(
+        await db.query('DELETE FROM household_members WHERE household_id = $1 AND user_id = $2', [
           householdId,
-          memberId
-        );
-        sendJson(res, 200, { bootstrap: buildBootstrapPayload(db, sessionUser.id) });
+          memberId,
+        ]);
+        sendJson(res, 200, { bootstrap: await buildBootstrapPayload(db, sessionUser.id) });
         return;
       }
 
@@ -1424,17 +1583,19 @@ export function createAppServer(db = initDatabase()) {
       if (req.method === 'POST' && pathname === '/api/notifications/mark-read') {
         const body = await readJsonBody(req);
         if (body.scope === 'household' && body.householdId) {
-          if (isUserHouseholdMember(db, body.householdId, sessionUser.id)) {
-            db.prepare(
-              "UPDATE notifications SET unread = 0 WHERE scope = 'household' AND household_id = ?"
-            ).run(body.householdId);
+          if (await isUserHouseholdMember(db, body.householdId, sessionUser.id)) {
+            await db.query(
+              "UPDATE notifications SET unread = FALSE WHERE scope = 'household' AND household_id = $1",
+              [body.householdId]
+            );
           }
         } else {
-          db.prepare("UPDATE notifications SET unread = 0 WHERE scope = 'personal' AND user_id = ?").run(
-            sessionUser.id
+          await db.query(
+            "UPDATE notifications SET unread = FALSE WHERE scope = 'personal' AND user_id = $1",
+            [sessionUser.id]
           );
         }
-        sendJson(res, 200, { bootstrap: buildBootstrapPayload(db, sessionUser.id) });
+        sendJson(res, 200, { bootstrap: await buildBootstrapPayload(db, sessionUser.id) });
         return;
       }
 
@@ -1455,13 +1616,34 @@ export function createAppServer(db = initDatabase()) {
 const isEntrypoint =
   process.argv[1] && path.resolve(process.argv[1]) === path.resolve(fileURLToPath(import.meta.url));
 
-if (isEntrypoint) {
+async function startServer() {
   const port = Number(process.env.PORT || 4000);
   const host = process.env.HOST || '0.0.0.0';
-  const db = initDatabase();
+
+  const db = await initDatabase();
   const server = createAppServer(db);
 
+  const shutdown = async () => {
+    server.close(async () => {
+      try {
+        await db.end();
+      } catch {
+        // Ignore pool shutdown errors
+      }
+      process.exit(0);
+    });
+  };
+  process.once('SIGINT', shutdown);
+  process.once('SIGTERM', shutdown);
+
   server.listen(port, host, () => {
-    console.log(`Nestwise API & server listening on http://${host}:${port}`);
+    console.log(`Nestwise API & server listening on http://${host}:${port} (PostgreSQL)`);
+  });
+}
+
+if (isEntrypoint) {
+  startServer().catch((err) => {
+    console.error('[Nestwise startup failed]', err instanceof Error ? err.message : err);
+    process.exit(1);
   });
 }

@@ -17,13 +17,14 @@ export function verifyPassword(password, storedHash) {
   return crypto.timingSafeEqual(candidate, storedBuf);
 }
 
-export function createSession(db, userId) {
+export async function createSession(db, userId) {
   const token = crypto.randomBytes(32).toString('hex');
   const now = new Date();
   const expiresAt = new Date(now.getTime() + SESSION_TTL_MS).toISOString();
-  db.prepare(
-    'INSERT INTO sessions (token, user_id, expires_at, created_at) VALUES (?, ?, ?, ?)'
-  ).run(token, userId, expiresAt, now.toISOString());
+  await db.query(
+    'INSERT INTO sessions (token, user_id, expires_at, created_at) VALUES ($1, $2, $3, $4)',
+    [token, userId, expiresAt, now.toISOString()]
+  );
   return token;
 }
 
@@ -34,32 +35,32 @@ export function extractBearerToken(req) {
   return auth.slice(7).trim() || null;
 }
 
-export function resolveSessionUser(db, req) {
+export async function resolveSessionUser(db, req) {
   const token = extractBearerToken(req);
   if (!token) return null;
 
-  const row = db
-    .prepare(
-      `SELECT u.id, u.name, u.first_name, u.initials, u.email, u.preferred_currency,
-              u.language, u.theme, u.overview_widgets_json, s.expires_at
-       FROM sessions s
-       JOIN users u ON u.id = s.user_id
-       WHERE s.token = ?`
-    )
-    .get(token);
+  const { rows } = await db.query(
+    `SELECT u.id, u.name, u.first_name, u.initials, u.email, u.preferred_currency,
+            u.language, u.theme, u.overview_widgets_json, s.expires_at
+     FROM sessions s
+     JOIN users u ON u.id = s.user_id
+     WHERE s.token = $1`,
+    [token]
+  );
 
+  const row = rows[0];
   if (!row) return null;
   if (row.expires_at < new Date().toISOString()) {
-    db.prepare('DELETE FROM sessions WHERE token = ?').run(token);
+    await db.query('DELETE FROM sessions WHERE token = $1', [token]);
     return null;
   }
 
   return row;
 }
 
-export function deleteSession(db, token) {
+export async function deleteSession(db, token) {
   if (!token) return;
-  db.prepare('DELETE FROM sessions WHERE token = ?').run(token);
+  await db.query('DELETE FROM sessions WHERE token = $1', [token]);
 }
 
 export function deriveNameParts(fullName) {

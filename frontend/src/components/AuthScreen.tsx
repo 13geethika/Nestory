@@ -120,7 +120,7 @@ export function AuthScreen({
               <div>
                 <div className={styles.featureTitle}>Zero-compromise data integrity</div>
                 <div className={styles.featureDesc}>
-                  Full server-side SQLite persistence with scrypt authentication and transaction safety.
+                  Full server-side PostgreSQL persistence with scrypt authentication and transaction safety.
                 </div>
               </div>
             </div>
@@ -328,8 +328,8 @@ export function AuthScreen({
           </form>
 
           <p className={styles.footerNote}>
-            Sessions are authenticated via your local Nestwise SQLite server. Invite teammates by
-            creating a second account and adding their email to a group.
+            Sessions are authenticated via your Nestwise PostgreSQL backend. Invite teammates by
+            creating a second account or sharing a group invitation link.
           </p>
         </section>
       </div>
