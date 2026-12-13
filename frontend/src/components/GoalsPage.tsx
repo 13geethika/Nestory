@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { CheckCircle2, PiggyBank, Plus } from 'lucide-react';
+import { CheckCircle2, PiggyBank, Plus, Trash2 } from 'lucide-react';
 import { formatLocalizedDate, formatMoney, getTodayLocalIso } from '../lib/currency';
 import { computeGoalProgressForPeriod } from '../lib/financeSelectors';
 import { getTranslations } from '../lib/i18n';
@@ -237,8 +237,33 @@ export function GoalsPage({
                     borderTop: '1px solid var(--border-divider)',
                     display: 'flex',
                     justifyContent: 'flex-end',
+                    alignItems: 'center',
+                    gap: 8,
                   }}
                 >
+                  {goal.ownerId === currentUser.id && (
+                    <button
+                      type="button"
+                      onClick={() => setConfirmDeleteGoal(goal)}
+                      aria-label={`Delete ${goal.title} goal`}
+                      title="Delete goal"
+                      style={{
+                        display: 'inline-flex',
+                        alignItems: 'center',
+                        gap: 4,
+                        padding: '5px 10px',
+                        borderRadius: 8,
+                        border: '1px solid var(--accent-terracotta-border)',
+                        background: 'var(--accent-terracotta-soft)',
+                        color: 'var(--accent-terracotta)',
+                        fontSize: 12,
+                        fontWeight: 600,
+                      }}
+                    >
+                      <Trash2 size={13} />
+                      <span>Delete</span>
+                    </button>
+                  )}
                   <button
                     type="button"
                     className={shared.secondaryBtn}

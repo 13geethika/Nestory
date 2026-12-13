@@ -291,12 +291,25 @@ function formatRelativeLabel(isoString) {
   return `${days}d ago`;
 }
 
+function formatNotificationAmount(amount, currency) {
+  const prefix = currency === 'INR' ? '₹' : 'CA$';
+  const rounded = Math.round((Number(amount) + Number.EPSILON) * 100) / 100;
+  const hasDecimals = Math.abs(rounded - Math.round(rounded)) > 1e-6;
+  const locale = currency === 'INR' ? 'en-IN' : 'en-CA';
+  const formatted = new Intl.NumberFormat(locale, {
+    minimumFractionDigits: hasDecimals ? 2 : 0,
+    maximumFractionDigits: 2,
+  }).format(rounded);
+  return `${prefix}${formatted}`;
+}
+
 export async function evaluateServerBudgetAlerts(
   db,
   { userId, scope, householdId, monthKey, currency }
 ) {
-  if (!monthKey) return;
-  if (scope === 'household' && !householdId) return;
+  const created = [];
+  if (!monthKey) return created;
+  if (scope === 'household' && !householdId) return created;
 
   const { rows: plans } =
     scope === 'personal'
@@ -307,7 +320,7 @@ export async function evaluateServerBudgetAlerts(
           householdId,
         ]);
 
-  if (plans.length === 0) return;
+  if (plans.length === 0) return created;
 
   const { rows: txs } =
     scope === 'personal'
@@ -326,7 +339,6 @@ export async function evaluateServerBudgetAlerts(
   }
 
   const scopeKey = scope === 'personal' ? userId : householdId;
-  const prefix = currency === 'INR' ? '₹' : 'CA$';
   const nowIso = new Date().toISOString();
 
   for (const bp of plans) {
@@ -365,7 +377,7 @@ export async function evaluateServerBudgetAlerts(
       highest >= 100
         ? `${bp.category} budget reached ${pct}%`
         : `${bp.category} budget crossed ${highest}%`;
-    const detail = `${prefix}${Math.round(spent).toLocaleString()} spent of ${prefix}${Math.round(limit).toLocaleString()} limit for ${monthKey}.`;
+    const detail = `${formatNotificationAmount(spent, currency)} spent of ${formatNotificationAmount(limit, currency)} limit for ${monthKey}.`;
 
     await db.query(
       `INSERT INTO notifications (id, user_id, scope, household_id, dedupe_key, title, detail, time_label, unread, created_at)
@@ -381,13 +393,23 @@ export async function evaluateServerBudgetAlerts(
         nowIso,
       ]
     );
+
+    created.push({
+      userId,
+      scope,
+      householdId: scope === 'household' ? householdId : null,
+      title,
+      detail,
+    });
   }
+
+  return created;
 }
 
 export async function evaluateServerGoalCompletion(db, { goalId, actorUserId, currency }) {
   const { rows: goalRows } = await db.query('SELECT * FROM savings_goals WHERE id = $1', [goalId]);
   const goal = goalRows[0];
-  if (!goal) return;
+  if (!goal) return null;
 
   const { rows: sumRows } = await db.query(
     'SELECT COALESCE(SUM(amount), 0) AS total FROM goal_contributions WHERE goal_id = $1',
@@ -395,13 +417,13 @@ export async function evaluateServerGoalCompletion(db, { goalId, actorUserId, cu
   );
   const totalSaved = Number(sumRows[0]?.total ?? 0);
   const target = Number(goal.target_amount);
-  if (target <= 0 || totalSaved < target) return;
+  if (target <= 0 || totalSaved < target) return null;
 
   const dedupeKey = `goal:${goalId}:reached`;
   const { rows: already } = await db.query('SELECT 1 FROM alert_triggers WHERE alert_key = $1', [
     dedupeKey,
   ]);
-  if (already.length > 0) return;
+  if (already.length > 0) return null;
 
   const nowIso = new Date().toISOString();
   await db.query(
@@ -409,8 +431,9 @@ export async function evaluateServerGoalCompletion(db, { goalId, actorUserId, cu
     [dedupeKey, nowIso]
   );
 
-  const prefix = currency === 'INR' ? '₹' : 'CA$';
   const notifId = `notif-goal-${goalId}-${Date.now()}`;
+  const title = `Goal reached: ${goal.title}`;
+  const detail = `Saved ${formatNotificationAmount(totalSaved, currency)} of ${formatNotificationAmount(target, currency)}.`;
   await db.query(
     `INSERT INTO notifications (id, user_id, scope, household_id, dedupe_key, title, detail, time_label, unread, created_at)
      VALUES ($1, $2, $3, $4, $5, $6, $7, 'Just now', TRUE, $8)`,
@@ -420,9 +443,17 @@ export async function evaluateServerGoalCompletion(db, { goalId, actorUserId, cu
       goal.scope,
       goal.scope === 'household' ? goal.household_id : null,
       dedupeKey,
-      `Goal reached: ${goal.title}`,
-      `Saved ${prefix}${Math.round(totalSaved).toLocaleString()} of ${prefix}${Math.round(target).toLocaleString()}.`,
+      title,
+      detail,
       nowIso,
     ]
   );
+
+  return {
+    userId: actorUserId,
+    scope: goal.scope,
+    householdId: goal.scope === 'household' ? goal.household_id : null,
+    title,
+    detail,
+  };
 }

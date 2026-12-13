@@ -12,7 +12,19 @@ import {
   resolveSessionUser,
   verifyPassword,
 } from './auth.mjs';
-import { DEFAULT_OVERVIEW_WIDGETS, initDatabase, runInTransaction } from './db.mjs';
+import {
+  classifyDatabaseError,
+  DEFAULT_OVERVIEW_WIDGETS,
+  initDatabase,
+  runInTransaction,
+} from './db.mjs';
+import {
+  getMailerStatus,
+  sendNotificationEmail,
+  sendOtpResetEmail,
+  sendPasswordChangedEmail,
+  sendWelcomeEmail,
+} from './mailer.mjs';
 import {
   buildBootstrapPayload,
   evaluateServerBudgetAlerts,
@@ -108,6 +120,63 @@ function readJsonBody(req, maxBytes = 1_048_576) {
   });
 }
 
+function roundAmount(value) {
+  const num = Number(value);
+  if (!Number.isFinite(num)) return NaN;
+  return Math.round((num + Number.EPSILON) * 100) / 100;
+}
+
+function hashResetOtp(email, otp) {
+  return crypto.createHash('sha256').update(`${email.toLowerCase()}:${otp}`).digest('hex');
+}
+
+async function dispatchAlertEmails(db, alerts, fallbackUser) {
+  if (!Array.isArray(alerts) || alerts.length === 0) return;
+
+  for (const item of alerts) {
+    if (!item) continue;
+    try {
+      if (item.scope === 'household' && item.householdId) {
+        const { rows: hhRows } = await db.query('SELECT name FROM households WHERE id = $1', [
+          item.householdId,
+        ]);
+        const groupName = hhRows[0]?.name || 'Shared group';
+        const { rows: members } = await db.query(
+          `SELECT u.email, u.first_name, u.name
+           FROM household_members hm
+           JOIN users u ON u.id = hm.user_id
+           WHERE hm.household_id = $1`,
+          [item.householdId]
+        );
+        await Promise.allSettled(
+          members.map((m) =>
+            sendNotificationEmail(db, {
+              to: m.email,
+              name: m.first_name || m.name,
+              title: item.title,
+              detail: item.detail,
+              scopeLabel: groupName,
+            })
+          )
+        );
+      } else if (fallbackUser?.email) {
+        await sendNotificationEmail(db, {
+          to: fallbackUser.email,
+          name: fallbackUser.first_name || fallbackUser.name,
+          title: item.title,
+          detail: item.detail,
+          scopeLabel: 'Personal space',
+        });
+      }
+    } catch (err) {
+      console.warn(
+        '[Nestwise notification email skipped]',
+        err instanceof Error ? err.message : err
+      );
+    }
+  }
+}
+
 async function getEffectiveCurrency(db, user, scope, householdId) {
   if (scope === 'household' && householdId) {
     const { rows } = await db.query('SELECT currency FROM households WHERE id = $1', [householdId]);
@@ -190,14 +259,19 @@ export function createAppServer(db) {
             database: 'postgresql',
             connected: true,
             usersCount,
+            emailDelivery: getMailerStatus(),
             uptimeSeconds: Math.round((Date.now() - startedAt) / 1000),
           });
-        } catch {
+        } catch (err) {
+          const dbErr = classifyDatabaseError(err);
           sendJson(res, 503, {
             ok: false,
             database: 'postgresql',
             connected: false,
-            error: 'Database connection check failed.',
+            code: dbErr?.code || 'DB_UNAVAILABLE',
+            error:
+              dbErr?.publicMessage ||
+              'Database connection check failed. Please verify your database is active and reachable.',
             uptimeSeconds: Math.round((Date.now() - startedAt) / 1000),
           });
         }
@@ -291,8 +365,162 @@ export function createAppServer(db) {
         );
 
         const token = await createSession(db, userId);
+        const emailDelivery = await sendWelcomeEmail(db, { to: email, name: firstName });
         const bootstrap = await buildBootstrapPayload(db, userId);
-        sendJson(res, 201, { token, bootstrap });
+        sendJson(res, 201, { token, bootstrap, emailDelivery });
+        return;
+      }
+
+      // Auth: Forgot Password (generate 6-digit OTP & send email)
+      if (req.method === 'POST' && pathname === '/api/auth/forgot-password') {
+        const body = await readJsonBody(req);
+        const email = String(body.email ?? '').trim().toLowerCase();
+        if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+          sendJson(res, 400, { error: 'Please enter a valid email address.' });
+          return;
+        }
+
+        const { rows: userRows } = await db.query(
+          'SELECT id, name, first_name, email FROM users WHERE LOWER(email) = LOWER($1)',
+          [email]
+        );
+        const userRow = userRows[0];
+        if (!userRow) {
+          sendJson(res, 404, {
+            error: `No Nestwise account found for "${email}". Please verify your email or sign up.`,
+          });
+          return;
+        }
+
+        const otp = String(crypto.randomInt(100000, 1000000));
+        const now = new Date();
+        const nowIso = now.toISOString();
+        const expiresIso = new Date(now.getTime() + 10 * 60 * 1000).toISOString();
+        const otpId = `otp-${crypto.randomUUID()}`;
+
+        await runInTransaction(db, async (client) => {
+          await client.query(
+            'UPDATE password_reset_otps SET used_at = $1 WHERE user_id = $2 AND used_at IS NULL',
+            [nowIso, userRow.id]
+          );
+          await client.query(
+            `INSERT INTO password_reset_otps (id, user_id, email, otp_hash, expires_at, attempts, used_at, created_at)
+             VALUES ($1, $2, $3, $4, $5, 0, NULL, $6)`,
+            [otpId, userRow.id, userRow.email, hashResetOtp(userRow.email, otp), expiresIso, nowIso]
+          );
+        });
+
+        const mailResult = await sendOtpResetEmail(db, {
+          to: userRow.email,
+          name: userRow.first_name || userRow.name,
+          otp,
+          expiresMinutes: 10,
+        });
+
+        const sentViaSmtp =
+          mailResult.deliveryMode === 'smtp' && mailResult.deliveryStatus === 'sent';
+
+        sendJson(res, 200, {
+          ok: true,
+          deliveryMode: mailResult.deliveryMode,
+          deliveryStatus: mailResult.deliveryStatus,
+          expiresMinutes: 10,
+          message: sentViaSmtp
+            ? `A 6-digit verification code was sent to ${userRow.email}. Check your inbox (and spam folder).`
+            : `Zero-cost verification code ready for ${userRow.email} (SMTP is not configured on the server, so your 6-digit OTP is shown below).`,
+          ...(!sentViaSmtp ? { previewOtp: otp } : {}),
+        });
+        return;
+      }
+
+      // Auth: Reset Password with OTP
+      if (req.method === 'POST' && pathname === '/api/auth/reset-password') {
+        const body = await readJsonBody(req);
+        const email = String(body.email ?? '').trim().toLowerCase();
+        const otp = String(body.otp ?? '').trim();
+        const newPassword = String(body.newPassword ?? '');
+
+        if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+          sendJson(res, 400, { error: 'Please enter a valid email address.' });
+          return;
+        }
+        if (!/^\d{6}$/.test(otp)) {
+          sendJson(res, 400, { error: 'Enter the 6-digit numeric verification code.' });
+          return;
+        }
+        if (newPassword.length < 6) {
+          sendJson(res, 400, { error: 'New password must be at least 6 characters.' });
+          return;
+        }
+
+        const { rows: otpRows } = await db.query(
+          `SELECT o.*, u.name AS user_name, u.first_name AS user_first_name
+           FROM password_reset_otps o
+           JOIN users u ON u.id = o.user_id
+           WHERE LOWER(o.email) = LOWER($1) AND o.used_at IS NULL
+           ORDER BY o.created_at DESC
+           LIMIT 1`,
+          [email]
+        );
+        const otpRow = otpRows[0];
+        if (!otpRow) {
+          sendJson(res, 400, {
+            error: 'No active reset code found for this email. Request a new code.',
+          });
+          return;
+        }
+
+        const nowIso = new Date().toISOString();
+        if (otpRow.expires_at < nowIso) {
+          sendJson(res, 400, {
+            error: 'This verification code has expired. Please request a new code.',
+          });
+          return;
+        }
+        if (Number(otpRow.attempts) >= 5) {
+          sendJson(res, 429, {
+            error: 'Too many incorrect code attempts. Please request a new verification code.',
+          });
+          return;
+        }
+
+        const expectedBuf = Buffer.from(otpRow.otp_hash, 'hex');
+        const actualBuf = Buffer.from(hashResetOtp(otpRow.email, otp), 'hex');
+        const matches =
+          expectedBuf.length === actualBuf.length &&
+          crypto.timingSafeEqual(expectedBuf, actualBuf);
+
+        if (!matches) {
+          await db.query('UPDATE password_reset_otps SET attempts = attempts + 1 WHERE id = $1', [
+            otpRow.id,
+          ]);
+          sendJson(res, 400, {
+            error: 'Invalid verification code. Please check the 6 digits and try again.',
+          });
+          return;
+        }
+
+        await runInTransaction(db, async (client) => {
+          await client.query('UPDATE users SET password_hash = $1 WHERE id = $2', [
+            hashPassword(newPassword),
+            otpRow.user_id,
+          ]);
+          await client.query('UPDATE password_reset_otps SET used_at = $1 WHERE id = $2', [
+            nowIso,
+            otpRow.id,
+          ]);
+          await client.query('DELETE FROM sessions WHERE user_id = $1', [otpRow.user_id]);
+        });
+
+        await sendPasswordChangedEmail(db, {
+          to: otpRow.email,
+          name: otpRow.user_first_name || otpRow.user_name,
+        });
+
+        sendJson(res, 200, {
+          ok: true,
+          message: 'Password updated successfully. Sign in with your new password.',
+        });
         return;
       }
 
@@ -411,7 +639,7 @@ export function createAppServer(db) {
         const householdId = visibility === 'shared' ? body.householdId || null : null;
         const occurredOn = String(body.occurredOn ?? '').slice(0, 10);
         const monthKey = String(body.monthKey ?? occurredOn.slice(0, 7));
-        const amount = Number(body.amount);
+        const amount = roundAmount(body.amount);
 
         if (!title || !category || !['income', 'expense', 'transfer', 'goal_contribution'].includes(kind)) {
           sendJson(res, 400, { error: 'Invalid transaction payload.' });
@@ -433,6 +661,7 @@ export function createAppServer(db) {
         const txId = `tx-${crypto.randomUUID()}`;
         const nowIso = new Date().toISOString();
         let contribId = null;
+        let createdAlerts = [];
 
         await runInTransaction(db, async (client) => {
           if (kind === 'goal_contribution' && body.linkedGoalId) {
@@ -502,7 +731,7 @@ export function createAppServer(db) {
             householdId
           );
           if (kind === 'expense') {
-            await evaluateServerBudgetAlerts(client, {
+            createdAlerts = await evaluateServerBudgetAlerts(client, {
               userId: sessionUser.id,
               scope: visibility === 'shared' ? 'household' : 'personal',
               householdId,
@@ -510,13 +739,16 @@ export function createAppServer(db) {
               currency,
             });
           } else if (kind === 'goal_contribution' && body.linkedGoalId) {
-            await evaluateServerGoalCompletion(client, {
+            const goalAlert = await evaluateServerGoalCompletion(client, {
               goalId: body.linkedGoalId,
               actorUserId: sessionUser.id,
               currency,
             });
+            if (goalAlert) createdAlerts = [goalAlert];
           }
         });
+
+        await dispatchAlertEmails(db, createdAlerts, sessionUser);
 
         sendJson(res, 201, { txId, bootstrap: await buildBootstrapPayload(db, sessionUser.id) });
         return;
@@ -612,7 +844,7 @@ export function createAppServer(db) {
         const householdId = visibility === 'shared' ? body.householdId || null : null;
         const occurredOn = String(body.occurredOn ?? '').slice(0, 10);
         const monthKey = String(body.monthKey ?? occurredOn.slice(0, 7));
-        const amount = Number(body.amount);
+        const amount = roundAmount(body.amount);
 
         if (!title || !category || !['income', 'expense', 'transfer', 'goal_contribution'].includes(kind)) {
           sendJson(res, 400, { error: 'Invalid transaction payload.' });
@@ -628,6 +860,7 @@ export function createAppServer(db) {
         }
 
         const nowIso = new Date().toISOString();
+        let createdAlerts = [];
 
         await runInTransaction(db, async (client) => {
           let nextContribId = prevTx.linked_contribution_id;
@@ -712,7 +945,7 @@ export function createAppServer(db) {
             householdId
           );
           if (kind === 'expense') {
-            await evaluateServerBudgetAlerts(client, {
+            createdAlerts = await evaluateServerBudgetAlerts(client, {
               userId: sessionUser.id,
               scope: visibility === 'shared' ? 'household' : 'personal',
               householdId,
@@ -720,13 +953,16 @@ export function createAppServer(db) {
               currency,
             });
           } else if (kind === 'goal_contribution' && body.linkedGoalId) {
-            await evaluateServerGoalCompletion(client, {
+            const goalAlert = await evaluateServerGoalCompletion(client, {
               goalId: body.linkedGoalId,
               actorUserId: sessionUser.id,
               currency,
             });
+            if (goalAlert) createdAlerts = [goalAlert];
           }
         });
+
+        await dispatchAlertEmails(db, createdAlerts, sessionUser);
 
         sendJson(res, 200, { bootstrap: await buildBootstrapPayload(db, sessionUser.id) });
         return;
@@ -796,7 +1032,7 @@ export function createAppServer(db) {
       if (req.method === 'POST' && pathname === '/api/budgets') {
         const body = await readJsonBody(req);
         const category = String(body.category ?? '').trim();
-        const limitAmount = Math.round(Number(body.limitAmount));
+        const limitAmount = roundAmount(body.limitAmount);
         const scope = body.scope === 'household' ? 'household' : 'personal';
         const householdId = scope === 'household' ? body.householdId || null : null;
         const alertThresholds =
@@ -832,13 +1068,14 @@ export function createAppServer(db) {
 
         if (body.monthKey) {
           const currency = await getEffectiveCurrency(db, sessionUser, scope, householdId);
-          await evaluateServerBudgetAlerts(db, {
+          const createdAlerts = await evaluateServerBudgetAlerts(db, {
             userId: sessionUser.id,
             scope,
             householdId,
             monthKey: String(body.monthKey),
             currency,
           });
+          await dispatchAlertEmails(db, createdAlerts, sessionUser);
         }
 
         sendJson(res, 201, { budgetId, bootstrap: await buildBootstrapPayload(db, sessionUser.id) });
@@ -869,7 +1106,7 @@ export function createAppServer(db) {
 
         const body = await readJsonBody(req);
         const category = String(body.category ?? prev.category).trim();
-        const limitAmount = Math.max(1, Math.round(Number(body.limitAmount)));
+        const limitAmount = Math.max(0.01, roundAmount(body.limitAmount));
         const scope = body.scope === 'household' ? 'household' : 'personal';
         const householdId = scope === 'household' ? body.householdId || null : null;
         const alertThresholds = Array.isArray(body.alertThresholds)
@@ -898,13 +1135,14 @@ export function createAppServer(db) {
 
         if (body.monthKey) {
           const currency = await getEffectiveCurrency(db, sessionUser, scope, householdId);
-          await evaluateServerBudgetAlerts(db, {
+          const createdAlerts = await evaluateServerBudgetAlerts(db, {
             userId: sessionUser.id,
             scope,
             householdId,
             monthKey: String(body.monthKey),
             currency,
           });
+          await dispatchAlertEmails(db, createdAlerts, sessionUser);
         }
 
         sendJson(res, 200, { bootstrap: await buildBootstrapPayload(db, sessionUser.id) });
@@ -939,7 +1177,7 @@ export function createAppServer(db) {
       if (req.method === 'POST' && pathname === '/api/goals') {
         const body = await readJsonBody(req);
         const title = String(body.title ?? '').trim();
-        const targetAmount = Math.round(Number(body.targetAmount));
+        const targetAmount = roundAmount(body.targetAmount);
         const scope = body.scope === 'household' ? 'household' : 'personal';
         const householdId = scope === 'household' ? body.householdId || null : null;
         const targetDate = body.targetDate ? String(body.targetDate).trim() : null;
@@ -956,6 +1194,7 @@ export function createAppServer(db) {
 
         const goalId = `sg-${crypto.randomUUID()}`;
         const nowIso = new Date().toISOString();
+        let goalAlert = null;
 
         await runInTransaction(db, async (client) => {
           await client.query(
@@ -976,8 +1215,8 @@ export function createAppServer(db) {
 
           const initialContribs = Array.isArray(body.contributions) ? body.contributions : [];
           for (const c of initialContribs) {
-            const amt = Number(c.amount);
-            if (!amt || amt <= 0) continue;
+            const amt = roundAmount(c.amount);
+            if (!Number.isFinite(amt) || amt <= 0) continue;
             const contribId = `gc-${crypto.randomUUID()}`;
             const txId = `tx-${crypto.randomUUID()}`;
             const dateIso = String(c.dateIso || nowIso.slice(0, 10));
@@ -1021,8 +1260,16 @@ export function createAppServer(db) {
           }
 
           const currency = await getEffectiveCurrency(client, sessionUser, scope, householdId);
-          await evaluateServerGoalCompletion(client, { goalId, actorUserId: sessionUser.id, currency });
+          goalAlert = await evaluateServerGoalCompletion(client, {
+            goalId,
+            actorUserId: sessionUser.id,
+            currency,
+          });
         });
+
+        if (goalAlert) {
+          await dispatchAlertEmails(db, [goalAlert], sessionUser);
+        }
 
         const bootstrap = await buildBootstrapPayload(db, sessionUser.id);
         const createdGoal = bootstrap.goals.find((g) => g.id === goalId) || null;
@@ -1049,13 +1296,13 @@ export function createAppServer(db) {
 
         const body = await readJsonBody(req);
         const title = String(body.title ?? prev.title).trim();
-        const targetAmount = Math.max(1, Math.round(Number(body.targetAmount)));
+        const targetAmount = Math.max(0.01, roundAmount(body.targetAmount));
         const targetDate = body.targetDate ? String(body.targetDate).trim() : null;
         const scope = body.scope === 'household' ? 'household' : 'personal';
         const householdId = scope === 'household' ? body.householdId || null : null;
 
-        if (!title) {
-          sendJson(res, 400, { error: 'Goal title cannot be empty.' });
+        if (!title || !Number.isFinite(targetAmount)) {
+          sendJson(res, 400, { error: 'Goal title and positive target amount are required.' });
           return;
         }
         if (scope === 'household' && !(await isUserHouseholdMember(db, householdId, sessionUser.id))) {
@@ -1064,6 +1311,7 @@ export function createAppServer(db) {
         }
 
         const nextVis = scope === 'household' ? 'shared' : 'personal';
+        let goalAlert = null;
         await runInTransaction(db, async (client) => {
           await client.query(
             `UPDATE savings_goals
@@ -1080,8 +1328,16 @@ export function createAppServer(db) {
           );
 
           const currency = await getEffectiveCurrency(client, sessionUser, scope, householdId);
-          await evaluateServerGoalCompletion(client, { goalId, actorUserId: sessionUser.id, currency });
+          goalAlert = await evaluateServerGoalCompletion(client, {
+            goalId,
+            actorUserId: sessionUser.id,
+            currency,
+          });
         });
+
+        if (goalAlert) {
+          await dispatchAlertEmails(db, [goalAlert], sessionUser);
+        }
 
         sendJson(res, 200, { bootstrap: await buildBootstrapPayload(db, sessionUser.id) });
         return;
@@ -1270,6 +1526,7 @@ export function createAppServer(db) {
         const householdId = `hh-${crypto.randomUUID()}`;
         const nowIso = new Date().toISOString();
         const starterScale = currency === 'INR' ? 20 : 1;
+        const inviteEmailsToNotify = [];
 
         await runInTransaction(db, async (client) => {
           await client.query(
@@ -1304,7 +1561,7 @@ export function createAppServer(db) {
 
           for (const em of invitedEmails) {
             const { rows: targetUsers } = await client.query(
-              'SELECT id, email FROM users WHERE LOWER(email) = LOWER($1)',
+              'SELECT id, email, first_name, name FROM users WHERE LOWER(email) = LOWER($1)',
               [em]
             );
             const targetUser = targetUsers[0];
@@ -1317,20 +1574,27 @@ export function createAppServer(db) {
             );
 
             if (targetUser) {
+              const title = `Group invitation: ${name}`;
+              const detail = `${sessionUser.first_name} invited you to join ${name}.`;
               await client.query(
                 `INSERT INTO notifications (id, user_id, scope, household_id, title, detail, time_label, unread, created_at)
                  VALUES ($1, $2, 'personal', NULL, $3, $4, 'Just now', TRUE, $5)`,
-                [
-                  `notif-inv-${crypto.randomUUID()}`,
-                  targetUser.id,
-                  `Group invitation: ${name}`,
-                  `${sessionUser.first_name} invited you to join ${name}.`,
-                  nowIso,
-                ]
+                [`notif-inv-${crypto.randomUUID()}`, targetUser.id, title, detail, nowIso]
               );
+              inviteEmailsToNotify.push({
+                to: targetUser.email,
+                name: targetUser.first_name || targetUser.name,
+                title,
+                detail,
+                scopeLabel: name,
+              });
             }
           }
         });
+
+        await Promise.allSettled(
+          inviteEmailsToNotify.map((mail) => sendNotificationEmail(db, mail))
+        );
 
         sendJson(res, 201, {
           householdId,
@@ -1421,7 +1685,7 @@ export function createAppServer(db) {
         }
 
         const { rows: targetUsers } = await db.query(
-          'SELECT id, email FROM users WHERE LOWER(email) = LOWER($1)',
+          'SELECT id, email, first_name, name FROM users WHERE LOWER(email) = LOWER($1)',
           [email]
         );
         const targetUser = targetUsers[0];
@@ -1441,6 +1705,8 @@ export function createAppServer(db) {
         const invitationId = `inv-${crypto.randomUUID()}`;
         const canonicalEmail = targetUser?.email ?? email;
         const nowIso = new Date().toISOString();
+        const inviteTitle = `Group invitation: ${householdRow?.name ?? 'Shared group'}`;
+        const inviteDetail = `${sessionUser.first_name} invited you to join ${householdRow?.name ?? 'a shared group'}.`;
         await runInTransaction(db, async (client) => {
           await client.query(
             `INSERT INTO invitations (id, household_id, email, role, status, invited_by, created_at)
@@ -1452,16 +1718,20 @@ export function createAppServer(db) {
             await client.query(
               `INSERT INTO notifications (id, user_id, scope, household_id, title, detail, time_label, unread, created_at)
                VALUES ($1, $2, 'personal', NULL, $3, $4, 'Just now', TRUE, $5)`,
-              [
-                `notif-inv-${crypto.randomUUID()}`,
-                targetUser.id,
-                `Group invitation: ${householdRow?.name ?? 'Shared group'}`,
-                `${sessionUser.first_name} invited you to join ${householdRow?.name ?? 'a shared group'}.`,
-                nowIso,
-              ]
+              [`notif-inv-${crypto.randomUUID()}`, targetUser.id, inviteTitle, inviteDetail, nowIso]
             );
           }
         });
+
+        if (targetUser) {
+          await sendNotificationEmail(db, {
+            to: targetUser.email,
+            name: targetUser.first_name || targetUser.name,
+            title: inviteTitle,
+            detail: inviteDetail,
+            scopeLabel: householdRow?.name ?? 'Shared group',
+          });
+        }
 
         sendJson(res, 201, {
           invitationId,
@@ -1601,6 +1871,12 @@ export function createAppServer(db) {
 
       sendJson(res, 404, { error: `Unknown endpoint: ${req.method} ${pathname}` });
     } catch (err) {
+      const dbErr = classifyDatabaseError(err);
+      if (dbErr) {
+        console.error('[Nestwise PostgreSQL unavailable]', err instanceof Error ? err.message : err);
+        sendJson(res, dbErr.statusCode, { error: dbErr.publicMessage, code: dbErr.code });
+        return;
+      }
       const status = typeof err?.statusCode === 'number' ? err.statusCode : 500;
       const message = err instanceof Error ? err.message : 'Internal server error';
       if (status >= 500) {
@@ -1637,13 +1913,19 @@ async function startServer() {
   process.once('SIGTERM', shutdown);
 
   server.listen(port, host, () => {
-    console.log(`Nestwise API & server listening on http://${host}:${port} (PostgreSQL)`);
+    console.log(
+      `Nestwise API & server listening on http://${host}:${port} (PostgreSQL, email mode: ${getMailerStatus().mode})`
+    );
   });
 }
 
 if (isEntrypoint) {
   startServer().catch((err) => {
-    console.error('[Nestwise startup failed]', err instanceof Error ? err.message : err);
+    const dbErr = classifyDatabaseError(err);
+    console.error(
+      '[Nestwise startup failed]',
+      dbErr ? dbErr.publicMessage : err instanceof Error ? err.message : err
+    );
     process.exit(1);
   });
 }

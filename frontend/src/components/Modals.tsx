@@ -25,7 +25,12 @@ import {
   getIconComponent,
   GOAL_CONTRIBUTION_CATEGORY_NAME,
 } from '../lib/categoryRegistry';
-import { formatMoney, getCurrencyPrefix, getTodayLocalIso } from '../lib/currency';
+import {
+  formatMoney,
+  getCurrencyPrefix,
+  getTodayLocalIso,
+  roundCurrencyAmount,
+} from '../lib/currency';
 import { computeGoalProgressForPeriod } from '../lib/financeSelectors';
 import { formatShortMonthYear, getMonthOptions } from '../lib/periodUtils';
 import type {
@@ -247,7 +252,7 @@ export function TransactionModal({
       }
       const created = await onCreateQuickGoal({
         title: trimmed,
-        targetAmount: Math.round(targetNum),
+        targetAmount: roundCurrencyAmount(targetNum),
         targetDate: quickGoalDate.trim() || undefined,
         scope: quickGoalScope,
         householdId: quickGoalScope === 'household' ? targetQuickHh : undefined,
@@ -296,7 +301,7 @@ export function TransactionModal({
           visibility: savingsVisibility,
           payerId: editingTx ? editingTx.payerId : currentUser.id,
           payerName: editingTx ? editingTx.payerName : currentUser.firstName,
-          amount: Math.round(num),
+          amount: roundCurrencyAmount(num),
           paymentMethod: currency === 'INR' ? 'UPI' : 'Bank transfer',
           recurring: 'none',
           note: note.trim() || undefined,
@@ -332,7 +337,7 @@ export function TransactionModal({
         visibility,
         payerId: editingTx ? editingTx.payerId : currentUser.id,
         payerName: editingTx ? editingTx.payerName : currentUser.firstName,
-        amount: Math.round(num),
+        amount: roundCurrencyAmount(num),
         paymentMethod,
         recurring,
         note: note.trim() || undefined,
@@ -448,11 +453,13 @@ export function TransactionModal({
                     id="tx-amount"
                     className={styles.input}
                     type="number"
-                    min={1}
+                    min="0.01"
+                    step="0.01"
+                    inputMode="decimal"
                     required
                     value={amount}
                     onChange={(e) => setAmount(e.target.value)}
-                    placeholder="0"
+                    placeholder="0.00"
                   />
                 </div>
 
@@ -556,7 +563,9 @@ export function TransactionModal({
                       <input
                         className={styles.input}
                         type="number"
-                        min={1}
+                        min="0.01"
+                        step="0.01"
+                        inputMode="decimal"
                         value={quickGoalTarget}
                         onChange={(e) => {
                           setQuickGoalTarget(e.target.value);
@@ -706,7 +715,9 @@ export function TransactionModal({
                     id="tx-amount"
                     className={styles.input}
                     type="number"
-                    min={1}
+                    min="0.01"
+                    step="0.01"
+                    inputMode="decimal"
                     required
                     value={amount}
                     onChange={(e) => setAmount(e.target.value)}
@@ -1970,7 +1981,7 @@ export function NewGoalModal({
     if (isEditing && editingGoal && onUpdateGoal) {
       onUpdateGoal(editingGoal.id, {
         title: title.trim(),
-        targetAmount: Math.round(targetNum),
+        targetAmount: roundCurrencyAmount(targetNum),
         targetDate: targetDate.trim() || undefined,
       });
       onClose();
@@ -1984,7 +1995,7 @@ export function NewGoalModal({
       ownerId: currentUser.id,
       scope: visibility === 'shared' ? 'household' : 'personal',
       title: title.trim(),
-      targetAmount: Math.round(targetNum),
+      targetAmount: roundCurrencyAmount(targetNum),
       timeframe: 'target_date',
       targetDate: targetDate.trim() || undefined,
       contributions: [],
@@ -2043,11 +2054,13 @@ export function NewGoalModal({
                 id="goal-target"
                 className={styles.input}
                 type="number"
-                min={1}
+                min="0.01"
+                step="0.01"
+                inputMode="decimal"
                 required
                 value={target}
                 onChange={(e) => setTarget(e.target.value)}
-                placeholder="3500"
+                placeholder="3500.00"
               />
             </div>
 
@@ -2573,7 +2586,7 @@ export function BudgetDetailsModal({
 
     onSave({
       category: trimmedCategory,
-      limitAmount: Math.round(nextLimit),
+      limitAmount: roundCurrencyAmount(nextLimit),
       alertThresholds,
       scope: visibility === 'shared' ? 'household' : 'personal',
       householdId: visibility === 'shared' ? targetHousehold?.id : undefined,
@@ -2697,7 +2710,9 @@ export function BudgetDetailsModal({
                 id="budget-detail-limit"
                 className={styles.input}
                 type="number"
-                min={1}
+                min="0.01"
+                step="0.01"
+                inputMode="decimal"
                 required
                 disabled={!canEdit}
                 value={limitInput}
@@ -2898,7 +2913,7 @@ export function GoalDetailsModal({
 
     onSave(goal.id, {
       title: title.trim(),
-      targetAmount: Math.round(targetNum),
+      targetAmount: roundCurrencyAmount(targetNum),
       targetDate: targetDate.trim() || undefined,
       scope: visibility === 'shared' ? 'household' : 'personal',
       householdId: visibility === 'shared' ? targetHousehold?.id : undefined,
@@ -3011,7 +3026,9 @@ export function GoalDetailsModal({
                 id="goal-detail-target"
                 className={styles.input}
                 type="number"
-                min={1}
+                min="0.01"
+                step="0.01"
+                inputMode="decimal"
                 required
                 disabled={!isOwn}
                 value={target}

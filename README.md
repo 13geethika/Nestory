@@ -83,8 +83,9 @@ MoneySharingApp/
 4. Set **Start Command** to `npm start` (runs `node server.mjs`, which verifies/initializes required tables and indexes cleanly on startup).
 5. Ensure Node `>=22.5` is selected (configured in `backend/package.json` `"engines"`).
 6. Add **Environment Variables** in Render:
-   - `DATABASE_URL`: your Neon PostgreSQL connection string (`postgresql://...?sslmode=require`).
+   - `DATABASE_URL`: your Neon PostgreSQL connection string (`postgresql://...?sslmode=require`). *(Do not use an expired or suspended Render internal `dpg-...-a` hostname; if a database is suspended or unreachable, the API cleanly responds with HTTP `503` and an explanatory UI message).*
    - `FRONTEND_ORIGIN`: your Vercel URL, e.g. `https://your-app.vercel.app` (or comma-separated origins / `https://*.vercel.app`).
+   - *(Optional free emails)* Add `GMAIL_USER` + `GMAIL_APP_PASSWORD` (or `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASS`) to deliver real welcome emails, 6-digit password-reset OTPs, and alert emails at zero cost. If omitted, Nestwise operates in built-in preview mode (`email_outbox`) and displays the OTP code in the UI during password reset.
 7. Redeploy and verify `GET https://your-backend.onrender.com/api/health` returns:
    ```json
    { "ok": true, "database": "postgresql", "connected": true, "usersCount": 0, "uptimeSeconds": 12 }

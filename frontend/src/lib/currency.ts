@@ -6,19 +6,28 @@ export function getCurrencyPrefix(currency: CurrencyCode): string {
   return currency === 'INR' ? '₹' : 'CA$';
 }
 
+export function roundCurrencyAmount(value: number): number {
+  if (!Number.isFinite(value)) return 0;
+  return Math.round((value + Number.EPSILON) * 100) / 100;
+}
+
 export function formatMoney(
   amount: number,
   currency: CurrencyCode,
   options?: { signed?: boolean; positive?: boolean; bareNumber?: boolean; scaleFromCad?: boolean }
 ): string {
-  const raw =
+  const scaled =
     options?.scaleFromCad && currency === 'INR'
-      ? Math.round(Math.abs(amount) * CAD_TO_INR_PREVIEW_RATE)
-      : Math.round(Math.abs(amount));
+      ? Math.abs(amount) * CAD_TO_INR_PREVIEW_RATE
+      : Math.abs(amount);
+
+  const raw = roundCurrencyAmount(scaled);
+  const hasDecimals = Math.abs(raw - Math.round(raw)) > 1e-6;
 
   const locale = currency === 'INR' ? 'en-IN' : 'en-CA';
   const formattedNumber = new Intl.NumberFormat(locale, {
-    maximumFractionDigits: 0,
+    minimumFractionDigits: hasDecimals ? 2 : 0,
+    maximumFractionDigits: 2,
   }).format(raw);
 
   if (options?.bareNumber) {

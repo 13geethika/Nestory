@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { Home } from 'lucide-react';
+import { AlertCircle, Home, RefreshCw } from 'lucide-react';
 import {
+  ApiError,
   acceptInviteApi,
   archiveCustomCategoryApi,
   createBudgetApi,
@@ -105,6 +106,7 @@ const DEFAULT_OVERVIEW_WIDGETS: OverviewWidgetConfig[] = [
 
 export function App() {
   const [authLoading, setAuthLoading] = useState<boolean>(() => Boolean(getStoredToken()));
+  const [serviceError, setServiceError] = useState<string | null>(null);
   const [currentUser, setCurrentUser] = useState<Member | null>(null);
   const [knownAccounts, setKnownAccounts] = useState<Member[]>([]);
   const [space, setSpace] = useState<SpaceKind>('personal');
@@ -284,6 +286,41 @@ export function App() {
       ? `This invitation link was sent to ${invitePreview.email}. Log out and sign in or create an account with that email to join ${invitePreview.householdName}.`
       : null;
 
+  const retryBootstrapConnection = useCallback(async () => {
+    const token = getStoredToken();
+    if (!token) {
+      setAuthLoading(false);
+      setServiceError(null);
+      return;
+    }
+    setAuthLoading(true);
+    setServiceError(null);
+    try {
+      const payload = await fetchBootstrap();
+      applyBootstrap(payload, false);
+    } catch (err) {
+      setCurrentUser(null);
+      if (
+        err instanceof ApiError &&
+        (err.status === 0 ||
+          err.status === 503 ||
+          err.status >= 500 ||
+          err.code === 'DB_SUSPENDED' ||
+          err.code === 'DB_UNAVAILABLE')
+      ) {
+        setServiceError(err.message);
+      } else if (!(err instanceof ApiError && err.status === 401)) {
+        setServiceError(
+          err instanceof Error
+            ? err.message
+            : 'Unable to load your workspace right now. Please try again.'
+        );
+      }
+    } finally {
+      setAuthLoading(false);
+    }
+  }, [applyBootstrap]);
+
   useEffect(() => {
     let active = true;
     const token = getStoredToken();
@@ -291,10 +328,29 @@ export function App() {
 
     fetchBootstrap()
       .then((payload) => {
-        if (active) applyBootstrap(payload, false);
+        if (!active) return;
+        applyBootstrap(payload, false);
+        setServiceError(null);
       })
-      .catch(() => {
-        if (active) setCurrentUser(null);
+      .catch((err) => {
+        if (!active) return;
+        setCurrentUser(null);
+        if (
+          err instanceof ApiError &&
+          (err.status === 0 ||
+            err.status === 503 ||
+            err.status >= 500 ||
+            err.code === 'DB_SUSPENDED' ||
+            err.code === 'DB_UNAVAILABLE')
+        ) {
+          setServiceError(err.message);
+        } else if (!(err instanceof ApiError && err.status === 401)) {
+          setServiceError(
+            err instanceof Error
+              ? err.message
+              : 'Unable to load your workspace right now. Please try again.'
+          );
+        }
       })
       .finally(() => {
         if (active) setAuthLoading(false);
@@ -320,12 +376,6 @@ export function App() {
 
   const activeCountry: CountryCode =
     space === 'household' && activeHousehold ? activeHousehold.country : 'CA';
-
-  const canChangeCurrency =
-    space === 'personal' ||
-    Boolean(
-      currentUser && activeHousehold?.members.find((m) => m.id === currentUser.id)?.role === 'owner'
-    );
 
   const overviewPeriodLabel = useMemo(
     () => formatConcisePeriodLabel(overviewPeriod),
@@ -379,20 +429,6 @@ export function App() {
     if (nextSpace === 'personal' && activePage === 'splits') {
       setActivePage('overview');
     }
-  };
-
-  const handleChangeCurrency = (nextCurrency: CurrencyCode) => {
-    if (space === 'personal') {
-      setPersonalCurrency(nextCurrency);
-      void updateAccountApi({ preferredCurrency: nextCurrency })
-        .then((b) => applyBootstrap(b, false))
-        .catch(reportError);
-      return;
-    }
-    if (!activeHousehold || !canChangeCurrency) return;
-    void updateHouseholdApi(activeHousehold.id, { currency: nextCurrency })
-      .then((b) => applyBootstrap(b, false))
-      .catch(reportError);
   };
 
   const handleSaveAccountSettings = (updates: {
@@ -922,6 +958,103 @@ export function App() {
     );
   }
 
+  if (serviceError && !currentUser) {
+    return (
+      <div
+        style={{
+          minHeight: '100vh',
+          display: 'grid',
+          placeItems: 'center',
+          padding: 24,
+          background: 'var(--bg-canvas)',
+        }}
+      >
+        <div
+          role="alert"
+          style={{
+            maxWidth: 460,
+            width: '100%',
+            padding: '28px 26px',
+            borderRadius: 16,
+            background: 'var(--bg-surface)',
+            border: '1px solid var(--border-subtle)',
+            boxShadow: 'var(--shadow-popover)',
+            display: 'flex',
+            flexDirection: 'column',
+            gap: 14,
+          }}
+        >
+          <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+            <div
+              style={{
+                width: 36,
+                height: 36,
+                borderRadius: 10,
+                background: 'var(--accent-terracotta-soft)',
+                color: 'var(--accent-terracotta)',
+                display: 'grid',
+                placeItems: 'center',
+                flexShrink: 0,
+              }}
+            >
+              <AlertCircle size={18} />
+            </div>
+            <div>
+              <h1 style={{ fontSize: 17, fontWeight: 700, color: 'var(--text-primary)' }}>
+                Workspace temporarily unavailable
+              </h1>
+              <p style={{ fontSize: 12.5, color: 'var(--text-muted)', marginTop: 2 }}>
+                Connection issue detected
+              </p>
+            </div>
+          </div>
+
+          <p style={{ fontSize: 13.5, lineHeight: 1.55, color: 'var(--text-secondary)' }}>
+            {serviceError}
+          </p>
+
+          <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap', marginTop: 4 }}>
+            <button
+              type="button"
+              onClick={() => void retryBootstrapConnection()}
+              style={{
+                display: 'inline-flex',
+                alignItems: 'center',
+                gap: 7,
+                padding: '9px 15px',
+                borderRadius: 9,
+                background: 'var(--accent-forest-fill)',
+                color: 'var(--text-on-accent)',
+                fontSize: 13,
+                fontWeight: 600,
+              }}
+            >
+              <RefreshCw size={14} />
+              <span>Retry connection</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setServiceError(null);
+              }}
+              style={{
+                padding: '9px 14px',
+                borderRadius: 9,
+                border: '1px solid var(--border-subtle)',
+                background: 'var(--bg-field)',
+                color: 'var(--text-secondary)',
+                fontSize: 13,
+                fontWeight: 600,
+              }}
+            >
+              Go to sign in
+            </button>
+          </div>
+        </div>
+      </div>
+    );
+  }
+
   if (!currentUser) {
     return (
       <AuthScreen
@@ -929,6 +1062,7 @@ export function App() {
         invitePreview={invitePreview}
         inviteNotice={inviteNotice}
         onAuthenticated={(bootstrap) => {
+          setServiceError(null);
           applyBootstrap(bootstrap, false);
           setSpace('personal');
           setActivePage('overview');
@@ -965,9 +1099,6 @@ export function App() {
           space={space}
           householdName={activeHousehold?.name}
           activePage={activePage}
-          currency={activeCurrency}
-          onChangeCurrency={handleChangeCurrency}
-          canChangeCurrency={canChangeCurrency}
           language={currentUser.language}
           notifications={scopedNotifications}
           onMarkAllRead={() => {

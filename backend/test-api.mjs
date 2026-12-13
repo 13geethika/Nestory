@@ -8,7 +8,7 @@ import { DatabaseSync } from 'node:sqlite';
 import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
 import { hashPassword } from './auth.mjs';
-import { createPgPool, ensureSchema, loadLocalEnv } from './db.mjs';
+import { classifyDatabaseError, createPgPool, ensureSchema, loadLocalEnv } from './db.mjs';
 import { migrateSqliteToPg } from './migrate-sqlite-to-pg.mjs';
 import { createAppServer } from './server.mjs';
 
@@ -34,7 +34,7 @@ async function requestJson(baseUrl, pathname, { method = 'GET', token, body } = 
 async function testMissingDatabaseUrlFailsFast() {
   const serverPath = path.join(__dirname, 'server.mjs');
   const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'nestwise-no-db-'));
-  const cleanEnv = { ...process.env };
+  const cleanEnv = { ...process.env, NESTWISE_DISABLE_DOTENV: '1' };
   delete cleanEnv.DATABASE_URL;
 
   try {
@@ -58,6 +58,46 @@ async function testMissingDatabaseUrlFailsFast() {
     }
   } finally {
     fs.rmSync(tmpDir, { recursive: true, force: true });
+  }
+}
+
+async function testDatabaseSuspendedErrorHandling() {
+  const errSample = Object.assign(
+    new Error('getaddrinfo ENOTFOUND dpg-dcenpgd9fdbs73fndavg-a'),
+    { code: 'ENOTFOUND' }
+  );
+  const classified = classifyDatabaseError(errSample);
+  assert.ok(classified, 'ENOTFOUND must be classified as a database availability error');
+  assert.equal(classified.statusCode, 503);
+  assert.equal(classified.code, 'DB_SUSPENDED');
+  assert.equal(classified.publicMessage.includes('dpg-'), false);
+
+  const failingPool = {
+    query: async () => {
+      throw errSample;
+    },
+    connect: async () => {
+      throw errSample;
+    },
+  };
+
+  const srv = await startServerOnEphemeralPort(failingPool);
+  try {
+    const health = await requestJson(srv.baseUrl, '/api/health');
+    assert.equal(health.status, 503);
+    assert.equal(health.data.connected, false);
+    assert.equal(health.data.code, 'DB_SUSPENDED');
+    assert.equal(health.data.error.includes('dpg-'), false);
+
+    const login = await requestJson(srv.baseUrl, '/api/auth/login', {
+      method: 'POST',
+      body: { email: 'user@example.com', password: 'Password123!' },
+    });
+    assert.equal(login.status, 503);
+    assert.equal(login.data.code, 'DB_SUSPENDED');
+    assert.equal(login.data.error.includes('dpg-'), false);
+  } finally {
+    await srv.close();
   }
 }
 
@@ -158,6 +198,9 @@ async function main() {
   loadLocalEnv();
   await testMissingDatabaseUrlFailsFast();
   console.log('[PASS] Missing DATABASE_URL fail-fast check');
+
+  await testDatabaseSuspendedErrorHandling();
+  console.log('[PASS] Database suspended / ENOTFOUND sanitized 503 error check');
 
   const testDbUrl = (process.env.TEST_DATABASE_URL || process.env.DATABASE_URL || '').trim();
   if (!testDbUrl) {
@@ -262,17 +305,18 @@ async function main() {
     assert.equal(goodLogin.status, 200);
     const token1 = goodLogin.data.token;
 
-    // 4. Transactions, budgets, goals, alerts & household invitations
+    // 4. Transactions, budgets, goals (including decimals), alerts & household invitations
     const goalRes = await requestJson(srv.baseUrl, '/api/goals', {
       method: 'POST',
       token: token1,
       body: {
         title: 'Emergency fund',
-        targetAmount: 1000,
+        targetAmount: 1000.5,
         scope: 'personal',
       },
     });
     assert.equal(goalRes.status, 201);
+    assert.equal(goalRes.data.goal.targetAmount, 1000.5);
     const goalId = goalRes.data.goalId;
 
     const budgetRes = await requestJson(srv.baseUrl, '/api/budgets', {
@@ -280,12 +324,14 @@ async function main() {
       token: token1,
       body: {
         category: 'Groceries',
-        limitAmount: 500,
+        limitAmount: 500.75,
         scope: 'personal',
         alertThresholds: [80, 100],
+        monthKey: '2026-11',
       },
     });
     assert.equal(budgetRes.status, 201);
+    assert.equal(budgetRes.data.bootstrap.budgetPlans[0].limitAmount, 500.75);
 
     const txExpenseRes = await requestJson(srv.baseUrl, '/api/transactions', {
       method: 'POST',
@@ -297,7 +343,7 @@ async function main() {
         visibility: 'personal',
         occurredOn: '2026-11-15',
         monthKey: '2026-11',
-        amount: 450,
+        amount: 450.25,
       },
     });
     assert.equal(txExpenseRes.status, 201);
@@ -312,12 +358,13 @@ async function main() {
         visibility: 'personal',
         occurredOn: '2026-11-16',
         monthKey: '2026-11',
-        amount: 1000,
+        amount: 1000.5,
         linkedGoalId: goalId,
       },
     });
     assert.equal(txGoalRes.status, 201);
     assert.equal(txGoalRes.data.bootstrap.transactions.length, 2);
+    assert.equal(txGoalRes.data.bootstrap.transactions[0].amount, 1000.5);
     assert.ok(
       txGoalRes.data.bootstrap.notifications.some((n) => n.title.includes('Groceries budget')),
       'Budget alert notification should persist in PostgreSQL'
@@ -370,8 +417,50 @@ async function main() {
     const afterLogout = await requestJson(srv.baseUrl, '/api/bootstrap', { token: token1 });
     assert.equal(afterLogout.status, 401);
 
+    // 4b. Forgot password + 6-digit OTP reset & email outbox verification
+    const forgotRes = await requestJson(srv.baseUrl, '/api/auth/forgot-password', {
+      method: 'POST',
+      body: { email: 'arjun@example.com' },
+    });
+    assert.equal(forgotRes.status, 200);
+    assert.match(forgotRes.data.previewOtp || '', /^\d{6}$/);
+
+    const badOtpRes = await requestJson(srv.baseUrl, '/api/auth/reset-password', {
+      method: 'POST',
+      body: { email: 'arjun@example.com', otp: '000000', newPassword: 'NewPassword123!' },
+    });
+    if (forgotRes.data.previewOtp !== '000000') {
+      assert.equal(badOtpRes.status, 400);
+    }
+
+    const resetRes = await requestJson(srv.baseUrl, '/api/auth/reset-password', {
+      method: 'POST',
+      body: {
+        email: 'arjun@example.com',
+        otp: forgotRes.data.previewOtp,
+        newPassword: 'NewPassword123!',
+      },
+    });
+    assert.equal(resetRes.status, 200);
+
+    const loginAfterReset = await requestJson(srv.baseUrl, '/api/auth/login', {
+      method: 'POST',
+      body: { email: 'arjun@example.com', password: 'NewPassword123!' },
+    });
+    assert.equal(loginAfterReset.status, 200);
+
+    const { rows: mailRows } = await apiPool2.query(
+      'SELECT kind FROM email_outbox WHERE LOWER(recipient_email) = LOWER($1)',
+      ['arjun@example.com']
+    );
+    const mailKinds = new Set(mailRows.map((r) => r.kind));
+    assert.ok(mailKinds.has('welcome'), 'Welcome email should be recorded');
+    assert.ok(mailKinds.has('password_reset_otp'), 'OTP reset email should be recorded');
+    assert.ok(mailKinds.has('password_changed'), 'Password changed email should be recorded');
+    assert.ok(mailKinds.has('notification'), 'Alert notification email should be recorded');
+
     await srv.close();
-    console.log('[PASS] PostgreSQL API persistence, auth, restart durability, and household flows');
+    console.log('[PASS] PostgreSQL API persistence, decimals, OTP password reset, emails & households');
 
     // 5. SQLite -> PostgreSQL migration verification
     createSampleSqliteFile(tmpSqlitePath);
@@ -416,6 +505,11 @@ async function main() {
 }
 
 main().catch((err) => {
-  console.error('[TEST FAILED]', err);
-  process.exit(1);
+  const dbErr = classifyDatabaseError(err);
+  if (dbErr) {
+    console.error('[TEST FAILED - DB UNAVAILABLE]', dbErr.publicMessage);
+  } else {
+    console.error('[TEST FAILED]', err instanceof Error ? err.message : err);
+  }
+  process.exitCode = 1;
 });

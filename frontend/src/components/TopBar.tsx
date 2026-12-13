@@ -2,7 +2,6 @@ import { useEffect, useRef, useState } from 'react';
 import { Bell, Lock, Menu, Plus, Users } from 'lucide-react';
 import { getTranslations } from '../lib/i18n';
 import type {
-  CurrencyCode,
   LanguageCode,
   NavPage,
   NotificationItem,
@@ -14,9 +13,6 @@ interface TopBarProps {
   space: SpaceKind;
   householdName?: string;
   activePage: NavPage;
-  currency: CurrencyCode;
-  onChangeCurrency: (currency: CurrencyCode) => void;
-  canChangeCurrency: boolean;
   language: LanguageCode;
   notifications: NotificationItem[];
   onMarkAllRead: () => void;
@@ -28,9 +24,6 @@ export function TopBar({
   space,
   householdName,
   activePage,
-  currency,
-  onChangeCurrency,
-  canChangeCurrency,
   language,
   notifications,
   onMarkAllRead,
@@ -116,30 +109,6 @@ export function TopBar({
       </div>
 
       <div className={styles.right}>
-        <div
-          className={styles.currencySwitch}
-          role="group"
-          aria-label="Currency selector"
-          title={canChangeCurrency ? 'Switch currency' : 'Managed by household owner'}
-        >
-          <button
-            type="button"
-            disabled={!canChangeCurrency}
-            className={`${styles.currencyBtn} ${currency === 'CAD' ? styles.currencyBtnActive : ''}`}
-            onClick={() => onChangeCurrency('CAD')}
-          >
-            CA$
-          </button>
-          <button
-            type="button"
-            disabled={!canChangeCurrency}
-            className={`${styles.currencyBtn} ${currency === 'INR' ? styles.currencyBtnActive : ''}`}
-            onClick={() => onChangeCurrency('INR')}
-          >
-            ₹ INR
-          </button>
-        </div>
-
         <div className={styles.notifWrap} ref={notifWrapRef}>
           <button
             type="button"

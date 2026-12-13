@@ -1,11 +1,16 @@
 import { useState } from 'react';
-import { Bell, Calendar, Plus } from 'lucide-react';
+import { Bell, Calendar, Plus, Trash2 } from 'lucide-react';
 import {
   BUILTIN_EXPENSE_CATEGORIES,
   getIconComponent,
   resolveCategoryVisual,
 } from '../lib/categoryRegistry';
-import { formatMoney, getCurrencyPrefix, getTodayLocalIso } from '../lib/currency';
+import {
+  formatMoney,
+  getCurrencyPrefix,
+  getTodayLocalIso,
+  roundCurrencyAmount,
+} from '../lib/currency';
 import { getNearLimitThreshold, type DerivedMetrics } from '../lib/financeSelectors';
 import { getTranslations } from '../lib/i18n';
 import { formatShortMonthYear, getMonthOptions } from '../lib/periodUtils';
@@ -163,9 +168,9 @@ export function BudgetsPage({
 
   const handleAddSubmit = (e: React.FormEvent) => {
     e.preventDefault();
-    const num = Number(newLimit);
-    if (!newCategory.trim() || !num || num <= 0) return;
-    onAddBudgetCategory(newCategory.trim(), Math.round(num), [80, 90, 100]);
+    const num = roundCurrencyAmount(Number(newLimit));
+    if (!newCategory.trim() || !Number.isFinite(num) || num <= 0) return;
+    onAddBudgetCategory(newCategory.trim(), num, [80, 90, 100]);
     setNewCategory('');
     setNewLimit('');
     setAdding(false);
@@ -363,11 +368,13 @@ export function BudgetsPage({
             </span>
             <input
               type="number"
-              min={1}
+              min="0.01"
+              step="0.01"
+              inputMode="decimal"
               required
               value={newLimit}
               onChange={(e) => setNewLimit(e.target.value)}
-              placeholder="Enter limit"
+              placeholder="0.00"
               style={{
                 padding: '8px 10px',
                 borderRadius: 8,
@@ -466,6 +473,9 @@ export function BudgetsPage({
 
           const visual = resolveCategoryVisual(b.category, customCategories, isDark);
           const CatIcon = getIconComponent(visual.icon);
+          const plan = !isAdhoc ? budgetPlans.find((bp) => bp.id === b.id) ?? null : null;
+          const canDeleteCard =
+            Boolean(plan) && (!plan?.ownerId || plan.ownerId === currentUserId || space === 'household');
 
           return (
             <article
@@ -597,14 +607,39 @@ export function BudgetsPage({
                   </span>
                 </span>
 
-                <button
-                  type="button"
-                  className={shared.secondaryBtn}
-                  style={{ padding: '5px 11px', fontSize: 12 }}
-                  onClick={() => setDetailsBudgetId(b.id)}
-                >
-                  Edit details
-                </button>
+                <div style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
+                  {canDeleteCard && (
+                    <button
+                      type="button"
+                      onClick={() => setConfirmDeleteBudget(b)}
+                      aria-label={`Delete ${b.category} budget`}
+                      title="Delete budget"
+                      style={{
+                        display: 'inline-flex',
+                        alignItems: 'center',
+                        gap: 4,
+                        padding: '5px 9px',
+                        borderRadius: 8,
+                        border: '1px solid var(--accent-terracotta-border)',
+                        background: 'var(--accent-terracotta-soft)',
+                        color: 'var(--accent-terracotta)',
+                        fontSize: 12,
+                        fontWeight: 600,
+                      }}
+                    >
+                      <Trash2 size={12.5} />
+                      <span>Delete</span>
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    className={shared.secondaryBtn}
+                    style={{ padding: '5px 11px', fontSize: 12 }}
+                    onClick={() => setDetailsBudgetId(b.id)}
+                  >
+                    Edit details
+                  </button>
+                </div>
               </div>
             </article>
           );

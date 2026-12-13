@@ -16,6 +16,7 @@ export const DEFAULT_OVERVIEW_WIDGETS = [
 ];
 
 export function loadLocalEnv() {
+  if (process.env.NESTWISE_DISABLE_DOTENV === '1') return;
   if (fs.existsSync(LOCAL_ENV_PATH) && typeof process.loadEnvFile === 'function') {
     try {
       process.loadEnvFile(LOCAL_ENV_PATH);
@@ -225,7 +226,97 @@ export async function ensureSchema(dbOrClient) {
       alert_key TEXT PRIMARY KEY,
       created_at TEXT NOT NULL
     );
+
+    CREATE TABLE IF NOT EXISTS password_reset_otps (
+      id TEXT PRIMARY KEY,
+      user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      email TEXT NOT NULL,
+      otp_hash TEXT NOT NULL,
+      expires_at TEXT NOT NULL,
+      attempts INTEGER NOT NULL DEFAULT 0,
+      used_at TEXT,
+      created_at TEXT NOT NULL
+    );
+
+    CREATE INDEX IF NOT EXISTS idx_reset_otps_email ON password_reset_otps (LOWER(email), created_at DESC);
+
+    CREATE TABLE IF NOT EXISTS email_outbox (
+      id TEXT PRIMARY KEY,
+      recipient_email TEXT NOT NULL,
+      subject TEXT NOT NULL,
+      text_body TEXT NOT NULL,
+      kind TEXT NOT NULL,
+      delivery_mode TEXT NOT NULL,
+      delivery_status TEXT NOT NULL,
+      error_note TEXT,
+      created_at TEXT NOT NULL
+    );
+
+    CREATE INDEX IF NOT EXISTS idx_email_outbox_recipient ON email_outbox (LOWER(recipient_email), created_at DESC);
   `);
+}
+
+export function classifyDatabaseError(err) {
+  if (!err) return null;
+
+  const candidates = Array.isArray(err.errors) && err.errors.length > 0 ? [err, ...err.errors] : [err];
+  const codes = new Set();
+  const messages = [];
+
+  for (const item of candidates) {
+    if (!item) continue;
+    if (typeof item.code === 'string') codes.add(item.code.toUpperCase());
+    if (typeof item.message === 'string') messages.push(item.message.toLowerCase());
+  }
+
+  const combinedMsg = messages.join(' | ');
+
+  if (
+    codes.has('ENOTFOUND') ||
+    codes.has('EAI_AGAIN') ||
+    combinedMsg.includes('getaddrinfo enotfound') ||
+    combinedMsg.includes('endpoint is disabled') ||
+    combinedMsg.includes('endpoint has been suspended') ||
+    combinedMsg.includes('suspended') ||
+    codes.has('57P03') ||
+    codes.has('57P01') ||
+    codes.has('57P02')
+  ) {
+    return {
+      isDbError: true,
+      statusCode: 503,
+      code: 'DB_SUSPENDED',
+      publicMessage:
+        'The database is currently suspended, paused, or unreachable. Please wake/restore your PostgreSQL database service and try again in a moment.',
+    };
+  }
+
+  if (
+    codes.has('ECONNREFUSED') ||
+    codes.has('ECONNRESET') ||
+    codes.has('ETIMEDOUT') ||
+    codes.has('EHOSTUNREACH') ||
+    codes.has('ENETUNREACH') ||
+    codes.has('53300') ||
+    codes.has('08000') ||
+    codes.has('08001') ||
+    codes.has('08003') ||
+    codes.has('08006') ||
+    combinedMsg.includes('timeout exceeded when trying to connect') ||
+    combinedMsg.includes('connection terminated unexpectedly') ||
+    combinedMsg.includes('remaining connection slots are reserved') ||
+    combinedMsg.includes('database connection')
+  ) {
+    return {
+      isDbError: true,
+      statusCode: 503,
+      code: 'DB_UNAVAILABLE',
+      publicMessage:
+        'Unable to connect to the Nestwise PostgreSQL database right now. If your database is waking up from sleep, please wait a few seconds and retry.',
+    };
+  }
+
+  return null;
 }
 
 export async function initDatabase(connectionString = process.env.DATABASE_URL, options = {}) {

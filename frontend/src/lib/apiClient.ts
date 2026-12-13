@@ -57,12 +57,56 @@ export interface BootstrapPayload {
   notifications: NotificationItem[];
 }
 
+export interface EmailDeliveryInfo {
+  deliveryMode: 'smtp' | 'preview';
+  deliveryStatus: string;
+}
+
+export interface ForgotPasswordResponse {
+  ok: boolean;
+  deliveryMode: 'smtp' | 'preview';
+  deliveryStatus: string;
+  expiresMinutes: number;
+  message: string;
+  previewOtp?: string;
+}
+
 export class ApiError extends Error {
   status: number;
-  constructor(message: string, status: number) {
+  code?: string;
+  constructor(message: string, status: number, code?: string) {
     super(message);
     this.status = status;
+    this.code = code;
   }
+}
+
+function sanitizeServerErrorMessage(status: number, rawMessage?: string, rawCode?: string): string {
+  const msg = (rawMessage || '').trim();
+  const lower = msg.toLowerCase();
+
+  if (
+    status === 503 ||
+    rawCode === 'DB_SUSPENDED' ||
+    rawCode === 'DB_UNAVAILABLE' ||
+    lower.includes('enotfound') ||
+    lower.includes('eai_again') ||
+    lower.includes('econnrefused') ||
+    lower.includes('endpoint is disabled') ||
+    lower.includes('suspended')
+  ) {
+    return (
+      msg && !lower.includes('enotfound') && !lower.includes('dpg-')
+        ? msg
+        : 'The Nestwise database is temporarily suspended, sleeping, or unreachable. Please restore or wake the database service and try again.'
+    );
+  }
+
+  if (status === 502 || status === 504) {
+    return 'The Nestwise server is temporarily unavailable or waking up. Please try again in a few seconds.';
+  }
+
+  return msg;
 }
 
 export function getStoredToken(): string | null {
@@ -123,16 +167,19 @@ async function apiRequest<T>(path: string, init: RequestInit = {}): Promise<T> {
   }
 
   if (!res.ok) {
+    const rawCode = typeof json.code === 'string' ? json.code : undefined;
+    const rawErrMsg = typeof json.error === 'string' ? json.error : '';
+    const sanitized = sanitizeServerErrorMessage(res.status, rawErrMsg, rawCode);
     const errMsg =
-      typeof json.error === 'string' && json.error.length > 0
-        ? json.error
+      sanitized.length > 0
+        ? sanitized
         : res.status === 404 && !parsedJson
           ? 'Backend API not found (404). Make sure the backend server is deployed and VITE_API_URL is set on Vercel.'
           : `Request failed (${res.status})`;
     if (res.status === 401) {
       setStoredToken(null);
     }
-    throw new ApiError(errMsg, res.status);
+    throw new ApiError(errMsg, res.status, rawCode);
   }
 
   if (!parsedJson && text) {
@@ -163,16 +210,35 @@ export async function registerAccount(params: {
   password: string;
   preferredCurrency: CurrencyCode;
   language: LanguageCode;
-}): Promise<{ token: string; bootstrap: BootstrapPayload }> {
-  const res = await apiRequest<{ token: string; bootstrap: BootstrapPayload }>(
-    '/api/auth/register',
-    {
-      method: 'POST',
-      body: JSON.stringify(params),
-    }
-  );
+}): Promise<{ token: string; bootstrap: BootstrapPayload; emailDelivery?: EmailDeliveryInfo }> {
+  const res = await apiRequest<{
+    token: string;
+    bootstrap: BootstrapPayload;
+    emailDelivery?: EmailDeliveryInfo;
+  }>('/api/auth/register', {
+    method: 'POST',
+    body: JSON.stringify(params),
+  });
   setStoredToken(res.token);
   return res;
+}
+
+export async function requestPasswordResetOtpApi(email: string): Promise<ForgotPasswordResponse> {
+  return apiRequest<ForgotPasswordResponse>('/api/auth/forgot-password', {
+    method: 'POST',
+    body: JSON.stringify({ email }),
+  });
+}
+
+export async function confirmPasswordResetApi(params: {
+  email: string;
+  otp: string;
+  newPassword: string;
+}): Promise<{ ok: boolean; message: string }> {
+  return apiRequest<{ ok: boolean; message: string }>('/api/auth/reset-password', {
+    method: 'POST',
+    body: JSON.stringify(params),
+  });
 }
 
 export async function logoutAccount(): Promise<void> {
