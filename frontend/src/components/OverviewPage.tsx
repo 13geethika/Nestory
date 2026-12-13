@@ -1,6 +1,8 @@
 import { useMemo, useState } from 'react';
 import {
   ArrowRight,
+  ChevronLeft,
+  ChevronRight,
   PiggyBank,
   SlidersHorizontal,
   Users,
@@ -99,6 +101,7 @@ export function OverviewPage({
   onEditTransaction,
 }: OverviewPageProps) {
   const [selectedSliceName, setSelectedSliceName] = useState<string | null>(null);
+  const [goalIndex, setGoalIndex] = useState<number>(0);
   const t = getTranslations(language);
   const period = periodSelection.granularity;
 
@@ -135,7 +138,8 @@ export function OverviewPage({
 
   const topTwoBudgets = metrics.categoryBudgets.slice(0, 2);
   const todayIso = getTodayLocalIso();
-  const activeGoal = savingsGoals[0];
+  const safeGoalIndex = savingsGoals.length > 0 ? Math.min(goalIndex, savingsGoals.length - 1) : 0;
+  const activeGoal = savingsGoals[safeGoalIndex];
   const activeGoalProgress = activeGoal
     ? computeGoalProgressForPeriod(activeGoal, todayIso)
     : null;
@@ -423,41 +427,95 @@ export function OverviewPage({
                   : `${formatMoney(totalGoalsSaved, currency)} saved · ${savingsGoals.length} goal${savingsGoals.length === 1 ? '' : 's'}`}
               </p>
             </div>
-            <button
-              type="button"
-              onClick={() => onNavigate('goals')}
-              aria-label="View all goals"
-              title="View all goals"
-              style={{
-                width: 30,
-                height: 30,
-                borderRadius: 8,
-                border: '1px solid var(--border-subtle)',
-                background: 'var(--bg-field)',
-                color: 'var(--accent-forest)',
-                display: 'inline-flex',
-                alignItems: 'center',
-                justifyContent: 'center',
-                flexShrink: 0,
-              }}
-            >
-              <ArrowRight size={15} />
-            </button>
+            <div style={{ display: 'inline-flex', alignItems: 'center', gap: 5 }}>
+              {savingsGoals.length > 1 && (
+                <>
+                  <button
+                    type="button"
+                    aria-label="Previous goal"
+                    disabled={safeGoalIndex <= 0}
+                    onClick={() => setGoalIndex((i) => Math.max(0, i - 1))}
+                    style={{
+                      width: 26,
+                      height: 26,
+                      borderRadius: 7,
+                      border: '1px solid var(--border-subtle)',
+                      background: 'var(--bg-field)',
+                      color: safeGoalIndex <= 0 ? 'var(--text-disabled)' : 'var(--text-secondary)',
+                      display: 'inline-flex',
+                      alignItems: 'center',
+                      justifyContent: 'center',
+                    }}
+                  >
+                    <ChevronLeft size={14} />
+                  </button>
+                  <button
+                    type="button"
+                    aria-label="Next goal"
+                    disabled={safeGoalIndex >= savingsGoals.length - 1}
+                    onClick={() => setGoalIndex((i) => Math.min(savingsGoals.length - 1, i + 1))}
+                    style={{
+                      width: 26,
+                      height: 26,
+                      borderRadius: 7,
+                      border: '1px solid var(--border-subtle)',
+                      background: 'var(--bg-field)',
+                      color:
+                        safeGoalIndex >= savingsGoals.length - 1
+                          ? 'var(--text-disabled)'
+                          : 'var(--text-secondary)',
+                      display: 'inline-flex',
+                      alignItems: 'center',
+                      justifyContent: 'center',
+                    }}
+                  >
+                    <ChevronRight size={14} />
+                  </button>
+                </>
+              )}
+              <button
+                type="button"
+                onClick={() => onNavigate('goals')}
+                aria-label="View all goals"
+                title="View all goals"
+                style={{
+                  width: 30,
+                  height: 30,
+                  borderRadius: 8,
+                  border: '1px solid var(--border-subtle)',
+                  background: 'var(--bg-field)',
+                  color: 'var(--accent-forest)',
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  flexShrink: 0,
+                }}
+              >
+                <ArrowRight size={15} />
+              </button>
+            </div>
           </div>
 
           {activeGoal && activeGoalProgress ? (
-            <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
-              <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12 }}>
+            <div className={styles.goalPlayerStage}>
+              <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 10 }}>
                 <div style={{ display: 'flex', alignItems: 'center', gap: 10, minWidth: 0, flex: 1 }}>
-                  <div className={styles.goalIcon}>
+                  <div
+                    className={styles.goalIcon}
+                    style={{
+                      background: 'var(--bg-surface)',
+                      color: 'var(--accent-forest)',
+                      border: '1px solid var(--accent-forest-border)',
+                    }}
+                  >
                     <PiggyBank size={16} strokeWidth={1.8} />
                   </div>
                   <div style={{ minWidth: 0 }}>
                     <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
                       <span
                         style={{
-                          fontSize: '13.5px',
-                          fontWeight: 600,
+                          fontSize: '14px',
+                          fontWeight: 700,
                           color: 'var(--text-primary)',
                           overflow: 'hidden',
                           textOverflow: 'ellipsis',
@@ -474,8 +532,9 @@ export function OverviewPage({
                             gap: 3,
                             padding: '1px 6px',
                             borderRadius: 999,
-                            background: 'var(--accent-ochre-soft)',
+                            background: 'var(--bg-surface)',
                             color: 'var(--accent-ochre-deep)',
+                            border: '1px solid var(--accent-ochre-border)',
                             fontSize: 10.5,
                             fontWeight: 600,
                           }}
@@ -485,12 +544,10 @@ export function OverviewPage({
                         </span>
                       )}
                     </div>
-                    <div
-                      className="tabular-nums"
-                      style={{ fontSize: '12px', color: 'var(--text-muted)', marginTop: 1 }}
-                    >
-                      {formatMoney(activeGoalProgress.savedInPeriod, currency)} of{' '}
-                      {formatMoney(activeGoal.targetAmount, currency)}
+                    <div style={{ fontSize: '11.5px', color: 'var(--text-secondary)', marginTop: 1 }}>
+                      {activeGoalProgress.isReached
+                        ? 'Target reached'
+                        : `${formatMoney(activeGoalProgress.remaining, currency)} left to target`}
                       {activeGoal.targetDate
                         ? ` · Due ${formatLocalizedDate(activeGoal.targetDate, language, country, {
                             includeYear: true,
@@ -503,11 +560,12 @@ export function OverviewPage({
                 <span
                   className="tabular-nums"
                   style={{
-                    padding: '3px 8px',
+                    padding: '4px 9px',
                     borderRadius: 999,
                     fontSize: 11.5,
                     fontWeight: 700,
-                    background: 'var(--accent-forest-soft)',
+                    background: 'var(--bg-surface)',
+                    border: '1px solid var(--accent-forest-border)',
                     color: 'var(--accent-forest)',
                     flexShrink: 0,
                   }}
@@ -516,13 +574,31 @@ export function OverviewPage({
                 </span>
               </div>
 
-              <div className={shared.progressTrack} style={{ height: 7 }}>
+              <div>
+                <div className={styles.goalTrackWrap}>
+                  <div
+                    className={styles.goalTrackFill}
+                    style={{ width: `${activeGoalProgress.pct}%` }}
+                  >
+                    {activeGoalProgress.pct > 0 && <span className={styles.goalTrackThumb} />}
+                  </div>
+                </div>
+
                 <div
-                  className={shared.progressFillForest}
+                  className="tabular-nums"
                   style={{
-                    width: `${activeGoalProgress.pct}%`,
+                    display: 'flex',
+                    justifyContent: 'space-between',
+                    alignItems: 'center',
+                    marginTop: 7,
+                    fontSize: 11.5,
+                    fontWeight: 600,
+                    color: 'var(--text-secondary)',
                   }}
-                />
+                >
+                  <span>{formatMoney(activeGoalProgress.savedInPeriod, currency)}</span>
+                  <span>{formatMoney(activeGoal.targetAmount, currency)}</span>
+                </div>
               </div>
             </div>
           ) : (

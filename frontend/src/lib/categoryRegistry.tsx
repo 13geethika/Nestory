@@ -40,14 +40,14 @@ export const CATEGORY_ICON_OPTIONS: {
 ];
 
 export const CATEGORY_COLOR_SWATCHES: { hex: string; label: string }[] = [
-  { hex: '#1B5E4A', label: 'Forest emerald' },
-  { hex: '#D99B26', label: 'Warm amber' },
-  { hex: '#2E6F95', label: 'Slate blue' },
-  { hex: '#C9644A', label: 'Terracotta' },
-  { hex: '#685B8E', label: 'Indigo plum' },
-  { hex: '#268F82', label: 'Seafoam teal' },
-  { hex: '#A66B38', label: 'Warm bronze' },
-  { hex: '#9E4D6B', label: 'Muted berry' },
+  { hex: '#0E4D34', label: 'Deep pine green' },
+  { hex: '#14633F', label: 'Hunter green' },
+  { hex: '#1B7A4A', label: 'Forest emerald' },
+  { hex: '#289E5E', label: 'Shamrock green' },
+  { hex: '#3A8E4C', label: 'Leaf green' },
+  { hex: '#45BD75', label: 'Meadow green' },
+  { hex: '#6FD694', label: 'Mint green' },
+  { hex: '#92DFAC', label: 'Light sage green' },
 ];
 
 export const BUILTIN_EXPENSE_CATEGORIES: Array<{
@@ -55,14 +55,14 @@ export const BUILTIN_EXPENSE_CATEGORIES: Array<{
   icon: CategoryIconId;
   color: string;
 }> = [
-  { name: 'Home & bills', icon: 'home', color: '#1B5E4A' },
-  { name: 'Groceries', icon: 'shopping', color: '#D99B26' },
-  { name: 'Transport', icon: 'train', color: '#2E6F95' },
-  { name: 'Personal & gear', icon: 'shirt', color: '#C9644A' },
-  { name: 'Subscriptions & utilities', icon: 'zap', color: '#9E4D6B' },
-  { name: 'Household & wellness', icon: 'heart', color: '#268F82' },
-  { name: 'Eating out', icon: 'utensils', color: '#A66B38' },
-  { name: 'Other', icon: 'wallet', color: '#74807B' },
+  { name: 'Home & bills', icon: 'home', color: '#0E4D34' },
+  { name: 'Groceries', icon: 'shopping', color: '#1B7A4A' },
+  { name: 'Transport', icon: 'train', color: '#289E5E' },
+  { name: 'Personal & gear', icon: 'shirt', color: '#45BD75' },
+  { name: 'Subscriptions & utilities', icon: 'zap', color: '#14633F' },
+  { name: 'Household & wellness', icon: 'heart', color: '#6FD694' },
+  { name: 'Eating out', icon: 'utensils', color: '#3A8E4C' },
+  { name: 'Other', icon: 'wallet', color: '#92DFAC' },
 ];
 
 export const BUILTIN_INCOME_CATEGORIES: Array<{
@@ -70,38 +70,30 @@ export const BUILTIN_INCOME_CATEGORIES: Array<{
   icon: CategoryIconId;
   color: string;
 }> = [
-  { name: 'Salary', icon: 'briefcase', color: '#1B5E4A' },
-  { name: 'Consulting', icon: 'briefcase', color: '#2E6F95' },
-  { name: 'Freelance', icon: 'coffee', color: '#D99B26' },
-  { name: 'Gift', icon: 'gift', color: '#685B8E' },
-  { name: 'Other', icon: 'wallet', color: '#74807B' },
+  { name: 'Salary', icon: 'briefcase', color: '#0E4D34' },
+  { name: 'Consulting', icon: 'briefcase', color: '#1B7A4A' },
+  { name: 'Freelance', icon: 'coffee', color: '#289E5E' },
+  { name: 'Gift', icon: 'gift', color: '#45BD75' },
+  { name: 'Other', icon: 'wallet', color: '#92DFAC' },
 ];
 
 export const GOAL_CONTRIBUTION_CATEGORY_NAME = 'Goal contribution';
 export const TRANSFER_CATEGORY_NAME = 'Transfer';
 
 const DARK_COLOR_MAP: Record<string, string> = {
-  '#1B5E4A': '#38A883',
+  '#0E4D34': '#1E8759',
+  '#14633F': '#289C66',
+  '#14533D': '#28996E',
+  '#1B5E4A': '#2CA878',
   '#1F5744': '#38A883',
-  '#D99B26': '#E8B64F',
-  '#C7983E': '#E8B64F',
-  '#9E6E1E': '#E8B64F',
-  '#2E6F95': '#5AA2CC',
-  '#356E8E': '#5AA2CC',
-  '#C9644A': '#E3846C',
-  '#B85D49': '#E3846C',
-  '#685B8E': '#9D8ED1',
-  '#6E4C7A': '#9D8ED1',
-  '#268F82': '#4CC4B6',
-  '#2B8073': '#4CC4B6',
-  '#A66B38': '#CF8E55',
-  '#8F6235': '#CF8E55',
-  '#9E4D6B': '#D27798',
-  '#9C4962': '#D27798',
-  '#74807B': '#9AA7A1',
-  '#6E7570': '#9AA7A1',
-  '#56655E': '#9AA7A1',
-  '#567A39': '#7CB359',
+  '#1B7A4A': '#33B371',
+  '#1F9D55': '#3DC47A',
+  '#289E5E': '#4AD186',
+  '#3A8E4C': '#59C470',
+  '#45BD75': '#68DE96',
+  '#6FD694': '#8AE8AC',
+  '#92DFAC': '#A8F0C2',
+  '#56655E': '#8AE8AC',
 };
 
 export function adaptColorForTheme(hex: string, isDark: boolean): string {
@@ -123,10 +115,10 @@ export function resolveCategoryVisual(
     categoryName === 'Goals' ||
     categoryName === 'Goals / Savings'
   ) {
-    return { icon: 'piggy', color: adaptColorForTheme('#685B8E', isDark) };
+    return { icon: 'piggy', color: adaptColorForTheme('#1F9D55', isDark) };
   }
   if (categoryName === TRANSFER_CATEGORY_NAME) {
-    return { icon: 'transfer', color: adaptColorForTheme('#356E8E', isDark) };
+    return { icon: 'transfer', color: adaptColorForTheme('#289E5E', isDark) };
   }
 
   const customMatch = customCategories.find(

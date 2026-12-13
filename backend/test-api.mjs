@@ -333,6 +333,28 @@ async function main() {
     assert.equal(budgetRes.status, 201);
     assert.equal(budgetRes.data.bootstrap.budgetPlans[0].limitAmount, 500.75);
 
+    const dupBudgetRes = await requestJson(srv.baseUrl, '/api/budgets', {
+      method: 'POST',
+      token: token1,
+      body: {
+        category: 'groceries',
+        limitAmount: 300,
+        scope: 'personal',
+      },
+    });
+    assert.equal(dupBudgetRes.status, 409, 'Duplicate budget category should be rejected');
+
+    const badBudgetCatRes = await requestJson(srv.baseUrl, '/api/budgets', {
+      method: 'POST',
+      token: token1,
+      body: {
+        category: 'NonExistentCategoryXYZ',
+        limitAmount: 300,
+        scope: 'personal',
+      },
+    });
+    assert.equal(badBudgetCatRes.status, 400, 'Non-existent expense category budget should be rejected');
+
     const txExpenseRes = await requestJson(srv.baseUrl, '/api/transactions', {
       method: 'POST',
       token: token1,

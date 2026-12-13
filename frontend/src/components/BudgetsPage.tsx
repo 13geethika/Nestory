@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Bell, Calendar, Plus, Trash2 } from 'lucide-react';
+import { AlertCircle, Bell, Calendar, Pencil, Plus, Trash2 } from 'lucide-react';
 import {
   BUILTIN_EXPENSE_CATEGORIES,
   getIconComponent,
@@ -70,8 +70,8 @@ interface BudgetRingGaugeProps {
 }
 
 function BudgetRingGauge({ pct, rawPct, strokeColor, trackColor }: BudgetRingGaugeProps) {
-  const size = 66;
-  const strokeWidth = 6.5;
+  const size = 58;
+  const strokeWidth = 6;
   const radius = (size - strokeWidth) / 2;
   const circumference = 2 * Math.PI * radius;
   const offset = circumference - (Math.min(100, Math.max(0, pct)) / 100) * circumference;
@@ -138,16 +138,35 @@ export function BudgetsPage({
   const [adding, setAdding] = useState(false);
   const [newCategory, setNewCategory] = useState('');
   const [newLimit, setNewLimit] = useState('');
+  const [addError, setAddError] = useState<string | null>(null);
   const [detailsBudgetId, setDetailsBudgetId] = useState<string | null>(null);
   const [confirmDeleteBudget, setConfirmDeleteBudget] = useState<BudgetCategory | null>(null);
   const [page, setPage] = useState(1);
 
   const currentUserId = currentUser.id;
+  const dismissedStorageKey = `nestwise-dismissed-adhoc-budgets:${currentUserId}`;
+
+  const [dismissedAdhocKeys, setDismissedAdhocKeys] = useState<string[]>(() => {
+    try {
+      const raw = window.localStorage.getItem(dismissedStorageKey);
+      const parsed = raw ? JSON.parse(raw) : [];
+      return Array.isArray(parsed) ? parsed : [];
+    } catch {
+      return [];
+    }
+  });
+
+  const makeAdhocKey = (category: string) =>
+    `${space}:${space === 'household' ? activeHousehold?.id ?? 'none' : 'personal'}:${selectedMonth}:${category.toLowerCase()}`;
+
+  const visibleCategoryBudgets = metrics.categoryBudgets.filter(
+    (b) => !b.id.startsWith('adhoc-') || !dismissedAdhocKeys.includes(makeAdhocKey(b.category))
+  );
 
   const pageSize = 10;
-  const totalPages = Math.max(1, Math.ceil(metrics.categoryBudgets.length / pageSize));
+  const totalPages = Math.max(1, Math.ceil(visibleCategoryBudgets.length / pageSize));
   const safePage = Math.min(page, totalPages);
-  const pagedBudgets = metrics.categoryBudgets.slice(
+  const pagedBudgets = visibleCategoryBudgets.slice(
     (safePage - 1) * pageSize,
     safePage * pageSize
   );
@@ -155,24 +174,49 @@ export function BudgetsPage({
   const t = getTranslations(language);
   const isOver = metrics.budgetRemaining < 0;
 
-  const suggestedExpenseCategories = Array.from(
+  const scopedSavedPlans = budgetPlans.filter((bp) => {
+    if (bp.scope !== space) return false;
+    if (space === 'personal') return bp.ownerId === currentUserId;
+    return bp.householdId === activeHousehold?.id;
+  });
+
+  const allExistingExpenseCategories = Array.from(
     new Set([
       ...BUILTIN_EXPENSE_CATEGORIES.map((c) => c.name),
       ...customCategories
         .filter((c) => c.ownerId === currentUserId && c.kind === 'expense' && !c.archived)
         .map((c) => c.name),
     ])
-  ).filter(
-    (name) => !metrics.categoryBudgets.some((b) => b.category.toLowerCase() === name.toLowerCase())
   );
+
+  const availableExpenseCategories = allExistingExpenseCategories.filter(
+    (name) => !scopedSavedPlans.some((bp) => bp.category.toLowerCase() === name.toLowerCase())
+  );
+
+  const effectiveNewCategory = availableExpenseCategories.includes(newCategory)
+    ? newCategory
+    : availableExpenseCategories[0] ?? '';
 
   const handleAddSubmit = (e: React.FormEvent) => {
     e.preventDefault();
+    const chosen = effectiveNewCategory.trim();
     const num = roundCurrencyAmount(Number(newLimit));
-    if (!newCategory.trim() || !Number.isFinite(num) || num <= 0) return;
-    onAddBudgetCategory(newCategory.trim(), num, [80, 90, 100]);
+    if (!chosen) {
+      setAddError('Choose an existing expense category.');
+      return;
+    }
+    if (scopedSavedPlans.some((bp) => bp.category.toLowerCase() === chosen.toLowerCase())) {
+      setAddError(`A budget for "${chosen}" already exists in this space.`);
+      return;
+    }
+    if (!Number.isFinite(num) || num <= 0) {
+      setAddError('Enter a monthly limit greater than 0.');
+      return;
+    }
+    onAddBudgetCategory(chosen, num, [80, 90, 100]);
     setNewCategory('');
     setNewLimit('');
+    setAddError(null);
     setAdding(false);
   };
 
@@ -333,70 +377,127 @@ export function BudgetsPage({
           onSubmit={handleAddSubmit}
           className={shared.card}
           style={{
-            display: 'grid',
-            gridTemplateColumns: 'repeat(auto-fit, minmax(180px, 1fr))',
-            gap: 12,
-            alignItems: 'end',
+            display: 'flex',
+            flexDirection: 'column',
+            gap: 10,
+            maxWidth: 680,
           }}
         >
-          <label style={{ display: 'flex', flexDirection: 'column', gap: 5, fontSize: 12.5 }}>
-            <span style={{ fontWeight: 600, color: 'var(--text-secondary)' }}>Category name</span>
-            <input
-              type="text"
-              required
-              list="budget-category-suggestions"
-              value={newCategory}
-              onChange={(e) => setNewCategory(e.target.value)}
-              placeholder="e.g. Education or Childcare"
-              style={{
-                padding: '8px 10px',
-                borderRadius: 8,
-                border: '1px solid var(--border-subtle)',
-                background: 'var(--bg-field)',
-                color: 'var(--text-primary)',
-              }}
-            />
-            <datalist id="budget-category-suggestions">
-              {suggestedExpenseCategories.map((name) => (
-                <option key={name} value={name} />
-              ))}
-            </datalist>
-          </label>
-          <label style={{ display: 'flex', flexDirection: 'column', gap: 5, fontSize: 12.5 }}>
-            <span style={{ fontWeight: 600, color: 'var(--text-secondary)' }}>
-              Monthly limit ({getCurrencyPrefix(currency)})
-            </span>
-            <input
-              type="number"
-              min="0.01"
-              step="0.01"
-              inputMode="decimal"
-              required
-              value={newLimit}
-              onChange={(e) => setNewLimit(e.target.value)}
-              placeholder="0.00"
-              style={{
-                padding: '8px 10px',
-                borderRadius: 8,
-                border: '1px solid var(--border-subtle)',
-                background: 'var(--bg-field)',
-                color: 'var(--text-primary)',
-              }}
-            />
-          </label>
-          <div style={{ display: 'flex', gap: 8 }}>
-            <button type="submit" className={shared.primaryBtn}>
-              Save
-            </button>
-            <button type="button" className={shared.secondaryBtn} onClick={() => setAdding(false)}>
-              Cancel
-            </button>
-          </div>
+          {availableExpenseCategories.length === 0 ? (
+            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12, flexWrap: 'wrap' }}>
+              <span style={{ fontSize: 13, color: 'var(--text-secondary)' }}>
+                All existing expense categories already have a budget in this space. Edit an existing budget or add a custom expense category from Add transaction.
+              </span>
+              <button
+                type="button"
+                className={shared.secondaryBtn}
+                onClick={() => {
+                  setAdding(false);
+                  setAddError(null);
+                }}
+              >
+                Close
+              </button>
+            </div>
+          ) : (
+            <>
+              <div
+                style={{
+                  display: 'grid',
+                  gridTemplateColumns: 'repeat(auto-fit, minmax(180px, 1fr))',
+                  gap: 12,
+                  alignItems: 'end',
+                }}
+              >
+                <label style={{ display: 'flex', flexDirection: 'column', gap: 5, fontSize: 12.5 }}>
+                  <span style={{ fontWeight: 600, color: 'var(--text-secondary)' }}>
+                    Expense category
+                  </span>
+                  <select
+                    required
+                    value={effectiveNewCategory}
+                    onChange={(e) => {
+                      setNewCategory(e.target.value);
+                      setAddError(null);
+                    }}
+                    style={{
+                      padding: '8px 10px',
+                      borderRadius: 8,
+                      border: '1px solid var(--border-subtle)',
+                      background: 'var(--bg-field)',
+                      color: 'var(--text-primary)',
+                    }}
+                  >
+                    {availableExpenseCategories.map((name) => (
+                      <option key={name} value={name}>
+                        {name}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+                <label style={{ display: 'flex', flexDirection: 'column', gap: 5, fontSize: 12.5 }}>
+                  <span style={{ fontWeight: 600, color: 'var(--text-secondary)' }}>
+                    Monthly limit ({getCurrencyPrefix(currency)})
+                  </span>
+                  <input
+                    type="number"
+                    min="0.01"
+                    step="0.01"
+                    inputMode="decimal"
+                    required
+                    value={newLimit}
+                    onChange={(e) => {
+                      setNewLimit(e.target.value);
+                      setAddError(null);
+                    }}
+                    placeholder="0.00"
+                    style={{
+                      padding: '8px 10px',
+                      borderRadius: 8,
+                      border: '1px solid var(--border-subtle)',
+                      background: 'var(--bg-field)',
+                      color: 'var(--text-primary)',
+                    }}
+                  />
+                </label>
+                <div style={{ display: 'flex', gap: 8 }}>
+                  <button type="submit" className={shared.primaryBtn}>
+                    Save
+                  </button>
+                  <button
+                    type="button"
+                    className={shared.secondaryBtn}
+                    onClick={() => {
+                      setAdding(false);
+                      setAddError(null);
+                    }}
+                  >
+                    Cancel
+                  </button>
+                </div>
+              </div>
+              {addError && (
+                <div
+                  role="alert"
+                  style={{
+                    display: 'inline-flex',
+                    alignItems: 'center',
+                    gap: 6,
+                    fontSize: 12.5,
+                    color: 'var(--accent-terracotta)',
+                  }}
+                >
+                  <AlertCircle size={14} />
+                  <span>{addError}</span>
+                </div>
+              )}
+            </>
+          )}
         </form>
       )}
 
       {/* Creative responsive grid of category budget cards with radial progress rings */}
-      {metrics.categoryBudgets.length === 0 ? (
+      {visibleCategoryBudgets.length === 0 ? (
         <section className={shared.card} style={{ maxWidth: 480 }}>
           <h2 className={shared.cardTitle}>No category budgets yet</h2>
           <p style={{ fontSize: 13.5, color: 'var(--text-secondary)', marginTop: 6, marginBottom: 14 }}>
@@ -411,7 +512,7 @@ export function BudgetsPage({
         <div
           style={{
             display: 'grid',
-            gridTemplateColumns: 'repeat(auto-fill, minmax(280px, 1fr))',
+            gridTemplateColumns: 'repeat(auto-fill, minmax(260px, 320px))',
             gap: 14,
             alignItems: 'stretch',
           }}
@@ -475,18 +576,20 @@ export function BudgetsPage({
           const CatIcon = getIconComponent(visual.icon);
           const plan = !isAdhoc ? budgetPlans.find((bp) => bp.id === b.id) ?? null : null;
           const canDeleteCard =
-            Boolean(plan) && (!plan?.ownerId || plan.ownerId === currentUserId || space === 'household');
+            isAdhoc ||
+            (Boolean(plan) &&
+              (!plan?.ownerId || plan.ownerId === currentUserId || space === 'household'));
 
           return (
             <article
               key={b.id}
               className={shared.card}
               style={{
-                padding: '16px 18px',
+                padding: '14px 16px',
                 display: 'flex',
                 flexDirection: 'column',
                 justifyContent: 'space-between',
-                gap: 14,
+                gap: 12,
                 borderTop:
                   status === 'Over budget'
                     ? '3px solid var(--accent-terracotta)'
@@ -608,6 +711,25 @@ export function BudgetsPage({
                 </span>
 
                 <div style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
+                  <button
+                    type="button"
+                    onClick={() => setDetailsBudgetId(b.id)}
+                    aria-label={`Edit ${b.category} budget`}
+                    title="Edit budget details"
+                    style={{
+                      width: 30,
+                      height: 30,
+                      borderRadius: 8,
+                      border: '1px solid var(--border-subtle)',
+                      background: 'var(--bg-field)',
+                      color: 'var(--text-secondary)',
+                      display: 'inline-flex',
+                      alignItems: 'center',
+                      justifyContent: 'center',
+                    }}
+                  >
+                    <Pencil size={13.5} />
+                  </button>
                   {canDeleteCard && (
                     <button
                       type="button"
@@ -615,30 +737,20 @@ export function BudgetsPage({
                       aria-label={`Delete ${b.category} budget`}
                       title="Delete budget"
                       style={{
-                        display: 'inline-flex',
-                        alignItems: 'center',
-                        gap: 4,
-                        padding: '5px 9px',
+                        width: 30,
+                        height: 30,
                         borderRadius: 8,
                         border: '1px solid var(--accent-terracotta-border)',
                         background: 'var(--accent-terracotta-soft)',
                         color: 'var(--accent-terracotta)',
-                        fontSize: 12,
-                        fontWeight: 600,
+                        display: 'inline-flex',
+                        alignItems: 'center',
+                        justifyContent: 'center',
                       }}
                     >
-                      <Trash2 size={12.5} />
-                      <span>Delete</span>
+                      <Trash2 size={13.5} />
                     </button>
                   )}
-                  <button
-                    type="button"
-                    className={shared.secondaryBtn}
-                    style={{ padding: '5px 11px', fontSize: 12 }}
-                    onClick={() => setDetailsBudgetId(b.id)}
-                  >
-                    Edit details
-                  </button>
                 </div>
               </div>
             </article>
@@ -649,7 +761,7 @@ export function BudgetsPage({
 
       <Pagination
         currentPage={safePage}
-        totalItems={metrics.categoryBudgets.length}
+        totalItems={visibleCategoryBudgets.length}
         onPageChange={setPage}
       />
 
@@ -677,6 +789,7 @@ export function BudgetsPage({
             onClose={() => setDetailsBudgetId(null)}
             budget={selectedBudget}
             budgetPlan={selectedPlan}
+            existingBudgetPlans={budgetPlans}
             selectedMonth={selectedMonth}
             onChangeMonth={(nextMonth) => {
               setPage(1);
@@ -700,7 +813,7 @@ export function BudgetsPage({
               }
             }}
             onRequestDelete={
-              selectedPlan && selectedBudget
+              selectedBudget
                 ? () => setConfirmDeleteBudget(selectedBudget)
                 : undefined
             }
@@ -712,19 +825,36 @@ export function BudgetsPage({
         open={Boolean(confirmDeleteBudget)}
         title={
           confirmDeleteBudget
-            ? `Delete "${confirmDeleteBudget.category}" budget?`
+            ? confirmDeleteBudget.id.startsWith('adhoc-')
+              ? `Delete "${confirmDeleteBudget.category}" unplanned budget?`
+              : `Delete "${confirmDeleteBudget.category}" budget?`
             : 'Delete budget?'
         }
         description={
           confirmDeleteBudget
-            ? `This removes the spending limit and alert thresholds for "${confirmDeleteBudget.category}". Your associated transaction history will remain intact and will not be deleted.`
+            ? confirmDeleteBudget.id.startsWith('adhoc-')
+              ? `This removes the unplanned budget card for "${confirmDeleteBudget.category}" in ${formatShortMonthYear(selectedMonth)}. Your associated transaction history will remain intact and will not be deleted.`
+              : `This removes the spending limit and alert thresholds for "${confirmDeleteBudget.category}". Your associated transaction history will remain intact and will not be deleted.`
             : ''
         }
         confirmLabel="Delete budget"
         onCancel={() => setConfirmDeleteBudget(null)}
         onConfirm={() => {
           if (confirmDeleteBudget) {
-            onDeleteBudgetCategory(confirmDeleteBudget.id);
+            if (confirmDeleteBudget.id.startsWith('adhoc-')) {
+              const key = makeAdhocKey(confirmDeleteBudget.category);
+              setDismissedAdhocKeys((prev) => {
+                const next = prev.includes(key) ? prev : [...prev, key];
+                try {
+                  window.localStorage.setItem(dismissedStorageKey, JSON.stringify(next));
+                } catch {
+                  // ignore storage errors
+                }
+                return next;
+              });
+            } else {
+              onDeleteBudgetCategory(confirmDeleteBudget.id);
+            }
             setDetailsBudgetId(null);
           }
           setConfirmDeleteBudget(null);

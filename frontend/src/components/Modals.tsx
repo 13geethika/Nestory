@@ -2506,6 +2506,7 @@ interface BudgetDetailsModalProps {
   onClose: () => void;
   budget: BudgetCategory | null;
   budgetPlan: BudgetPlan | null;
+  existingBudgetPlans?: BudgetPlan[];
   selectedMonth: MonthKey;
   onChangeMonth: (month: MonthKey) => void;
   space: SpaceKind;
@@ -2529,6 +2530,7 @@ export function BudgetDetailsModal({
   onClose,
   budget,
   budgetPlan,
+  existingBudgetPlans = [],
   selectedMonth,
   onChangeMonth,
   space,
@@ -2567,6 +2569,7 @@ export function BudgetDetailsModal({
   const [targetHouseholdId, setTargetHouseholdId] = useState(
     budgetPlan?.householdId ?? activeHousehold?.id ?? households[0]?.id ?? ''
   );
+  const [formError, setFormError] = useState<string | null>(null);
 
   if (!open || !budget) return null;
 
@@ -2577,19 +2580,48 @@ export function BudgetDetailsModal({
   const remaining = budget.limitCad - budget.spentCad;
   const pct = budget.limitCad > 0 ? Math.round((budget.spentCad / budget.limitCad) * 100) : 0;
 
+  const categoryChoices = Array.from(
+    new Set([
+      ...(budgetPlan?.category ? [budgetPlan.category] : []),
+      ...(budget.category && !suggestedCategories.includes(budget.category) ? [budget.category] : []),
+      ...suggestedCategories,
+    ])
+  );
+
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
     const trimmedCategory = categoryInput.trim();
     const nextLimit = Number(limitInput);
-    if (!trimmedCategory || !nextLimit || nextLimit <= 0) return;
-    if (visibility === 'shared' && !targetHousehold) return;
+    if (!trimmedCategory || !nextLimit || nextLimit <= 0) {
+      setFormError('Choose a category and enter a positive budget limit.');
+      return;
+    }
+    if (visibility === 'shared' && !targetHousehold) {
+      setFormError('Select a household to share this budget with.');
+      return;
+    }
+
+    const nextScope: SpaceKind = visibility === 'shared' ? 'household' : 'personal';
+    const nextHouseholdId = nextScope === 'household' ? targetHousehold?.id : undefined;
+
+    const duplicate = existingBudgetPlans.find(
+      (bp) =>
+        bp.id !== budgetPlan?.id &&
+        bp.scope === nextScope &&
+        (nextScope === 'personal' ? bp.ownerId === currentUser.id : bp.householdId === nextHouseholdId) &&
+        bp.category.toLowerCase() === trimmedCategory.toLowerCase()
+    );
+    if (duplicate) {
+      setFormError(`A budget for "${duplicate.category}" already exists in this space.`);
+      return;
+    }
 
     onSave({
       category: trimmedCategory,
       limitAmount: roundCurrencyAmount(nextLimit),
       alertThresholds,
-      scope: visibility === 'shared' ? 'household' : 'personal',
-      householdId: visibility === 'shared' ? targetHousehold?.id : undefined,
+      scope: nextScope,
+      householdId: nextHouseholdId,
     });
     onClose();
   };
@@ -2664,23 +2696,25 @@ export function BudgetDetailsModal({
         <form className={styles.form} onSubmit={handleSubmit}>
           <div className={styles.field}>
             <label className={styles.label} htmlFor="budget-detail-category">
-              Category
+              Expense category
             </label>
-            <input
+            <select
               id="budget-detail-category"
-              className={styles.input}
-              type="text"
+              className={styles.select}
               required
               disabled={!canEdit}
-              list="budget-detail-category-list"
               value={categoryInput}
-              onChange={(e) => setCategoryInput(e.target.value)}
-            />
-            <datalist id="budget-detail-category-list">
-              {suggestedCategories.map((name) => (
-                <option key={name} value={name} />
+              onChange={(e) => {
+                setCategoryInput(e.target.value);
+                setFormError(null);
+              }}
+            >
+              {categoryChoices.map((name) => (
+                <option key={name} value={name}>
+                  {name}
+                </option>
               ))}
-            </datalist>
+            </select>
           </div>
 
           <div className={styles.twoCol}>
@@ -2825,6 +2859,10 @@ export function BudgetDetailsModal({
             </div>
           )}
 
+          {formError && (
+            <div style={{ fontSize: 12.5, color: 'var(--accent-terracotta)' }}>{formError}</div>
+          )}
+
           <div className={styles.footer}>
             <button type="button" className={shared.secondaryBtn} onClick={onClose}>
               Cancel
@@ -2837,10 +2875,12 @@ export function BudgetDetailsModal({
           </div>
         </form>
 
-        {isSavedBudget && canEdit && onRequestDelete && (
+        {(isSavedBudget ? canEdit : true) && onRequestDelete && (
           <div className={styles.dangerSection}>
             <div style={{ fontSize: 12, color: 'var(--text-muted)', flex: '1 1 200px' }}>
-              Removing this budget deletes the spending limit only, not past transactions.
+              {isSavedBudget
+                ? 'Removing this budget deletes the spending limit only, not past transactions.'
+                : 'Removing this unplanned card hides it from Budgets without deleting transactions.'}
             </div>
             <button type="button" className={styles.dangerBtn} onClick={onRequestDelete}>
               <Trash2 size={14} />
@@ -2900,6 +2940,12 @@ export function GoalDetailsModal({
   if (!open || !goal) return null;
 
   const isOwn = goal.ownerId === currentUser.id;
+  const canDeleteGoal =
+    isOwn ||
+    (goal.scope === 'household' &&
+      households.some(
+        (h) => h.id === goal.householdId && h.members.some((m) => m.id === currentUser.id)
+      ));
   const hasHousehold = households.length > 0;
   const targetHousehold = households.find((h) => h.id === targetHouseholdId) ?? households[0];
   const progress = computeGoalProgressForPeriod(goal, getTodayLocalIso());
@@ -3130,7 +3176,7 @@ export function GoalDetailsModal({
           </div>
         </form>
 
-        {isOwn && (
+        {canDeleteGoal && (
           <div className={styles.dangerSection}>
             <div style={{ fontSize: 12, color: 'var(--text-muted)', flex: '1 1 200px' }}>
               Historical contributions stay recorded in Transactions.

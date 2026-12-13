@@ -1049,6 +1049,35 @@ export function createAppServer(db) {
           return;
         }
 
+        const catLower = category.toLowerCase();
+        const { rows: userExpenseCats } = await db.query(
+          "SELECT name FROM custom_categories WHERE owner_id = $1 AND kind = 'expense' AND archived = FALSE AND LOWER(name) = LOWER($2)",
+          [sessionUser.id, category]
+        );
+        if (!BUILTIN_EXPENSE_LOWER.has(catLower) && userExpenseCats.length === 0) {
+          sendJson(res, 400, {
+            error: 'Choose an existing expense category for this budget.',
+          });
+          return;
+        }
+
+        const { rows: dupBudgets } =
+          scope === 'personal'
+            ? await db.query(
+                "SELECT id, category FROM budget_plans WHERE scope = 'personal' AND owner_id = $1 AND LOWER(category) = LOWER($2)",
+                [sessionUser.id, category]
+              )
+            : await db.query(
+                "SELECT id, category FROM budget_plans WHERE scope = 'household' AND household_id = $1 AND LOWER(category) = LOWER($2)",
+                [householdId, category]
+              );
+        if (dupBudgets.length > 0) {
+          sendJson(res, 409, {
+            error: `A budget for "${dupBudgets[0].category}" already exists in this space.`,
+          });
+          return;
+        }
+
         const budgetId = `bp-${crypto.randomUUID()}`;
         const nowIso = new Date().toISOString();
         await db.query(
@@ -1115,6 +1144,43 @@ export function createAppServer(db) {
 
         if (scope === 'household' && !(await isUserHouseholdMember(db, householdId, sessionUser.id))) {
           sendJson(res, 403, { error: 'You are not a member of the target group.' });
+          return;
+        }
+
+        if (!category || !Number.isFinite(limitAmount) || limitAmount <= 0) {
+          sendJson(res, 400, { error: 'Category and positive budget limit are required.' });
+          return;
+        }
+
+        const catLower = category.toLowerCase();
+        const isExistingLegacyCat = catLower === prev.category.toLowerCase();
+        if (!isExistingLegacyCat && !BUILTIN_EXPENSE_LOWER.has(catLower)) {
+          const { rows: userExpenseCats } = await db.query(
+            "SELECT name FROM custom_categories WHERE owner_id = $1 AND kind = 'expense' AND archived = FALSE AND LOWER(name) = LOWER($2)",
+            [sessionUser.id, category]
+          );
+          if (userExpenseCats.length === 0) {
+            sendJson(res, 400, {
+              error: 'Choose an existing expense category for this budget.',
+            });
+            return;
+          }
+        }
+
+        const { rows: dupBudgets } =
+          scope === 'personal'
+            ? await db.query(
+                "SELECT id, category FROM budget_plans WHERE id != $1 AND scope = 'personal' AND owner_id = $2 AND LOWER(category) = LOWER($3)",
+                [budgetId, prev.owner_id || sessionUser.id, category]
+              )
+            : await db.query(
+                "SELECT id, category FROM budget_plans WHERE id != $1 AND scope = 'household' AND household_id = $2 AND LOWER(category) = LOWER($3)",
+                [budgetId, householdId, category]
+              );
+        if (dupBudgets.length > 0) {
+          sendJson(res, 409, {
+            error: `A budget for "${dupBudgets[0].category}" already exists in this space.`,
+          });
           return;
         }
 
@@ -1354,8 +1420,12 @@ export function createAppServer(db) {
           sendJson(res, 404, { error: 'Goal not found.' });
           return;
         }
-        if (prev.owner_id !== sessionUser.id) {
-          sendJson(res, 403, { error: 'Only the goal creator can delete this goal.' });
+        const canDeleteGoal =
+          prev.owner_id === sessionUser.id ||
+          (prev.scope === 'household' &&
+            Boolean(await isUserHouseholdMember(db, prev.household_id, sessionUser.id)));
+        if (!canDeleteGoal) {
+          sendJson(res, 403, { error: 'Permission denied to delete this goal.' });
           return;
         }
 

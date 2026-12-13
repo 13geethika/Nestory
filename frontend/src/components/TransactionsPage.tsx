@@ -272,6 +272,7 @@ export function TransactionsPage({
 
       {recentlyDeletedTx && (
         <div
+          role="status"
           style={{
             padding: '10px 14px',
             borderRadius: 10,
@@ -286,7 +287,10 @@ export function TransactionsPage({
         >
           <span>
             Removed <strong>{recentlyDeletedTx.title}</strong> (
-            {formatMoney(recentlyDeletedTx.amount, currency)}).
+            {formatMoney(recentlyDeletedTx.amount, currency)}).{' '}
+            <span style={{ color: 'var(--text-muted)', fontSize: 12 }}>
+              Undo available for 5s
+            </span>
           </span>
           <button
             type="button"

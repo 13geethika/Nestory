@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { CheckCircle2, PiggyBank, Plus, Trash2 } from 'lucide-react';
+import { CheckCircle2, Pencil, PiggyBank, Plus, Trash2 } from 'lucide-react';
 import { formatLocalizedDate, formatMoney, getTodayLocalIso } from '../lib/currency';
 import { computeGoalProgressForPeriod } from '../lib/financeSelectors';
 import { getTranslations } from '../lib/i18n';
@@ -114,8 +114,8 @@ export function GoalsPage({
       <div
         style={{
           display: 'grid',
-          gridTemplateColumns: 'repeat(auto-fit, minmax(300px, 1fr))',
-          gap: 16,
+          gridTemplateColumns: 'repeat(auto-fill, minmax(270px, 330px))',
+          gap: 14,
           alignItems: 'start',
         }}
       >
@@ -141,7 +141,7 @@ export function GoalsPage({
               <section
                 key={goal.id}
                 className={shared.card}
-                style={{ display: 'flex', flexDirection: 'column', gap: 14 }}
+                style={{ padding: '15px 17px', display: 'flex', flexDirection: 'column', gap: 12 }}
               >
                 <div style={{ display: 'flex', justifyContent: 'space-between', gap: 10 }}>
                   <div style={{ display: 'flex', alignItems: 'flex-start', gap: 10, minWidth: 0 }}>
@@ -238,40 +238,55 @@ export function GoalsPage({
                     display: 'flex',
                     justifyContent: 'flex-end',
                     alignItems: 'center',
-                    gap: 8,
+                    gap: 6,
                   }}
                 >
-                  {goal.ownerId === currentUser.id && (
+                  <button
+                    type="button"
+                    onClick={() => setDetailsGoalId(goal.id)}
+                    aria-label={`Edit ${goal.title} goal`}
+                    title="Edit goal details"
+                    style={{
+                      width: 30,
+                      height: 30,
+                      borderRadius: 8,
+                      border: '1px solid var(--border-subtle)',
+                      background: 'var(--bg-field)',
+                      color: 'var(--text-secondary)',
+                      display: 'inline-flex',
+                      alignItems: 'center',
+                      justifyContent: 'center',
+                    }}
+                  >
+                    <Pencil size={13.5} />
+                  </button>
+                  {(goal.ownerId === currentUser.id ||
+                    (goal.scope === 'household' &&
+                      households.some(
+                        (h) =>
+                          h.id === goal.householdId &&
+                          h.members.some((m) => m.id === currentUser.id)
+                      ))) && (
                     <button
                       type="button"
                       onClick={() => setConfirmDeleteGoal(goal)}
                       aria-label={`Delete ${goal.title} goal`}
                       title="Delete goal"
                       style={{
-                        display: 'inline-flex',
-                        alignItems: 'center',
-                        gap: 4,
-                        padding: '5px 10px',
+                        width: 30,
+                        height: 30,
                         borderRadius: 8,
                         border: '1px solid var(--accent-terracotta-border)',
                         background: 'var(--accent-terracotta-soft)',
                         color: 'var(--accent-terracotta)',
-                        fontSize: 12,
-                        fontWeight: 600,
+                        display: 'inline-flex',
+                        alignItems: 'center',
+                        justifyContent: 'center',
                       }}
                     >
-                      <Trash2 size={13} />
-                      <span>Delete</span>
+                      <Trash2 size={13.5} />
                     </button>
                   )}
-                  <button
-                    type="button"
-                    className={shared.secondaryBtn}
-                    style={{ padding: '5px 12px', fontSize: 12.5 }}
-                    onClick={() => setDetailsGoalId(goal.id)}
-                  >
-                    Edit details
-                  </button>
                 </div>
               </section>
             );

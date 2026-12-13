@@ -320,6 +320,46 @@
   flex-shrink: 0;
 }
 
+.goalPlayerStage {
+  padding: 13px 14px;
+  border-radius: 12px;
+  background: linear-gradient(135deg, var(--accent-forest-soft) 0%, var(--bg-inset) 70%);
+  border: 1px solid var(--accent-forest-border);
+  display: flex;
+  flex-direction: column;
+  gap: 11px;
+}
+
+.goalTrackWrap {
+  position: relative;
+  height: 6px;
+  border-radius: 999px;
+  background: var(--bg-progress-track);
+  overflow: visible;
+  margin: 4px 0 2px;
+}
+
+.goalTrackFill {
+  position: relative;
+  height: 100%;
+  border-radius: 999px;
+  background: linear-gradient(90deg, var(--accent-forest) 0%, #37b26b 100%);
+  transition: width 240ms ease;
+}
+
+.goalTrackThumb {
+  position: absolute;
+  right: -5px;
+  top: 50%;
+  transform: translateY(-50%);
+  width: 12px;
+  height: 12px;
+  border-radius: 50%;
+  background: #ffffff;
+  border: 2.5px solid var(--accent-forest);
+  box-shadow: 0 0 0 3px var(--accent-forest-soft);
+}
+
 .splitAvatar {
   width: 30px;
   height: 30px;

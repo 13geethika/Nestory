@@ -592,6 +592,15 @@ export function App() {
       .catch(reportError);
   };
 
+  useEffect(() => {
+    if (!recentlyDeletedTx) return;
+    const timer = window.setTimeout(() => {
+      setRecentlyDeletedTx(null);
+      setRecentlyDeletedContrib(null);
+    }, 5000);
+    return () => window.clearTimeout(timer);
+  }, [recentlyDeletedTx]);
+
   const handleUndoDelete = () => {
     if (!recentlyDeletedTx) return;
     const txToRestore = recentlyDeletedTx;

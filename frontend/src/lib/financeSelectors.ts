@@ -205,7 +205,10 @@ export function buildGoalTrends12Months(params: {
   const points: GoalTrendPoint[] = months.map((mKey) => {
     const monthNum = Number(mKey.slice(5, 7)) || 1;
     const shortMonth = REPORT_MONTH_SHORT[monthNum - 1] ?? mKey.slice(5, 7);
-    const label = sameYear ? shortMonth : `${shortMonth} '${mKey.slice(2, 4)}`;
+    const label =
+      sameYear || (monthNum !== 1 && mKey !== months[0])
+        ? shortMonth
+        : `${shortMonth} '${mKey.slice(2, 4)}`;
 
     const savedByGoalId: Record<string, number> = {};
     const rawPctByGoalId: Record<string, number> = {};
@@ -257,7 +260,10 @@ export interface BudgetTrackingYearlyRow {
 
 export interface BudgetTrackingMonthlyRow {
   category: string;
-  amount: number;
+  budgetLimit: number;
+  actualSpent: number;
+  variance: number;
+  isOverBudget: boolean;
   color: string;
 }
 
@@ -276,6 +282,8 @@ export function buildBudgetTrackingData(params: {
   yearlyRows: BudgetTrackingYearlyRow[];
   monthlyRows: BudgetTrackingMonthlyRow[];
   totalAllocated: number;
+  totalPeriodLimit: number;
+  totalPeriodSpent: number;
   budgetedToDate: number;
   spentToDate: number;
   remainingToDate: number;
@@ -348,17 +356,51 @@ export function buildBudgetTrackingData(params: {
   const overBudgetMonthCount = elapsedRows.filter((r) => r.isOverBudget).length;
   const hasFutureMonths = yearlyRows.some((r) => r.isFuture);
 
-  const monthlyRows: BudgetTrackingMonthlyRow[] = categories.map((cat) => ({
-    category: cat.category,
-    amount: cat.limitAmount,
-    color: cat.color,
-  }));
+  let periodScale = 1;
+  if (periodSelection.granularity === 'weekly') {
+    periodScale = 7 / 30;
+  } else if (periodSelection.granularity === 'daily') {
+    periodScale = 1 / 30;
+  } else if (periodSelection.granularity === 'custom') {
+    const { startIso, endIso } = getPeriodBounds(periodSelection);
+    const days = Math.max(
+      1,
+      Math.round((parseIsoDate(endIso).getTime() - parseIsoDate(startIso).getTime()) / (1000 * 60 * 60 * 24)) + 1
+    );
+    periodScale = days / 30;
+  }
+
+  const { startIso: pStart, endIso: pEnd } = getPeriodBounds(periodSelection);
+  const periodSpentByCat = new Map<string, number>();
+  for (const tx of scopedTransactions) {
+    if (tx.kind === 'expense' && isIsoDateInRange(tx.occurredOn, pStart, pEnd)) {
+      periodSpentByCat.set(tx.category, (periodSpentByCat.get(tx.category) ?? 0) + tx.amount);
+    }
+  }
+
+  const monthlyRows: BudgetTrackingMonthlyRow[] = categories.map((cat) => {
+    const budgetLimit = Math.round((cat.limitAmount * periodScale + Number.EPSILON) * 100) / 100;
+    const actualSpent = Math.round(((periodSpentByCat.get(cat.category) ?? 0) + Number.EPSILON) * 100) / 100;
+    return {
+      category: cat.category,
+      budgetLimit,
+      actualSpent,
+      variance: budgetLimit - actualSpent,
+      isOverBudget: budgetLimit > 0 && actualSpent > budgetLimit,
+      color: cat.color,
+    };
+  });
+
+  const totalPeriodLimit = monthlyRows.reduce((sum, r) => sum + r.budgetLimit, 0);
+  const totalPeriodSpent = monthlyRows.reduce((sum, r) => sum + r.actualSpent, 0);
 
   return {
     categories,
     yearlyRows,
     monthlyRows,
     totalAllocated,
+    totalPeriodLimit,
+    totalPeriodSpent,
     budgetedToDate,
     spentToDate,
     remainingToDate,

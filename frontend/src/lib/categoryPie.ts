@@ -21,33 +21,33 @@ export interface PieSlice {
   groupedNames?: string[];
 }
 
-// Balanced, contrasting editorial palette: distinct warm/cool hues without harsh neon clashes
+// Cohesive green-only palette: distinct shades of green from deep pine to light mint
 const CATEGORY_COLOR_MAP: Record<string, string> = {
-  'Home & bills': '#1B5E4A',              // Deep forest emerald
-  Groceries: '#D99B26',                   // Warm amber gold
-  Transport: '#2E6F95',                   // Slate steel blue
-  'Personal & gear': '#C9644A',           // Muted terracotta
-  'Subscriptions & utilities': '#9E4D6B', // Muted berry
-  'Household & wellness': '#268F82',      // Seafoam teal
-  'Eating out': '#A66B38',                // Warm bronze
-  Salary: '#1B5E4A',
-  Consulting: '#2E6F95',
-  Freelance: '#D99B26',
-  Gift: '#685B8E',
+  'Home & bills': '#0E4D34',              // Deep pine green
+  Groceries: '#1B7A4A',                   // Forest emerald green
+  Transport: '#289E5E',                   // Shamrock green
+  'Personal & gear': '#45BD75',           // Meadow green
+  'Subscriptions & utilities': '#14633F', // Hunter green
+  'Household & wellness': '#6FD694',      // Mint green
+  'Eating out': '#3A8E4C',                // Leaf green
+  Salary: '#0E4D34',
+  Consulting: '#1B7A4A',
+  Freelance: '#289E5E',
+  Gift: '#45BD75',
 };
 
 const DISTINCT_PALETTE = [
-  '#1B5E4A', // Deep forest emerald
-  '#D99B26', // Warm amber gold
-  '#685B8E', // Indigo plum
-  '#2E6F95', // Slate steel blue
-  '#C9644A', // Muted terracotta
-  '#268F82', // Seafoam teal
-  '#A66B38', // Warm bronze
-  '#9E4D6B', // Muted berry
+  '#0E4D34', // Deep pine green
+  '#289E5E', // Shamrock green
+  '#6FD694', // Mint green
+  '#1B7A4A', // Forest emerald
+  '#45BD75', // Meadow green
+  '#14633F', // Hunter green
+  '#3A8E4C', // Leaf green
+  '#1F9D55', // Jade green
 ];
 
-const OTHER_COLOR = '#74807B'; // Neutral pewter slate for grouped "Other"
+const OTHER_COLOR = '#92DFAC'; // Soft sage mint green for grouped "Other"
 
 function pickDistinctColor(
   categoryName: string,
@@ -249,7 +249,7 @@ export function buildMoneyOutAndSetAsidePieSlices(
       value: totalSetAside,
       pctOfExpenses: Math.round((totalSetAside / safeCombined) * 100),
       pctOfIncome: Math.round((totalSetAside / safeIncome) * 100),
-      color: adaptColorForTheme('#685B8E', isDark),
+      color: adaptColorForTheme('#1F9D55', isDark),
       isGoalSlice: true,
       groupedNames: goalNames.length > 1 ? goalNames : undefined,
     });
