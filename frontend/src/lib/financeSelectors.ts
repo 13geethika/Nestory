@@ -17,9 +17,11 @@ import type {
   UserCategory,
 } from '../types/finance';
 import {
+  addDaysIso,
   formatDayHeader,
   formatShortDate,
   formatShortMonthYear,
+  getMonthBounds,
   getPeriodBounds,
   getPreviousMonths,
   isIsoDateInRange,
@@ -238,6 +240,293 @@ export function buildGoalTrends12Months(params: {
   });
 
   return { series, points };
+}
+
+export function buildGoalTrendsDaily(params: {
+  goals: SavingsGoal[];
+  households: Household[];
+  startIso: string;
+  endIso: string;
+  isDark: boolean;
+}): {
+  series: GoalTrendSeriesMeta[];
+  points: GoalTrendPoint[];
+} {
+  const { goals, households, startIso, endIso, isDark } = params;
+  const safeStart = startIso <= endIso ? startIso : endIso;
+  const safeEnd = startIso <= endIso ? endIso : startIso;
+
+  const titleCounts = new Map<string, number>();
+  for (const g of goals) {
+    const key = g.title.trim().toLowerCase();
+    titleCounts.set(key, (titleCounts.get(key) ?? 0) + 1);
+  }
+  const householdNameById = new Map(households.map((h) => [h.id, h.name]));
+
+  const series: GoalTrendSeriesMeta[] = goals.map((g, idx) => {
+    const isDuplicateTitle = (titleCounts.get(g.title.trim().toLowerCase()) ?? 0) > 1;
+    const scopeName =
+      g.scope === 'personal'
+        ? 'Personal'
+        : householdNameById.get(g.householdId ?? '') ?? 'Shared';
+    const label = isDuplicateTitle ? `${g.title} (${scopeName})` : g.title;
+    const baseHex = GOAL_TREND_PALETTE[idx % GOAL_TREND_PALETTE.length];
+    return {
+      id: g.id,
+      label,
+      color: adaptColorForTheme(baseHex, isDark),
+      targetAmount: g.targetAmount,
+    };
+  });
+
+  const days: string[] = [];
+  let cursor = safeStart;
+  let guard = 0;
+  while (cursor <= safeEnd && guard < 370) {
+    days.push(cursor);
+    cursor = addDaysIso(cursor, 1);
+    guard += 1;
+  }
+
+  const sameMonth = safeStart.slice(0, 7) === safeEnd.slice(0, 7);
+
+  const points: GoalTrendPoint[] = days.map((dIso) => {
+    const label = sameMonth
+      ? String(Number(dIso.slice(8, 10)))
+      : formatShortDate(dIso);
+
+    const savedByGoalId: Record<string, number> = {};
+    const rawPctByGoalId: Record<string, number> = {};
+    const point: GoalTrendPoint = {
+      monthKey: dIso,
+      label,
+      periodTitle: formatShortDate(dIso, { includeYear: true }),
+      savedByGoalId,
+      rawPctByGoalId,
+    };
+
+    for (const g of goals) {
+      let cumulative = 0;
+      for (const c of g.contributions) {
+        if (c.dateIso <= dIso) {
+          cumulative += c.amount;
+        }
+      }
+      const rawPct = g.targetAmount > 0 ? Math.round((cumulative / g.targetAmount) * 100) : 0;
+      const clampedPct = Math.max(0, Math.min(100, rawPct));
+      savedByGoalId[g.id] = cumulative;
+      rawPctByGoalId[g.id] = rawPct;
+      point[g.id] = clampedPct;
+    }
+
+    return point;
+  });
+
+  return { series, points };
+}
+
+export interface SavingsRateSummary {
+  asOfIso: string;
+  asOfLabel: string;
+  currentIncome: number;
+  currentExpenses: number;
+  currentSavings: number;
+  currentRate: number | null;
+  prevMonthKey: string;
+  prevMonthLabel: string;
+  prevIncome: number;
+  prevRate: number | null;
+  diffPoints: number | null;
+}
+
+export function computeSavingsRateSummary(params: {
+  scopedTransactions: Transaction[];
+  periodSelection: PeriodSelection;
+  todayIso: string;
+}): SavingsRateSummary {
+  const { scopedTransactions, periodSelection, todayIso } = params;
+  const { startIso, endIso } = getPeriodBounds(periodSelection);
+  const asOfIso = endIso <= todayIso ? endIso : todayIso >= startIso ? todayIso : endIso;
+
+  let currentIncome = 0;
+  let currentExpenses = 0;
+  for (const tx of scopedTransactions) {
+    if (!isIsoDateInRange(tx.occurredOn, startIso, endIso)) continue;
+    if (tx.kind === 'income') currentIncome += tx.amount;
+    else if (tx.kind === 'expense') currentExpenses += tx.amount;
+  }
+
+  const currentSavings = currentIncome - currentExpenses;
+  const currentRate = currentIncome > 0 ? (currentSavings / currentIncome) * 100 : null;
+
+  const anchorMonth =
+    periodSelection.granularity === 'monthly'
+      ? periodSelection.monthKey
+      : endIso.slice(0, 7);
+  const prevMonthKey = getPreviousMonths(anchorMonth, 2)[0] ?? anchorMonth;
+  const prevBounds = getMonthBounds(prevMonthKey);
+
+  let prevIncome = 0;
+  let prevExpenses = 0;
+  for (const tx of scopedTransactions) {
+    if (!isIsoDateInRange(tx.occurredOn, prevBounds.startIso, prevBounds.endIso)) continue;
+    if (tx.kind === 'income') prevIncome += tx.amount;
+    else if (tx.kind === 'expense') prevExpenses += tx.amount;
+  }
+
+  const prevRate = prevIncome > 0 ? ((prevIncome - prevExpenses) / prevIncome) * 100 : null;
+  const diffPoints =
+    currentRate !== null && prevRate !== null ? currentRate - prevRate : null;
+
+  return {
+    asOfIso,
+    asOfLabel: formatShortDate(asOfIso, { includeYear: true }),
+    currentIncome,
+    currentExpenses,
+    currentSavings,
+    currentRate,
+    prevMonthKey,
+    prevMonthLabel: formatShortMonthYear(prevMonthKey),
+    prevIncome,
+    prevRate,
+    diffPoints,
+  };
+}
+
+export interface SavingsSparklineResult {
+  points: number[];
+  prevTotal: number;
+  curTotal: number;
+  curIncome: number;
+  curExpenses: number;
+  curSavingsRate: number | null;
+  prevIncome: number;
+  prevExpenses: number;
+  prevSavingsRate: number | null;
+  rateDiffPoints: number | null;
+  comparisonPeriodWord: string;
+  trend: 'up' | 'down' | 'flat';
+}
+
+function getMatchingSparklineIntervals(selection: PeriodSelection): {
+  intervals: Array<{ startIso: string; endIso: string }>;
+  comparisonPeriodWord: string;
+} {
+  switch (selection.granularity) {
+    case 'daily': {
+      const intervals: Array<{ startIso: string; endIso: string }> = [];
+      for (let k = 5; k >= 0; k -= 1) {
+        const iso = addDaysIso(selection.dateIso, -k);
+        intervals.push({ startIso: iso, endIso: iso });
+      }
+      return { intervals, comparisonPeriodWord: 'day' };
+    }
+    case 'weekly': {
+      const intervals: Array<{ startIso: string; endIso: string }> = [];
+      for (let k = 5; k >= 0; k -= 1) {
+        const startIso = addDaysIso(selection.weekStartIso, -k * 7);
+        const endIso = addDaysIso(startIso, 6);
+        intervals.push({ startIso, endIso });
+      }
+      return { intervals, comparisonPeriodWord: 'week' };
+    }
+    case 'monthly': {
+      const months = getPreviousMonths(selection.monthKey, 6);
+      return {
+        intervals: months.map((m) => getMonthBounds(m)),
+        comparisonPeriodWord: 'month',
+      };
+    }
+    case 'yearly': {
+      const curYear = Number(selection.yearKey) || 2026;
+      const intervals: Array<{ startIso: string; endIso: string }> = [];
+      for (let k = 4; k >= 0; k -= 1) {
+        const yr = String(curYear - k);
+        intervals.push({ startIso: `${yr}-01-01`, endIso: `${yr}-12-31` });
+      }
+      return { intervals, comparisonPeriodWord: 'year' };
+    }
+    case 'custom': {
+      const { startIso, endIso } = getPeriodBounds(selection);
+      const daySpan = Math.max(
+        1,
+        Math.round(
+          (parseIsoDate(endIso).getTime() - parseIsoDate(startIso).getTime()) /
+            (1000 * 60 * 60 * 24)
+        ) + 1
+      );
+      const intervals: Array<{ startIso: string; endIso: string }> = [];
+      for (let k = 5; k >= 0; k -= 1) {
+        intervals.push({
+          startIso: addDaysIso(startIso, -k * daySpan),
+          endIso: addDaysIso(endIso, -k * daySpan),
+        });
+      }
+      return { intervals, comparisonPeriodWord: 'period' };
+    }
+  }
+}
+
+export function computeSavingsSparklineData(params: {
+  scopedTransactions: Transaction[];
+  periodSelection: PeriodSelection;
+}): SavingsSparklineResult {
+  const { scopedTransactions, periodSelection } = params;
+  const { intervals, comparisonPeriodWord } = getMatchingSparklineIntervals(periodSelection);
+
+  const totals = intervals.map(({ startIso, endIso }) => {
+    let income = 0;
+    let expenses = 0;
+    for (const tx of scopedTransactions) {
+      if (tx.kind !== 'income' && tx.kind !== 'expense') continue;
+      if (!isIsoDateInRange(tx.occurredOn, startIso, endIso)) continue;
+      if (tx.kind === 'income') income += tx.amount;
+      else expenses += tx.amount;
+    }
+    return {
+      income,
+      expenses,
+      savings: income - expenses,
+    };
+  });
+
+  const points = totals.map((t) => t.savings);
+  const curSummary = totals[totals.length - 1] ?? { income: 0, expenses: 0, savings: 0 };
+  const prevSummary = totals[totals.length - 2] ?? { income: 0, expenses: 0, savings: 0 };
+
+  const curTotal = curSummary.savings;
+  const prevTotal = prevSummary.savings;
+
+  const curSavingsRate =
+    curSummary.income > 0 ? (curTotal / curSummary.income) * 100 : null;
+  const prevSavingsRate =
+    prevSummary.income > 0 ? (prevTotal / prevSummary.income) * 100 : null;
+
+  // Never compute a comparison when previous-period savings is zero or either income is missing/zero
+  const rateDiffPoints =
+    curSavingsRate !== null &&
+    prevSavingsRate !== null &&
+    Math.abs(prevTotal) >= 0.005
+      ? curSavingsRate - prevSavingsRate
+      : null;
+
+  const trend: 'up' | 'down' | 'flat' =
+    curTotal > prevTotal + 0.005 ? 'up' : curTotal < prevTotal - 0.005 ? 'down' : 'flat';
+
+  return {
+    points,
+    prevTotal,
+    curTotal,
+    curIncome: curSummary.income,
+    curExpenses: curSummary.expenses,
+    curSavingsRate,
+    prevIncome: prevSummary.income,
+    prevExpenses: prevSummary.expenses,
+    prevSavingsRate,
+    rateDiffPoints,
+    comparisonPeriodWord,
+    trend,
+  };
 }
 
 export interface BudgetTrackingCategoryMeta {

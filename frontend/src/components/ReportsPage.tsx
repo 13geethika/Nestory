@@ -16,7 +16,9 @@ import { formatMoney, getCurrencyPrefix, getTodayLocalIso } from '../lib/currenc
 import {
   buildBudgetTrackingData,
   buildGoalTrends12Months,
+  buildGoalTrendsDaily,
   buildPeriodComparisonByCategory,
+  computeSavingsRateSummary,
   type BudgetTrackingMonthlyRow,
   type BudgetTrackingYearlyRow,
   type ComparisonCategoryBarRow,
@@ -25,7 +27,12 @@ import {
   type GoalTrendSeriesMeta,
 } from '../lib/financeSelectors';
 import { getTranslations } from '../lib/i18n';
-import { getPreviousMonths } from '../lib/periodUtils';
+import {
+  formatShortMonthYear,
+  getMonthBounds,
+  getPeriodBounds,
+  getPreviousMonths,
+} from '../lib/periodUtils';
 import type {
   BudgetPlan,
   CurrencyCode,
@@ -473,7 +480,9 @@ export function ReportsPage({
 
   const todayMonthKey = todayIso.slice(0, 7);
 
-  // Keep Goal Progress X-axis consistent across month selections (stable 12-month axis)
+  const isGoalDailyMode = periodSelection.granularity !== 'yearly';
+
+  // Keep Goal Progress X-axis consistent: 12 months when Year is selected, daily tracking when Month/other is selected
   const trendsEndMonth = useMemo(() => {
     if (
       periodSelection.granularity === 'yearly' &&
@@ -484,15 +493,38 @@ export function ReportsPage({
     return todayMonthKey;
   }, [periodSelection.granularity, periodSelection.yearKey, todayMonthKey]);
 
-  const goalTrendData = useMemo(
-    () =>
-      buildGoalTrends12Months({
+  const goalTrendData = useMemo(() => {
+    if (!isGoalDailyMode) {
+      return buildGoalTrends12Months({
         goals,
         households,
         endMonthKey: trendsEndMonth,
         isDark,
+      });
+    }
+    const bounds =
+      periodSelection.granularity === 'monthly'
+        ? getMonthBounds(periodSelection.monthKey)
+        : periodSelection.granularity === 'daily'
+          ? getMonthBounds(periodSelection.dateIso.slice(0, 7))
+          : getPeriodBounds(periodSelection);
+    return buildGoalTrendsDaily({
+      goals,
+      households,
+      startIso: bounds.startIso,
+      endIso: bounds.endIso,
+      isDark,
+    });
+  }, [goals, households, isGoalDailyMode, periodSelection, trendsEndMonth, isDark]);
+
+  const savingsRateSummary = useMemo(
+    () =>
+      computeSavingsRateSummary({
+        scopedTransactions,
+        periodSelection,
+        todayIso,
       }),
-    [goals, households, trendsEndMonth, isDark]
+    [scopedTransactions, periodSelection, todayIso]
   );
 
   const budgetData = useMemo(
@@ -570,7 +602,120 @@ export function ReportsPage({
         />
       </div>
 
-      {/* Top Grid: Trends (Goal progress · Last 12 months) + Budget Tracking */}
+      {/* Savings Rate card + compact vs last month summary line */}
+      <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
+        <section
+          className={shared.card}
+          aria-label="Savings Rate"
+          style={{
+            padding: '14px 18px',
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'space-between',
+            gap: 14,
+            flexWrap: 'wrap',
+          }}
+        >
+          <div>
+            <div style={{ fontSize: 12, fontWeight: 600, color: 'var(--text-secondary)' }}>
+              Savings Rate · {activePeriodLabel}
+            </div>
+            <div
+              className="tabular-nums"
+              style={{
+                fontSize: 22,
+                fontWeight: 700,
+                letterSpacing: '-0.02em',
+                marginTop: 2,
+                color:
+                  savingsRateSummary.currentRate === null
+                    ? 'var(--text-secondary)'
+                    : savingsRateSummary.currentRate < 0
+                      ? 'var(--accent-terracotta)'
+                      : 'var(--accent-forest)',
+              }}
+            >
+              {savingsRateSummary.currentRate !== null
+                ? `${savingsRateSummary.currentRate.toFixed(1)}%`
+                : 'No income'}
+            </div>
+          </div>
+
+          <div
+            className="tabular-nums"
+            style={{
+              display: 'flex',
+              alignItems: 'center',
+              gap: 18,
+              flexWrap: 'wrap',
+              fontSize: 12.5,
+              color: 'var(--text-secondary)',
+            }}
+          >
+            <span>
+              Income:{' '}
+              <strong style={{ color: 'var(--text-primary)' }}>
+                {formatMoney(savingsRateSummary.currentIncome, currency)}
+              </strong>
+            </span>
+            <span>
+              Expenses:{' '}
+              <strong style={{ color: 'var(--text-primary)' }}>
+                {formatMoney(savingsRateSummary.currentExpenses, currency)}
+              </strong>
+            </span>
+            <span>
+              Net:{' '}
+              <strong
+                style={{
+                  color:
+                    savingsRateSummary.currentSavings < 0
+                      ? 'var(--accent-terracotta)'
+                      : 'var(--accent-forest)',
+                }}
+              >
+                {savingsRateSummary.currentSavings < 0
+                  ? `-${formatMoney(Math.abs(savingsRateSummary.currentSavings), currency)}`
+                  : formatMoney(savingsRateSummary.currentSavings, currency)}
+              </strong>
+            </span>
+          </div>
+        </section>
+
+        <p
+          className="tabular-nums"
+          style={{
+            fontSize: 12.5,
+            color: 'var(--text-secondary)',
+            paddingLeft: 2,
+            lineHeight: 1.4,
+          }}
+        >
+          {(() => {
+            const { asOfLabel, currentRate, diffPoints, prevRate, prevMonthLabel } =
+              savingsRateSummary;
+            if (currentRate === null) {
+              return prevRate !== null
+                ? `As of ${asOfLabel}: No income recorded for ${activePeriodLabel} · Last month (${prevMonthLabel}): ${prevRate.toFixed(1)}%`
+                : `As of ${asOfLabel}: No income recorded for ${activePeriodLabel} · Insufficient data to compare vs last month`;
+            }
+            const rateStr = `${currentRate.toFixed(1)}%`;
+            if (diffPoints === null) {
+              return `As of ${asOfLabel}: ${rateStr} · No income recorded for last month (${prevMonthLabel})`;
+            }
+            const absRounded = Math.abs(diffPoints).toFixed(1);
+            const changeStr =
+              diffPoints > 0 && absRounded !== '0.0'
+                ? `+${absRounded} percentage points vs last month`
+                : diffPoints < 0 && absRounded !== '0.0'
+                  ? `-${absRounded} percentage points vs last month`
+                  : '0.0 percentage points vs last month';
+            return `As of ${asOfLabel}: ${rateStr} · ${changeStr}`;
+          })()}
+        </p>
+      </div>
+
+      {/* Top Grid: Goal progress + Budget Tracking */}
       <div
         style={{
           display: 'grid',
@@ -587,7 +732,15 @@ export function ReportsPage({
           <div>
             <div className={shared.cardHeader} style={{ marginBottom: 12 }}>
               <div>
-                <h2 className={shared.cardTitle}>Goal progress · Last 12 months</h2>
+                <h2 className={shared.cardTitle}>
+                  {isGoalDailyMode
+                    ? `Goal progress · ${
+                        periodSelection.granularity === 'monthly'
+                          ? formatShortMonthYear(periodSelection.monthKey)
+                          : activePeriodLabel
+                      } (daily)`
+                    : 'Goal progress · Last 12 months'}
+                </h2>
                 <p className={shared.cardSubtitle}>
                   Cumulative progress toward each goal&apos;s target.
                 </p>
@@ -628,8 +781,8 @@ export function ReportsPage({
                         dataKey="label"
                         axisLine={{ stroke: 'var(--border-subtle)' }}
                         tickLine={false}
-                        interval={0}
-                        minTickGap={10}
+                        interval={isGoalDailyMode ? 'preserveStartEnd' : 0}
+                        minTickGap={isGoalDailyMode ? 18 : 10}
                         tick={{ fill: 'var(--text-muted)', fontSize: 11 }}
                       />
                       <YAxis
@@ -847,8 +1000,8 @@ export function ReportsPage({
                         dataKey="label"
                         axisLine={{ stroke: 'var(--border-subtle)' }}
                         tickLine={false}
-                        interval={0}
-                        minTickGap={10}
+                        interval={isGoalDailyMode ? 'preserveStartEnd' : 0}
+                        minTickGap={isGoalDailyMode ? 18 : 10}
                         tick={{ fill: 'var(--text-muted)', fontSize: 11 }}
                       />
                       <YAxis

@@ -13,6 +13,7 @@ import { getIconComponent, resolveCategoryVisual } from '../lib/categoryRegistry
 import { formatLocalizedDate, formatMoney, getTodayLocalIso } from '../lib/currency';
 import {
   computeGoalProgressForPeriod,
+  computeSavingsSparklineData,
   type DerivedMetrics,
 } from '../lib/financeSelectors';
 import { getTranslations } from '../lib/i18n';
@@ -56,6 +57,7 @@ interface OverviewPageProps {
   periodPieTotal: number;
   metrics: DerivedMetrics;
   periodTransactions: Transaction[];
+  scopedTransactions: Transaction[];
   savingsGoals: SavingsGoal[];
   widgets: OverviewWidgetConfig[];
   onOpenCustomize: () => void;
@@ -92,6 +94,7 @@ export function OverviewPage({
   periodPieTotal,
   metrics,
   periodTransactions,
+  scopedTransactions,
   savingsGoals,
   widgets,
   onOpenCustomize,
@@ -160,9 +163,38 @@ export function OverviewPage({
     metrics.totalBudgetLimit > 0 &&
     metrics.spent / metrics.totalBudgetLimit >= 0.8;
 
-  const savingsSupportingText = isOverspent
-    ? `Overspent · Income − expenses · ${activePeriodLabel}`
-    : `Income − expenses · ${activePeriodLabel}`;
+  const savingsSparkline = useMemo(
+    () =>
+      computeSavingsSparklineData({
+        scopedTransactions,
+        periodSelection,
+      }),
+    [scopedTransactions, periodSelection]
+  );
+
+  const formatRateCompact = (rate: number): string => {
+    const rounded = Math.round(rate * 10) / 10;
+    if (Math.abs(rounded) < 0.05) return '0';
+    return Math.abs(rounded - Math.round(rounded)) < 0.05
+      ? Math.round(rounded).toString()
+      : rounded.toFixed(1);
+  };
+
+  const formatPercentagePoints = (diff: number): string => {
+    const rounded = Math.round(diff * 10) / 10;
+    if (Math.abs(rounded) < 0.05) return '0 percentage points';
+    if (Math.abs(rounded - Math.round(rounded)) < 0.05) {
+      const whole = Math.round(rounded);
+      const unit = Math.abs(whole) === 1 ? 'percentage point' : 'percentage points';
+      return `${whole > 0 ? '+' : ''}${whole} ${unit}`;
+    }
+    return `${rounded > 0 ? '+' : ''}${rounded.toFixed(1)} percentage points`;
+  };
+
+  const savingsSupportingText =
+    savingsSparkline.rateDiffPoints !== null
+      ? `${isOverspent ? 'Overspent · ' : ''}${formatPercentagePoints(savingsSparkline.rateDiffPoints)} vs previous ${savingsSparkline.comparisonPeriodWord}`
+      : `${isOverspent ? 'Overspent · ' : ''}No previous-period comparison`;
 
   const enabledWidgets = widgets.filter((w) => w.enabled && w.id !== 'splits_preview');
 
@@ -754,24 +786,139 @@ export function OverviewPage({
               </div>
 
               <div className={styles.summaryCell}>
-                <span className={styles.summaryLabel}>Savings</span>
-                <span
-                  className="tabular-nums"
-                  style={{
-                    fontSize: 18,
-                    fontWeight: 700,
-                    letterSpacing: '-0.02em',
-                    lineHeight: 1.25,
-                    color: isOverspent ? 'var(--accent-terracotta)' : 'var(--accent-forest)',
-                  }}
-                >
-                  {isOverspent
-                    ? `-${formatMoney(Math.abs(computedSavings), currency)}`
-                    : formatMoney(computedSavings, currency)}
-                </span>
+                <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 6 }}>
+                  <span className={styles.summaryLabel}>Savings</span>
+                  {savingsSparkline.curSavingsRate !== null && (
+                    <span
+                      className="tabular-nums"
+                      title="Savings rate = (income − expenses) ÷ income × 100"
+                      style={{
+                        padding: '1.5px 7px',
+                        borderRadius: 999,
+                        fontSize: 11,
+                        fontWeight: 700,
+                        background:
+                          savingsSparkline.curSavingsRate < 0
+                            ? 'var(--accent-terracotta-soft)'
+                            : 'var(--accent-forest-soft)',
+                        color:
+                          savingsSparkline.curSavingsRate < 0
+                            ? 'var(--accent-terracotta)'
+                            : 'var(--accent-forest)',
+                        border:
+                          savingsSparkline.curSavingsRate < 0
+                            ? '1px solid var(--accent-terracotta-border)'
+                            : '1px solid var(--accent-forest-border)',
+                      }}
+                    >
+                      {formatRateCompact(savingsSparkline.curSavingsRate)}%
+                    </span>
+                  )}
+                </div>
+                <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
+                  <span
+                    className="tabular-nums"
+                    style={{
+                      fontSize: 18,
+                      fontWeight: 700,
+                      letterSpacing: '-0.02em',
+                      lineHeight: 1.25,
+                      color: isOverspent ? 'var(--accent-terracotta)' : 'var(--accent-forest)',
+                    }}
+                  >
+                    {isOverspent
+                      ? `-${formatMoney(Math.abs(computedSavings), currency)}`
+                      : formatMoney(computedSavings, currency)}
+                  </span>
+
+                  {(() => {
+                    const pts = savingsSparkline.points;
+                    const width = 34;
+                    const height = 16;
+                    const padLeft = 2;
+                    const padRight = 3.5;
+                    const padY = 3.5;
+                    const minVal = Math.min(...pts);
+                    const maxVal = Math.max(...pts);
+                    const span = maxVal - minVal;
+
+                    const xy = pts.map((v, idx) => {
+                      const x =
+                        padLeft +
+                        (idx / Math.max(1, pts.length - 1)) * (width - padLeft - padRight);
+                      const y =
+                        span === 0
+                          ? height / 2
+                          : height - padY - ((v - minVal) / span) * (height - padY * 2);
+                      return { x, y };
+                    });
+
+                    const tip = xy[xy.length - 1] ?? { x: width - padRight, y: height / 2 };
+                    const prev = xy[xy.length - 2] ?? { x: padLeft, y: height / 2 };
+                    const rawDx = tip.x - prev.x;
+                    const rawDy = tip.y - prev.y;
+                    const segLen = Math.hypot(rawDx, rawDy) || 1;
+                    const ux = rawDx / segLen;
+                    const uy = rawDy / segLen;
+                    const nx = -uy;
+                    const ny = ux;
+
+                    const shaftEnd = {
+                      x: tip.x - ux * 2.2,
+                      y: tip.y - uy * 2.2,
+                    };
+                    const base = {
+                      x: tip.x - ux * 3.9,
+                      y: tip.y - uy * 3.9,
+                    };
+                    const wing1 = { x: base.x + nx * 2.4, y: base.y + ny * 2.4 };
+                    const wing2 = { x: base.x - nx * 2.4, y: base.y - ny * 2.4 };
+
+                    const lineCoords = [...xy.slice(0, -1), shaftEnd].map(
+                      (p) => `${p.x.toFixed(1)},${p.y.toFixed(1)}`
+                    );
+                    const arrowPoints = [tip, wing1, wing2]
+                      .map((p) => `${p.x.toFixed(1)},${p.y.toFixed(1)}`)
+                      .join(' ');
+                    const strokeColor =
+                      savingsSparkline.trend === 'down'
+                        ? 'var(--accent-terracotta)'
+                        : 'var(--accent-forest)';
+
+                    return (
+                      <svg
+                        width={width}
+                        height={height}
+                        viewBox={`0 0 ${width} ${height}`}
+                        aria-hidden="true"
+                        style={{ flexShrink: 0, overflow: 'visible' }}
+                      >
+                        <polyline
+                          fill="none"
+                          stroke={strokeColor}
+                          strokeWidth="1.9"
+                          strokeLinecap="round"
+                          strokeLinejoin="round"
+                          points={lineCoords.join(' ')}
+                        />
+                        <polygon
+                          points={arrowPoints}
+                          fill={strokeColor}
+                          stroke={strokeColor}
+                          strokeWidth="0.8"
+                          strokeLinejoin="round"
+                        />
+                      </svg>
+                    );
+                  })()}
+                </div>
                 <span
                   className={styles.summaryMeta}
-                  style={{ color: isOverspent ? 'var(--accent-terracotta)' : undefined }}
+                  style={{
+                    color: isOverspent ? 'var(--accent-terracotta)' : undefined,
+                    whiteSpace: 'normal',
+                    lineHeight: 1.35,
+                  }}
                 >
                   {savingsSupportingText}
                 </span>

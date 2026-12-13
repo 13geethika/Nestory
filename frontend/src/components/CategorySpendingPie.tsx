@@ -71,7 +71,7 @@ interface CustomLabelProps {
 }
 
 function renderLeaderLine(props: CustomLabelProps, totalSlices: number) {
-  const { cx = 0, cy = 0, midAngle = 0, outerRadius = 82, percent = 0, payload } = props;
+  const { cx = 0, cy = 0, midAngle = 0, outerRadius = 96, percent = 0, payload } = props;
   if (totalSlices > 5 && percent < 0.05) return <g />;
   const cos = Math.cos(-midAngle * RADIAN);
   const sin = Math.sin(-midAngle * RADIAN);
@@ -94,7 +94,7 @@ function renderLeaderLine(props: CustomLabelProps, totalSlices: number) {
 }
 
 function renderOutsideLabel(props: CustomLabelProps, totalSlices: number) {
-  const { cx = 0, cy = 0, midAngle = 0, outerRadius = 82, percent = 0, name = '', payload } = props;
+  const { cx = 0, cy = 0, midAngle = 0, outerRadius = 96, percent = 0, name = '', payload } = props;
   if (totalSlices > 5 && percent < 0.05) return null;
   const cos = Math.cos(-midAngle * RADIAN);
   const sin = Math.sin(-midAngle * RADIAN);
@@ -152,8 +152,8 @@ export function CategorySpendingPie({
   onSelectSlice,
 }: CategorySpendingPieProps) {
   const [legendPage, setLegendPage] = useState(1);
-  const chartHeight = compact ? 256 : 318;
-  const outerRadius = compact ? 70 : 82;
+  const chartHeight = compact ? 284 : 356;
+  const outerRadius = compact ? 80 : 96;
   const interactive = Boolean(onSelectSlice);
   const pageSize = legendPageSize > 0 ? legendPageSize : 5;
   const totalLegendPages = Math.max(1, Math.ceil(slices.length / pageSize));
@@ -177,7 +177,7 @@ export function CategorySpendingPie({
         {/* Solid filled pie chart with outside leader lines, category titles, and percentages */}
         <div style={{ width: '100%', height: chartHeight, minWidth: 0, overflow: 'hidden' }}>
           <ResponsiveContainer width="100%" height="100%">
-            <PieChart margin={{ top: 18, right: 24, bottom: 18, left: 24 }}>
+            <PieChart margin={{ top: 20, right: 28, bottom: 20, left: 28 }}>
               <Pie
                 data={slices}
                 dataKey="value"

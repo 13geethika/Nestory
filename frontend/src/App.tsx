@@ -1287,6 +1287,7 @@ export function App() {
               periodPieTotal={overviewSummary.pieTotal}
               metrics={overviewMonthlyMetrics}
               periodTransactions={overviewTransactions}
+              scopedTransactions={scopedTransactions}
               savingsGoals={scopedGoals}
               widgets={overviewWidgets}
               onOpenCustomize={() => setCustomizeOpen(true)}

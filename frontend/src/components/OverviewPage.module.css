@@ -132,11 +132,11 @@
 }
 
 .mainGridPieWide {
-  grid-template-columns: minmax(0, 1.65fr) minmax(0, 0.95fr);
+  grid-template-columns: minmax(0, 1.72fr) minmax(0, 0.9fr);
 }
 
 .mainGridPieWideRight {
-  grid-template-columns: minmax(0, 0.95fr) minmax(0, 1.65fr);
+  grid-template-columns: minmax(0, 0.9fr) minmax(0, 1.72fr);
 }
 
 .chartHeader {
