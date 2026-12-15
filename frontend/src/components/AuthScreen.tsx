@@ -117,6 +117,7 @@ export function AuthScreen({
   const [successMsg, setSuccessMsg] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
   const [activeShowcase, setActiveShowcase] = useState<ShowcasePillar>('overview');
+  const [heroVideoError, setHeroVideoError] = useState(false);
   const [authModalOpen, setAuthModalOpen] = useState<boolean>(
     Boolean((invitePreview && invitePreview.status === 'pending') || inviteNotice)
   );
@@ -262,23 +263,28 @@ export function AuthScreen({
           </div>
         </header>
 
-        {/* Looping Product Walkthrough Video with Poster Fallback & Reduced-Motion Support */}
+        {/* Warm Lifestyle Animation with Poster Fallback & Reduced-Motion Support */}
         <div className={styles.bgCanvas} aria-hidden="true">
-          <video
-            className={styles.heroVideo}
-            autoPlay
-            loop
-            muted
-            playsInline
-            preload="auto"
-            poster="/hero-demo-poster.png"
-          >
-            <source src="/hero-demo.webm" type="video/webm" />
-          </video>
+          {!heroVideoError && (
+            <video
+              className={styles.heroVideo}
+              autoPlay
+              loop
+              muted
+              playsInline
+              preload="auto"
+              poster="/hero-story-poster.png"
+              onError={() => setHeroVideoError(true)}
+            >
+              <source src="/hero-story.webm" type="video/webm" />
+            </video>
+          )}
           <img
-            src="/hero-demo-poster.png"
+            src="/hero-story-poster.png"
             alt=""
-            className={styles.heroReducedMotionPoster}
+            className={`${styles.heroReducedMotionPoster} ${
+              heroVideoError ? styles.heroPosterVisible : ''
+            }`}
           />
           <div className={styles.heroScrim} />
         </div>
