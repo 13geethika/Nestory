@@ -96,9 +96,13 @@ function sanitizeServerErrorMessage(status: number, rawMessage?: string, rawCode
     lower.includes('suspended')
   ) {
     return (
-      msg && !lower.includes('enotfound') && !lower.includes('dpg-')
+      msg &&
+      !lower.includes('enotfound') &&
+      !lower.includes('dpg-') &&
+      !lower.includes('postgresql') &&
+      !lower.includes('database')
         ? msg
-        : 'The Nestwise database is temporarily suspended, sleeping, or unreachable. Please restore or wake the database service and try again.'
+        : 'Nestwise is temporarily paused or waking up. Please wait a moment and try again.'
     );
   }
 
@@ -144,13 +148,9 @@ async function apiRequest<T>(path: string, init: RequestInit = {}): Promise<T> {
   try {
     res = await fetch(targetUrl, { ...init, headers });
   } catch (err) {
-    console.error('[Nestwise API connection error]', targetUrl, err);
-    const originHint =
-      typeof window !== 'undefined' ? ` (origin: ${window.location.origin})` : '';
+    console.error('[Nestwise connection error]', targetUrl, err);
     throw new ApiError(
-      API_BASE_URL
-        ? `Unable to reach Nestwise backend at ${API_BASE_URL}. If Render just woke up, wait a few seconds and retry, and verify FRONTEND_ORIGIN allows ${originHint || 'your Vercel URL'}.`
-        : 'Unable to reach Nestwise backend API. Set VITE_API_URL to your Render backend URL in Vercel and redeploy.',
+      'Unable to reach Nestwise right now. Please check your connection or try again in a moment.',
       0
     );
   }
@@ -174,8 +174,8 @@ async function apiRequest<T>(path: string, init: RequestInit = {}): Promise<T> {
       sanitized.length > 0
         ? sanitized
         : res.status === 404 && !parsedJson
-          ? 'Backend API not found (404). Make sure the backend server is deployed and VITE_API_URL is set on Vercel.'
-          : `Request failed (${res.status})`;
+          ? 'This Nestwise service route is currently unavailable. Please try again shortly.'
+          : `Unable to complete request (${res.status})`;
     if (res.status === 401) {
       setStoredToken(null);
     }
@@ -184,7 +184,7 @@ async function apiRequest<T>(path: string, init: RequestInit = {}): Promise<T> {
 
   if (!parsedJson && text) {
     throw new ApiError(
-      'Received a non-JSON response from the server. Check that VITE_API_URL points to the Nestwise backend.',
+      'Unexpected server response. Please try again in a moment.',
       res.status
     );
   }
