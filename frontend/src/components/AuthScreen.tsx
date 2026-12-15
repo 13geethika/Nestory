@@ -238,16 +238,16 @@ export function AuthScreen({
 
           <nav className={styles.navLinks} aria-label="Landing navigation">
             <a className={styles.navLink} href="#showcase">
-              Product tour
+              Explore
             </a>
             <a className={styles.navLink} href="#workspaces">
-              Households
+              Personal vs. Shared
             </a>
             <a className={styles.navLink} href="#how-it-works">
               How it works
             </a>
             <a className={styles.navLink} href="#security">
-              Security
+              Privacy
             </a>
           </nav>
 
@@ -259,45 +259,38 @@ export function AuthScreen({
             >
               Sign in
             </button>
-            <button
-              type="button"
-              className={styles.navPrimaryBtn}
-              onClick={() => openAuthModal('register')}
-            >
-              Get started
-            </button>
           </div>
         </header>
 
-        {/* Subtle Abstract Background Video with Static Fallback & Reduced-Motion Support */}
+        {/* Looping Product Walkthrough Video with Poster Fallback & Reduced-Motion Support */}
         <div className={styles.bgCanvas} aria-hidden="true">
-          <img
-            src="/hero-ambient-poster.png"
-            alt=""
-            className={styles.heroPosterFallback}
-          />
           <video
             className={styles.heroVideo}
             autoPlay
             loop
             muted
             playsInline
-            preload="metadata"
-            poster="/hero-ambient-poster.png"
+            preload="auto"
+            poster="/hero-demo-poster.png"
           >
-            <source src="/hero-ambient.webm" type="video/webm" />
+            <source src="/hero-demo.webm" type="video/webm" />
           </video>
+          <img
+            src="/hero-demo-poster.png"
+            alt=""
+            className={styles.heroReducedMotionPoster}
+          />
           <div className={styles.heroScrim} />
         </div>
 
         <div className={styles.heroMain}>
-          <main className={styles.heroCenter}>
+          <main className={styles.heroLeftCopy}>
             <h1 className={styles.heroHeadline}>
-              Track, budget, and plan money in one place.
+              Manage your money privately. Share with a household only when you choose.
             </h1>
             <p className={styles.heroLead}>
-              Nestwise helps you manage personal money privately and optionally manage shared
-              household finances together.
+              Track income, expenses, budgets, and savings goals in one place—and invite others into
+              a separate household space only if you want to.
             </p>
             <div className={styles.heroCtas}>
               <button
@@ -895,27 +888,39 @@ export function AuthScreen({
               {activeShowcase === 'reports' && (
                 <>
                   <div className={styles.previewHeaderRow}>
-                    <span>Reports · Trends &amp; Period Comparison</span>
-                    <span className={styles.previewBadge}>Daily &amp; 12-month</span>
+                    <span>Reports · Period comparison &amp; goals</span>
+                    <span className={styles.previewBadge}>Monthly · Yearly</span>
                   </div>
                   <div className={styles.previewRowCard}>
                     <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 12.5 }}>
-                      <strong>Savings Rate</strong>
+                      <strong>Savings rate</strong>
                       <span style={{ color: 'var(--accent-forest)', fontWeight: 700 }}>
                         47.1% · +5.0 percentage points vs last month
                       </span>
                     </div>
-                    <span style={{ fontSize: 11.5, color: 'var(--text-muted)' }}>
-                      Tracks rate changes and monthly or yearly Income vs. Expenses side by side.
-                    </span>
+                    <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10, marginTop: 4 }}>
+                      <div style={{ padding: '7px 9px', borderRadius: 8, background: 'var(--bg-inset)' }}>
+                        <span style={{ fontSize: 10.5, color: 'var(--text-muted)' }}>Oct 2026</span>
+                        <div style={{ fontSize: 12.5, fontWeight: 700, color: 'var(--text-primary)' }}>
+                          CA$2,140.00 net
+                        </div>
+                      </div>
+                      <div style={{ padding: '7px 9px', borderRadius: 8, background: 'var(--accent-forest-soft)' }}>
+                        <span style={{ fontSize: 10.5, color: 'var(--accent-forest)' }}>Nov 2026</span>
+                        <div style={{ fontSize: 12.5, fontWeight: 700, color: 'var(--accent-forest)' }}>
+                          CA$2,565.00 net
+                        </div>
+                      </div>
+                    </div>
                   </div>
                   <div className={styles.previewRowCard}>
-                    <span style={{ fontSize: 12, fontWeight: 600, color: 'var(--text-primary)' }}>
-                      Budget Tracking · Actual vs. Limit
-                    </span>
-                    <span style={{ fontSize: 12, color: 'var(--text-secondary)' }}>
-                      Compare monthly category spending against limits or inspect all 12 months in Yearly view.
-                    </span>
+                    <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 12 }}>
+                      <strong>Goal progress · Daily &amp; 12-month</strong>
+                      <span style={{ color: 'var(--text-muted)' }}>Actual vs. limit</span>
+                    </div>
+                    <div className={styles.previewBarTrack} style={{ height: 8, display: 'flex', gap: 2 }}>
+                      <div style={{ width: '78%', background: '#185c41', borderRadius: 999 }} />
+                    </div>
                   </div>
                 </>
               )}
@@ -954,8 +959,11 @@ export function AuthScreen({
 
         <section id="workspaces" className={styles.sectionBlock}>
           <div className={styles.sectionHeader}>
-            <span className={styles.sectionEyebrow}>Workspaces</span>
-            <h2 className={styles.sectionTitle}>Personal space or shared household—your choice</h2>
+            <span className={styles.sectionEyebrow}>Personal vs. Shared</span>
+            <h2 className={styles.sectionTitle}>Private first, household-ready whenever you want</h2>
+            <p className={styles.sectionSubtitle}>
+              Your personal finances never mix with group activity unless you explicitly share them.
+            </p>
           </div>
 
           <div className={styles.workspacesGrid}>
@@ -967,16 +975,16 @@ export function AuthScreen({
                 Personal space
               </h3>
               <p className={styles.featureCardDesc}>
-                Everything you record in Personal space stays visible only to you, with quick 5-second Undo if you delete an entry by mistake.
+                Visible only to you. Track everyday purchases, personal category limits, and private savings goals without sharing your history.
               </p>
               <div className={styles.showcaseBulletList}>
                 <div className={styles.showcaseBullet}>
                   <CheckCircle2 size={14} color="var(--accent-forest)" style={{ flexShrink: 0, marginTop: 2 }} />
-                  <span>CAD (CA$) or INR (₹) with decimal accuracy</span>
+                  <span>Private by default—nothing leaves your personal space</span>
                 </div>
                 <div className={styles.showcaseBullet}>
                   <CheckCircle2 size={14} color="var(--accent-forest)" style={{ flexShrink: 0, marginTop: 2 }} />
-                  <span>Light, Dark, and System themes across 4 languages</span>
+                  <span>Track personal spending in CAD or INR</span>
                 </div>
               </div>
             </article>
@@ -986,19 +994,19 @@ export function AuthScreen({
                 <Users size={18} />
               </div>
               <h3 className={styles.featureCardTitle} style={{ fontSize: 17 }}>
-                Shared groups
+                Shared household (optional)
               </h3>
               <p className={styles.featureCardDesc}>
-                Create a group for your partner, family, or roommates whenever you want to collaborate on shared budgets and goals.
+                Create a shared group when you want to plan bills, household budgets, or joint savings goals together with partners or roommates.
               </p>
               <div className={styles.showcaseBulletList}>
                 <div className={styles.showcaseBullet}>
                   <CheckCircle2 size={14} color="var(--accent-forest)" style={{ flexShrink: 0, marginTop: 2 }} />
-                  <span>Invite by email or copy a join link for new accounts</span>
+                  <span>Separate shared overview with member controls</span>
                 </div>
                 <div className={styles.showcaseBullet}>
                   <CheckCircle2 size={14} color="var(--accent-forest)" style={{ flexShrink: 0, marginTop: 2 }} />
-                  <span>Manage group names, members, and permissions in Group settings</span>
+                  <span>Invite members by email or shareable invite link</span>
                 </div>
               </div>
             </article>
@@ -1007,32 +1015,32 @@ export function AuthScreen({
 
         <section id="how-it-works" className={styles.sectionBlock}>
           <div className={styles.sectionHeader}>
-            <span className={styles.sectionEyebrow}>Getting started</span>
-            <h2 className={styles.sectionTitle}>Three steps to get set up</h2>
+            <span className={styles.sectionEyebrow}>How it works</span>
+            <h2 className={styles.sectionTitle}>Simple from day one</h2>
           </div>
 
           <div className={styles.stepsGrid}>
             <div className={styles.stepCard}>
               <span className={styles.stepNum}>1</span>
-              <h3 className={styles.featureCardTitle}>Set your preferences</h3>
+              <h3 className={styles.featureCardTitle}>Create your private space</h3>
               <p className={styles.featureCardDesc}>
-                Pick CAD or INR and choose English, हिन्दी, తెలుగు, or Français when you create your account.
+                Sign up with your name, email, preferred currency, and language.
               </p>
             </div>
 
             <div className={styles.stepCard}>
               <span className={styles.stepNum}>2</span>
-              <h3 className={styles.featureCardTitle}>Add spending, budgets &amp; goals</h3>
+              <h3 className={styles.featureCardTitle}>Log money &amp; set limits</h3>
               <p className={styles.featureCardDesc}>
-                Record income, expenses, or savings in a few clicks and set category limits that fit your month.
+                Add income, expenses, or goal contributions and track monthly category budgets.
               </p>
             </div>
 
             <div className={styles.stepCard}>
               <span className={styles.stepNum}>3</span>
-              <h3 className={styles.featureCardTitle}>Review trends anytime</h3>
+              <h3 className={styles.featureCardTitle}>Stay solo or add a household</h3>
               <p className={styles.featureCardDesc}>
-                Check your savings rate, compare past periods, or open a shared group whenever needed.
+                Keep everything personal, or create a shared group whenever you choose to collaborate.
               </p>
             </div>
           </div>
@@ -1052,13 +1060,13 @@ export function AuthScreen({
                   }}
                 >
                   <ShieldCheck size={12} />
-                  <span>Security &amp; reliability</span>
+                  <span>Privacy &amp; security</span>
                 </span>
                 <h2 style={{ fontSize: 23, fontWeight: 700, letterSpacing: '-0.02em' }}>
-                  Built to keep your financial records safe and durable
+                  Private by default, protected end to end
                 </h2>
                 <p style={{ fontSize: 13.5, color: 'rgba(235, 244, 239, 0.84)', marginTop: 6, lineHeight: 1.55 }}>
-                  Every account is protected at the database and authentication layers, while personal spaces remain isolated from shared groups.
+                  Your account records stay saved safely and remain strictly personal unless you add items to a shared group.
                 </p>
               </div>
               <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap' }}>
@@ -1083,21 +1091,21 @@ export function AuthScreen({
 
             <div className={styles.securityGrid}>
               <div className={styles.securityItem}>
-                <div className={styles.securityItemTitle}>PostgreSQL persistence</div>
+                <div className={styles.securityItemTitle}>Strict workspace isolation</div>
                 <div className={styles.securityItemDesc}>
-                  Transactions, budgets, goals, and group memberships persist reliably in PostgreSQL across updates and deployments.
+                  Personal records never appear in household spaces unless you explicitly mark them as shared.
                 </div>
               </div>
               <div className={styles.securityItem}>
-                <div className={styles.securityItemTitle}>Salted scrypt hashing</div>
+                <div className={styles.securityItemTitle}>Protected passwords &amp; sessions</div>
                 <div className={styles.securityItemDesc}>
-                  Passwords are hashed with per-user salts via scrypt—plain-text passwords are never stored.
+                  Passwords are securely protected before storage, and your active session stays restricted to your account.
                 </div>
               </div>
               <div className={styles.securityItem}>
-                <div className={styles.securityItemTitle}>6-digit OTP password reset</div>
+                <div className={styles.securityItemTitle}>Verified email recovery</div>
                 <div className={styles.securityItemDesc}>
-                  Recover forgotten passwords securely using time-limited 6-digit verification codes without exposing account data.
+                  Reset a forgotten password safely through a temporary verification code sent to your account email.
                 </div>
               </div>
             </div>
@@ -1113,19 +1121,19 @@ export function AuthScreen({
           </div>
           <div className={styles.footerLinks}>
             <a className={styles.footerLink} href="#showcase">
-              Product tour
+              Explore
             </a>
             <a className={styles.footerLink} href="#workspaces">
-              Households
+              Personal vs. Shared
             </a>
             <a className={styles.footerLink} href="#how-it-works">
               How it works
             </a>
             <a className={styles.footerLink} href="#security">
-              Security
+              Privacy
             </a>
           </div>
-          <span>Personal &amp; shared household finance</span>
+          <span>Private by default · Shared when you choose</span>
         </div>
       </footer>
     </div>

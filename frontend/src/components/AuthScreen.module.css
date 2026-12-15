@@ -8,20 +8,20 @@
 
 .heroSection {
   position: relative;
-  min-height: clamp(520px, 76vh, 690px);
+  min-height: clamp(580px, 78vh, 690px);
   display: flex;
   flex-direction: column;
-  padding: 18px 24px 64px;
+  padding: 18px 24px 48px;
   overflow: hidden;
-  background: linear-gradient(135deg, #0b1f17 0%, #133328 52%, #0d241c 100%);
+  background: #0b1f17;
   color: #f4f7f5;
 }
 
 .topNav {
   position: relative;
-  z-index: 2;
+  z-index: 3;
   width: 100%;
-  max-width: 1120px;
+  max-width: 1180px;
   margin: 0 auto;
   padding: 6px 4px 18px;
   display: flex;
@@ -85,14 +85,17 @@
 
 .heroMain {
   position: relative;
-  z-index: 1;
+  z-index: 2;
   flex: 1;
-  display: grid;
-  place-items: center;
-  padding: 28px 0 12px;
+  width: 100%;
+  max-width: 1180px;
+  margin: 0 auto;
+  display: flex;
+  align-items: center;
+  padding: 24px 4px 16px;
 }
 
-/* Subtle Abstract Background Video Layer with Static Fallback */
+/* Full-bleed Looping Product Walkthrough Video + Reduced-Motion Static Fallback */
 .bgCanvas {
   position: absolute;
   inset: 0;
@@ -101,60 +104,73 @@
   z-index: 0;
 }
 
-.heroPosterFallback,
 .heroVideo {
   position: absolute;
   inset: 0;
   width: 100%;
   height: 100%;
   object-fit: cover;
-  opacity: 0.92;
+  object-position: right center;
+}
+
+.heroReducedMotionPoster {
+  display: none;
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  object-position: right center;
 }
 
 .heroScrim {
   position: absolute;
   inset: 0;
-  background:
-    radial-gradient(circle at 50% 44%, rgba(11, 31, 23, 0.34) 0%, rgba(11, 31, 23, 0.68) 100%),
-    linear-gradient(180deg, rgba(10, 28, 21, 0.54) 0%, rgba(10, 28, 21, 0.38) 55%, rgba(11, 30, 23, 0.72) 100%);
+  background: linear-gradient(
+    90deg,
+    rgba(10, 29, 22, 0.96) 0%,
+    rgba(10, 29, 22, 0.88) 36%,
+    rgba(10, 29, 22, 0.22) 52%,
+    rgba(10, 29, 22, 0.04) 100%
+  );
 }
 
-/* Focused Centered Hero Copy & CTAs */
-.heroCenter {
+/* Focused Left Hero Copy & Two Clear CTAs */
+.heroLeftCopy {
   position: relative;
-  z-index: 1;
+  z-index: 2;
   width: 100%;
-  max-width: 720px;
-  text-align: center;
+  max-width: 440px;
+  text-align: left;
   display: flex;
   flex-direction: column;
-  align-items: center;
-  gap: 18px;
+  align-items: flex-start;
+  gap: 16px;
 }
 
 .heroHeadline {
-  font-size: clamp(32px, 4.4vw, 50px);
-  line-height: 1.12;
+  font-size: clamp(28px, 3.2vw, 41px);
+  line-height: 1.15;
   font-weight: 700;
   letter-spacing: -0.03em;
   color: #ffffff;
-  text-shadow: 0 2px 24px rgba(0, 0, 0, 0.28);
+  text-shadow: 0 2px 24px rgba(0, 0, 0, 0.32);
 }
 
 .heroLead {
-  font-size: clamp(15.5px, 1.4vw, 18px);
+  font-size: 15.5px;
   line-height: 1.6;
-  color: rgba(238, 245, 241, 0.88);
-  max-width: 590px;
+  color: rgba(238, 245, 241, 0.9);
+  max-width: 420px;
 }
 
 .heroCtas {
   display: flex;
   align-items: center;
-  justify-content: center;
+  justify-content: flex-start;
   gap: 12px;
   flex-wrap: wrap;
-  margin-top: 6px;
+  margin-top: 4px;
 }
 
 .heroPrimaryBtn {
@@ -828,16 +844,57 @@
   .heroVideo {
     display: none;
   }
+
+  .heroReducedMotionPoster {
+    display: block;
+  }
 }
 
-@media (max-width: 880px) {
+@media (max-width: 960px) {
   .navLinks {
     display: none;
   }
 
   .heroSection {
-    min-height: 480px;
-    padding: 16px 18px 44px;
+    min-height: auto;
+    padding: 16px 18px 28px;
+    gap: 20px;
+  }
+
+  .heroMain {
+    padding: 8px 0 0;
+    justify-content: center;
+  }
+
+  .heroLeftCopy {
+    max-width: 560px;
+    align-items: center;
+    text-align: center;
+  }
+
+  .heroCtas {
+    justify-content: center;
+  }
+
+  .bgCanvas {
+    position: relative;
+    order: 3;
+    width: 100%;
+    max-width: 680px;
+    margin: 4px auto 0;
+    aspect-ratio: 16 / 9;
+    border-radius: 14px;
+    border: 1px solid rgba(255, 255, 255, 0.16);
+    box-shadow: 0 18px 40px rgba(4, 14, 10, 0.42);
+  }
+
+  .heroVideo,
+  .heroReducedMotionPoster {
+    object-position: center;
+  }
+
+  .heroScrim {
+    display: none;
   }
 
   .formCard {
@@ -848,7 +905,7 @@
   }
 
   .landingSections {
-    padding: 40px 18px 36px;
+    padding: 36px 18px 36px;
     gap: 44px;
   }
 
