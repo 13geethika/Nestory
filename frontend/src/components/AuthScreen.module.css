@@ -120,16 +120,14 @@
 
 .heroMain {
   position: relative;
-  z-index: 1;
+  z-index: 2;
   flex: 1;
   width: 100%;
   max-width: 1180px;
   margin: 0 auto;
-  display: grid;
-  grid-template-columns: minmax(0, 0.95fr) minmax(0, 1.05fr);
+  display: flex;
   align-items: center;
-  gap: clamp(24px, 4vw, 56px);
-  padding: clamp(8px, 2vh, 24px) 0;
+  padding: clamp(16px, 4vh, 48px) 0;
 }
 
 .heroLeftCopy {
@@ -137,6 +135,7 @@
   flex-direction: column;
   align-items: flex-start;
   gap: clamp(12px, 2vh, 18px);
+  max-width: 490px;
 }
 
 .heroHeadline {
@@ -145,13 +144,14 @@
   font-weight: 700;
   letter-spacing: -0.03em;
   color: #ffffff;
+  text-shadow: 0 2px 24px rgba(0, 0, 0, 0.3);
 }
 
 .heroLead {
   font-size: clamp(14.5px, 1.35vw, 17px);
   line-height: 1.6;
-  color: rgba(235, 244, 239, 0.88);
-  max-width: 480px;
+  color: rgba(235, 244, 239, 0.9);
+  max-width: 460px;
 }
 
 .heroCtas {
@@ -188,6 +188,7 @@
   color: #ffffff;
   background: rgba(255, 255, 255, 0.08);
   border: 1px solid rgba(255, 255, 255, 0.28);
+  backdrop-filter: blur(6px);
   display: inline-flex;
   align-items: center;
   gap: 7px;
@@ -198,145 +199,52 @@
   background: rgba(255, 255, 255, 0.16);
 }
 
-/* Interactive Hero Illustration Stage */
-.heroStageWrap {
+/* Full-Bleed Animated Background Video + Poster Fallback */
+.heroBgMedia {
+  position: absolute;
+  inset: 0;
   width: 100%;
-  display: flex;
-  flex-direction: column;
-  gap: 12px;
-  padding: clamp(12px, 1.8vw, 18px);
-  border-radius: 20px;
-  background: rgba(9, 26, 19, 0.62);
-  border: 1px solid rgba(154, 224, 185, 0.22);
-  box-shadow: 0 24px 56px rgba(4, 14, 10, 0.38);
-}
-
-.heroStageHeader {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-  flex-wrap: wrap;
-}
-
-.modeSwitcher {
-  display: inline-flex;
-  padding: 4px;
-  border-radius: 999px;
-  background: rgba(255, 255, 255, 0.08);
-  border: 1px solid rgba(255, 255, 255, 0.14);
-  gap: 4px;
-}
-
-.modeSwitchBtn {
-  padding: 7px 14px;
-  border-radius: 999px;
-  font-size: 13px;
-  font-weight: 600;
-  color: rgba(235, 244, 239, 0.82);
-  background: transparent;
-  cursor: pointer;
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  transition: background-color 160ms ease, color 160ms ease;
-}
-
-.modeSwitchBtn:hover {
-  color: #ffffff;
-}
-
-.modeSwitchBtn:focus-visible {
-  outline: 2px solid #8ae8ac;
-  outline-offset: 2px;
-}
-
-.modeSwitchBtnActive {
-  background: #8ae8ac;
-  color: #0d231b;
-}
-
-.modeSwitchBtnActive:hover {
-  color: #0d231b;
-}
-
-.modeStatusPill {
-  font-size: 11.5px;
-  font-weight: 600;
-  padding: 4px 10px;
-  border-radius: 999px;
-  background: rgba(138, 232, 172, 0.14);
-  color: #a4f0c0;
-  border: 1px solid rgba(138, 232, 172, 0.28);
-}
-
-.sceneCanvasBox {
-  width: 100%;
-  border-radius: 14px;
+  height: 100%;
+  pointer-events: none;
   overflow: hidden;
-  background: rgba(12, 34, 25, 0.92);
-  border: 1px solid rgba(255, 255, 255, 0.08);
+  z-index: 0;
 }
 
-.sceneSvg {
-  display: block;
+.heroVideo {
+  position: absolute;
+  inset: 0;
   width: 100%;
-  height: auto;
+  height: 100%;
+  object-fit: cover;
+  object-position: 76% center;
 }
 
-.sceneCaption {
-  font-size: 13px;
-  line-height: 1.5;
-  color: rgba(235, 244, 239, 0.86);
-  padding: 0 2px;
+.heroPosterFallback {
+  display: none;
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  object-position: 76% center;
 }
 
-/* Calm Scene Animations */
-@keyframes calmFloat {
-  0%,
-  100% {
-    transform: translateY(0px);
-  }
-  50% {
-    transform: translateY(-4px);
-  }
+.heroPosterVisible {
+  display: block;
 }
 
-@keyframes gentlePulse {
-  0%,
-  100% {
-    opacity: 0.72;
-  }
-  50% {
-    opacity: 1;
-  }
-}
-
-@keyframes arcDraw {
-  from {
-    stroke-dashoffset: 180;
-  }
-  to {
-    stroke-dashoffset: 0;
-  }
-}
-
-.animFloat {
-  animation: calmFloat 5s ease-in-out infinite;
-}
-
-.animFloatDelayed {
-  animation: calmFloat 5.6s ease-in-out 0.9s infinite;
-}
-
-.animPulse {
-  animation: gentlePulse 3.6s ease-in-out infinite;
-}
-
-.animArc {
-  stroke-dasharray: 180;
-  stroke-dashoffset: 0;
-  animation: arcDraw 0.9s ease-out;
+.heroScrim {
+  position: absolute;
+  inset: 0;
+  background:
+    linear-gradient(180deg, rgba(10, 29, 22, 0.54) 0%, transparent 25%),
+    linear-gradient(
+      90deg,
+      rgba(10, 29, 22, 0.92) 0%,
+      rgba(10, 29, 22, 0.76) 39%,
+      rgba(10, 29, 22, 0.22) 58%,
+      rgba(10, 29, 22, 0.1) 100%
+    );
 }
 
 /* ===========================
@@ -991,11 +899,12 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .animFloat,
-  .animFloatDelayed,
-  .animPulse,
-  .animArc {
-    animation: none !important;
+  .heroVideo {
+    display: none;
+  }
+
+  .heroPosterFallback {
+    display: block;
   }
 }
 
@@ -1004,19 +913,39 @@
     display: none;
   }
 
+  .heroSection {
+    min-height: 86vh;
+    min-height: 86svh;
+    padding: 16px 18px 40px;
+  }
+
   .heroMain {
-    grid-template-columns: 1fr;
-    gap: 24px;
-    padding: 8px 0 4px;
+    justify-content: center;
+    padding: 20px 0 16px;
   }
 
   .heroLeftCopy {
     align-items: center;
     text-align: center;
+    max-width: 540px;
   }
 
   .heroCtas {
     justify-content: center;
+  }
+
+  .heroVideo,
+  .heroPosterFallback {
+    object-position: 74% 58%;
+  }
+
+  .heroScrim {
+    background: linear-gradient(
+      180deg,
+      rgba(10, 29, 22, 0.74) 0%,
+      rgba(10, 29, 22, 0.62) 55%,
+      rgba(10, 29, 22, 0.84) 100%
+    );
   }
 
   .landingSections {

@@ -1,4 +1,4 @@
-import { useRef, useState } from 'react';
+import { useState } from 'react';
 import {
   AlertCircle,
   ArrowLeft,
@@ -13,7 +13,6 @@ import {
   Mail,
   MessageSquare,
   ShieldCheck,
-  User,
   Users,
   Wallet,
 } from 'lucide-react';
@@ -37,7 +36,6 @@ interface AuthScreenProps {
 
 type PageView = 'landing' | 'auth' | 'contact';
 type AuthMode = 'login' | 'register' | 'forgot';
-type HeroScenario = 'personal' | 'shared';
 type ShowcasePillar = 'overview' | 'budgets' | 'goals' | 'reports' | 'groups';
 
 const SHOWCASE_PILLARS: Record<
@@ -102,11 +100,8 @@ export function AuthScreen({
 }: AuthScreenProps) {
   const hasPendingInvite = Boolean((invitePreview && invitePreview.status === 'pending') || inviteNotice);
   const [view, setView] = useState<PageView>(hasPendingInvite ? 'auth' : 'landing');
-  const [heroScenario, setHeroScenario] = useState<HeroScenario>('personal');
   const [activeShowcase, setActiveShowcase] = useState<ShowcasePillar>('overview');
-
-  const personalTabRef = useRef<HTMLButtonElement | null>(null);
-  const sharedTabRef = useRef<HTMLButtonElement | null>(null);
+  const [heroVideoError, setHeroVideoError] = useState(false);
 
   const [mode, setMode] = useState<AuthMode>(
     invitePreview && invitePreview.status === 'pending'
@@ -190,27 +185,6 @@ export function AuthScreen({
   const exploreApp = () => {
     if (typeof document !== 'undefined') {
       document.getElementById('showcase')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
-    }
-  };
-
-  const handleHeroKeyDown = (e: React.KeyboardEvent<HTMLButtonElement>) => {
-    if (e.key === 'ArrowRight' || e.key === 'ArrowLeft' || e.key === 'Home' || e.key === 'End') {
-      e.preventDefault();
-      if (e.key === 'Home') {
-        setHeroScenario('personal');
-        personalTabRef.current?.focus();
-      } else if (e.key === 'End') {
-        setHeroScenario('shared');
-        sharedTabRef.current?.focus();
-      } else {
-        const next: HeroScenario = heroScenario === 'personal' ? 'shared' : 'personal';
-        setHeroScenario(next);
-        if (next === 'personal') {
-          personalTabRef.current?.focus();
-        } else {
-          sharedTabRef.current?.focus();
-        }
-      }
     }
   };
 
@@ -937,6 +911,32 @@ export function AuthScreen({
           </div>
         </header>
 
+        <div className={styles.heroBgMedia} aria-hidden="true">
+          {!heroVideoError && (
+            <video
+              className={styles.heroVideo}
+              autoPlay
+              loop
+              muted
+              playsInline
+              preload="auto"
+              poster="/hero-money-story-poster.png"
+              onError={() => setHeroVideoError(true)}
+            >
+              <source src="/hero-money-story.webm" type="video/webm" />
+              <source src="/hero-money-story.mp4" type="video/mp4" />
+            </video>
+          )}
+          <img
+            src="/hero-money-story-poster.png"
+            alt=""
+            className={`${styles.heroPosterFallback} ${
+              heroVideoError ? styles.heroPosterVisible : ''
+            }`}
+          />
+          <div className={styles.heroScrim} />
+        </div>
+
         <div className={styles.heroMain}>
           <div className={styles.heroLeftCopy}>
             <h1 className={styles.heroHeadline}>
@@ -964,380 +964,6 @@ export function AuthScreen({
               </button>
             </div>
           </div>
-
-          {/* Interactive Nestwise Scenario Illustration (Personal vs Shared household) */}
-          <section className={styles.heroStageWrap} aria-label="Interactive Nestwise scenario preview">
-            <div className={styles.heroStageHeader}>
-              <div className={styles.modeSwitcher} role="tablist" aria-label="Select scenario">
-                <button
-                  ref={personalTabRef}
-                  type="button"
-                  role="tab"
-                  aria-selected={heroScenario === 'personal'}
-                  tabIndex={heroScenario === 'personal' ? 0 : -1}
-                  className={`${styles.modeSwitchBtn} ${
-                    heroScenario === 'personal' ? styles.modeSwitchBtnActive : ''
-                  }`}
-                  onClick={() => setHeroScenario('personal')}
-                  onKeyDown={handleHeroKeyDown}
-                >
-                  <User size={14} />
-                  <span>Personal</span>
-                </button>
-                <button
-                  ref={sharedTabRef}
-                  type="button"
-                  role="tab"
-                  aria-selected={heroScenario === 'shared'}
-                  tabIndex={heroScenario === 'shared' ? 0 : -1}
-                  className={`${styles.modeSwitchBtn} ${
-                    heroScenario === 'shared' ? styles.modeSwitchBtnActive : ''
-                  }`}
-                  onClick={() => setHeroScenario('shared')}
-                  onKeyDown={handleHeroKeyDown}
-                >
-                  <Users size={14} />
-                  <span>Shared household</span>
-                </button>
-              </div>
-
-              <span className={styles.modeStatusPill}>
-                {heroScenario === 'personal' ? 'Private by default' : 'Personal stays separate'}
-              </span>
-            </div>
-
-            <div className={styles.sceneCanvasBox}>
-              {heroScenario === 'personal' ? (
-                <svg
-                  className={styles.sceneSvg}
-                  viewBox="0 0 600 380"
-                  role="img"
-                  aria-label="Illustration of one person privately tracking spending and saving toward a personal goal"
-                >
-                  <defs>
-                    <radialGradient id="personalHalo" cx="50%" cy="50%" r="52%">
-                      <stop offset="0%" stopColor="#46b680" stopOpacity="0.22" />
-                      <stop offset="100%" stopColor="#0c2219" stopOpacity="0" />
-                    </radialGradient>
-                  </defs>
-
-                  <rect width="600" height="380" fill="#0d251c" />
-                  <circle cx="300" cy="195" r="185" fill="url(#personalHalo)" />
-
-                  {/* Protective Private Perimeter Ring */}
-                  <rect
-                    x="44"
-                    y="28"
-                    width="512"
-                    height="324"
-                    rx="26"
-                    fill="rgba(22, 58, 44, 0.42)"
-                    stroke="rgba(138, 232, 172, 0.36)"
-                    strokeWidth="1.5"
-                    strokeDasharray="6 6"
-                  />
-
-                  {/* Private Badge Top Left */}
-                  <rect x="64" y="46" width="136" height="28" rx="14" fill="rgba(138, 232, 172, 0.16)" />
-                  <circle cx="80" cy="60" r="5" fill="#8ae8ac" />
-                  <text x="93" y="64" fill="#d8f7e4" fontSize="12" fontWeight="700">
-                    Private · Only you
-                  </text>
-
-                  {/* Left floating card: Everyday spending */}
-                  <g className={styles.animFloat}>
-                    <rect
-                      x="68"
-                      y="116"
-                      width="154"
-                      height="84"
-                      rx="14"
-                      fill="#163b2d"
-                      stroke="rgba(138, 232, 172, 0.25)"
-                    />
-                    <text x="84" y="140" fill="#a9d4bc" fontSize="11" fontWeight="600">
-                      Monthly spending
-                    </text>
-                    <text x="84" y="164" fill="#ffffff" fontSize="17" fontWeight="700">
-                      CA$1,420.50
-                    </text>
-                    <rect x="84" y="176" width="118" height="6" rx="3" fill="rgba(255,255,255,0.12)" />
-                    <rect x="84" y="176" width="76" height="6" rx="3" fill="#8ae8ac" />
-                  </g>
-
-                  {/* Calm Person in Center-Right guiding savings toward Personal Goal */}
-                  <g>
-                    {/* Subtle ground shadow */}
-                    <ellipse cx="300" cy="316" rx="74" ry="12" fill="rgba(5, 16, 11, 0.48)" />
-                    {/* Chair/backrest accent */}
-                    <rect x="252" y="196" width="96" height="106" rx="22" fill="#174534" />
-                    {/* Torso (warm terracotta sweater) */}
-                    <path
-                      d="M242 308 C242 232, 358 232, 358 308 Z"
-                      fill="#c96b4b"
-                    />
-                    {/* Neck & Head */}
-                    <rect x="291" y="182" width="18" height="28" rx="8" fill="#dba27d" />
-                    <circle cx="300" cy="158" r="30" fill="#eab38f" />
-                    {/* Hair */}
-                    <path
-                      d="M270 156 C268 126, 326 120, 330 150 C316 140, 286 142, 270 156 Z"
-                      fill="#232020"
-                    />
-                    <circle cx="268" cy="146" r="11" fill="#232020" />
-                    {/* Calm expression */}
-                    <path d="M294 157 Q299 161 304 157" stroke="#232020" strokeWidth="2.2" fill="none" strokeLinecap="round" />
-                    <path d="M312 157 Q317 161 322 157" stroke="#232020" strokeWidth="2.2" fill="none" strokeLinecap="round" />
-                    <path d="M300 170 Q307 175 314 170" stroke="#9d5844" strokeWidth="2.2" fill="none" strokeLinecap="round" />
-                    {/* Extended arm gently allocating savings */}
-                    <path
-                      d="M332 254 Q366 254 388 228"
-                      stroke="#c96b4b"
-                      strokeWidth="16"
-                      strokeLinecap="round"
-                      fill="none"
-                    />
-                    <circle cx="392" cy="224" r="9" fill="#eab38f" />
-                  </g>
-
-                  {/* Animated Savings Allocation Arc + Floating Token */}
-                  <path
-                    className={styles.animArc}
-                    d="M224 166 C295 142, 355 152, 412 184"
-                    fill="none"
-                    stroke="#8ae8ac"
-                    strokeWidth="2.2"
-                    strokeDasharray="5 5"
-                  />
-                  <g className={styles.animPulse}>
-                    <circle cx="388" cy="198" r="14" fill="#f0c76e" />
-                    <text x="383" y="203" fill="#261c08" fontSize="13" fontWeight="700">
-                      $
-                    </text>
-                  </g>
-
-                  {/* Right Card: Personal Savings Goal Ring */}
-                  <g className={styles.animFloatDelayed}>
-                    <rect
-                      x="388"
-                      y="110"
-                      width="148"
-                      height="146"
-                      rx="16"
-                      fill="#163b2d"
-                      stroke="rgba(138, 232, 172, 0.32)"
-                    />
-                    <text x="404" y="134" fill="#a9d4bc" fontSize="11" fontWeight="600">
-                      Emergency fund
-                    </text>
-                    {/* Goal Progress Donut */}
-                    <circle
-                      cx="462"
-                      cy="184"
-                      r="32"
-                      fill="none"
-                      stroke="rgba(255,255,255,0.12)"
-                      strokeWidth="8"
-                    />
-                    <circle
-                      cx="462"
-                      cy="184"
-                      r="32"
-                      fill="none"
-                      stroke="#8ae8ac"
-                      strokeWidth="8"
-                      strokeLinecap="round"
-                      strokeDasharray="164 201"
-                      transform="rotate(-90 462 184)"
-                    />
-                    <text x="446" y="189" fill="#ffffff" fontSize="14" fontWeight="700">
-                      82%
-                    </text>
-                    <text x="415" y="238" fill="#d8f7e4" fontSize="11.5" fontWeight="600">
-                      Personal goal saved
-                    </text>
-                  </g>
-                </svg>
-              ) : (
-                <svg
-                  className={styles.sceneSvg}
-                  viewBox="0 0 600 380"
-                  role="img"
-                  aria-label="Illustration of two household members planning shared bills and a shared goal while keeping personal finances separate"
-                >
-                  <defs>
-                    <radialGradient id="sharedHalo" cx="50%" cy="48%" r="50%">
-                      <stop offset="0%" stopColor="#65d49a" stopOpacity="0.24" />
-                      <stop offset="100%" stopColor="#0c2219" stopOpacity="0" />
-                    </radialGradient>
-                  </defs>
-
-                  <rect width="600" height="380" fill="#0d251c" />
-                  <circle cx="300" cy="186" r="190" fill="url(#sharedHalo)" />
-
-                  {/* Outer Private Spaces (Clearly Separate on Left & Right) */}
-                  <rect
-                    x="18"
-                    y="214"
-                    width="118"
-                    height="108"
-                    rx="14"
-                    fill="rgba(19, 48, 37, 0.85)"
-                    stroke="rgba(255, 255, 255, 0.2)"
-                    strokeDasharray="4 4"
-                  />
-                  <text x="32" y="238" fill="#9bc0ae" fontSize="10.5" fontWeight="700">
-                    PRIVATE
-                  </text>
-                  <text x="32" y="256" fill="#ffffff" fontSize="11.5" fontWeight="600">
-                    Personal spend
-                  </text>
-                  <text x="32" y="274" fill="#8ae8ac" fontSize="11" fontWeight="700">
-                    Stays separate
-                  </text>
-                  <rect x="32" y="290" width="84" height="6" rx="3" fill="rgba(255,255,255,0.14)" />
-                  <rect x="32" y="290" width="52" height="6" rx="3" fill="#8ae8ac" />
-
-                  <rect
-                    x="464"
-                    y="214"
-                    width="118"
-                    height="108"
-                    rx="14"
-                    fill="rgba(19, 48, 37, 0.85)"
-                    stroke="rgba(255, 255, 255, 0.2)"
-                    strokeDasharray="4 4"
-                  />
-                  <text x="478" y="238" fill="#9bc0ae" fontSize="10.5" fontWeight="700">
-                    PRIVATE
-                  </text>
-                  <text x="478" y="256" fill="#ffffff" fontSize="11.5" fontWeight="600">
-                    Personal goal
-                  </text>
-                  <text x="478" y="274" fill="#f0c76e" fontSize="11" fontWeight="700">
-                    Only visible to you
-                  </text>
-                  <rect x="478" y="290" width="84" height="6" rx="3" fill="rgba(255,255,255,0.14)" />
-                  <rect x="478" y="290" width="62" height="6" rx="3" fill="#f0c76e" />
-
-                  {/* Central Shared Household Container */}
-                  <rect
-                    x="156"
-                    y="28"
-                    width="288"
-                    height="324"
-                    rx="24"
-                    fill="rgba(24, 68, 50, 0.65)"
-                    stroke="#8ae8ac"
-                    strokeWidth="1.6"
-                  />
-                  <rect x="220" y="42" width="160" height="26" rx="13" fill="rgba(138, 232, 172, 0.2)" />
-                  <text x="242" y="59" fill="#d8f7e4" fontSize="11.5" fontWeight="700">
-                    Shared household
-                  </text>
-
-                  {/* Shared Cards in the Center */}
-                  <g className={styles.animFloat}>
-                    <rect
-                      x="182"
-                      y="86"
-                      width="236"
-                      height="60"
-                      rx="12"
-                      fill="#13382a"
-                      stroke="rgba(138, 232, 172, 0.28)"
-                    />
-                    <text x="196" y="108" fill="#a9d4bc" fontSize="10.5" fontWeight="600">
-                      Household bills · Shared
-                    </text>
-                    <text x="196" y="128" fill="#ffffff" fontSize="14.5" fontWeight="700">
-                      CA$1,950 / CA$2,200
-                    </text>
-                    <rect x="338" y="114" width="66" height="7" rx="3.5" fill="rgba(255,255,255,0.14)" />
-                    <rect x="338" y="114" width="54" height="7" rx="3.5" fill="#8ae8ac" />
-                  </g>
-
-                  <g className={styles.animFloatDelayed}>
-                    <rect
-                      x="182"
-                      y="156"
-                      width="236"
-                      height="56"
-                      rx="12"
-                      fill="#13382a"
-                      stroke="rgba(240, 199, 110, 0.3)"
-                    />
-                    <text x="196" y="177" fill="#f0c76e" fontSize="10.5" fontWeight="600">
-                      Shared goal · Family trip
-                    </text>
-                    <text x="196" y="196" fill="#ffffff" fontSize="14.5" fontWeight="700">
-                      CA$6,200 saved
-                    </text>
-                    <text x="348" y="195" fill="#8ae8ac" fontSize="12" fontWeight="700">
-                      On track
-                    </text>
-                  </g>
-
-                  {/* Two Household Members Calmly Collaborating */}
-                  <ellipse cx="300" cy="332" rx="116" ry="12" fill="rgba(5, 16, 11, 0.45)" />
-
-                  {/* Member Left */}
-                  <g>
-                    <path d="M180 326 C180 264, 266 264, 266 326 Z" fill="#2a8660" />
-                    <rect x="216" y="246" width="14" height="22" rx="7" fill="#b47b56" />
-                    <circle cx="223" cy="226" r="24" fill="#c78b63" />
-                    <path
-                      d="M199 224 C198 200, 245 198, 247 220 C233 212, 212 214, 199 224 Z"
-                      fill="#201d1d"
-                    />
-                    <path d="M225 225 Q229 228 233 225" stroke="#201d1d" strokeWidth="2" fill="none" strokeLinecap="round" />
-                    <path d="M224 236 Q230 240 236 236" stroke="#854b35" strokeWidth="2" fill="none" strokeLinecap="round" />
-                    <path
-                      d="M248 286 Q272 276 284 260"
-                      stroke="#2a8660"
-                      strokeWidth="12"
-                      strokeLinecap="round"
-                      fill="none"
-                    />
-                    <circle cx="286" cy="257" r="7.5" fill="#c78b63" />
-                  </g>
-
-                  {/* Member Right */}
-                  <g>
-                    <path d="M334 326 C334 264, 420 264, 420 326 Z" fill="#d9a14a" />
-                    <rect x="370" y="246" width="14" height="22" rx="7" fill="#d8a27e" />
-                    <circle cx="377" cy="226" r="24" fill="#eab38f" />
-                    <path
-                      d="M353 222 C355 198, 404 200, 401 232 C392 214, 368 212, 353 222 Z"
-                      fill="#452c1f"
-                    />
-                    <path d="M366 225 Q370 228 374 225" stroke="#201d1d" strokeWidth="2" fill="none" strokeLinecap="round" />
-                    <path d="M363 236 Q369 240 375 236" stroke="#9d5844" strokeWidth="2" fill="none" strokeLinecap="round" />
-                    <path
-                      d="M352 286 Q328 276 316 260"
-                      stroke="#d9a14a"
-                      strokeWidth="12"
-                      strokeLinecap="round"
-                      fill="none"
-                    />
-                    <circle cx="314" cy="257" r="7.5" fill="#eab38f" />
-                  </g>
-
-                  {/* Gentle Shared Connection Token */}
-                  <g className={styles.animPulse}>
-                    <circle cx="300" cy="242" r="13" fill="#8ae8ac" />
-                    <path d="M294 242 L298 246 L307 237" stroke="#0d251c" strokeWidth="2.4" fill="none" strokeLinecap="round" strokeLinejoin="round" />
-                  </g>
-                </svg>
-              )}
-            </div>
-
-            <p className={styles.sceneCaption}>
-              {heroScenario === 'personal'
-                ? 'Personal space: track everyday spending and save toward personal goals visible only to you.'
-                : 'Shared household: plan shared bills and family goals together while each person’s private money stays separate.'}
-            </p>
-          </section>
         </div>
       </div>
 
