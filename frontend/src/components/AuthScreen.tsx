@@ -88,9 +88,9 @@ const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
 function toFriendlyRecoveryMessage(raw: string, hasPreviewCode: boolean): string {
   if (hasPreviewCode) {
-    return 'Use the 6-digit verification code below to set a new password.';
+    return 'Enter the 6-digit reset code shown below to choose a new password.';
   }
-  return raw.replace(/\bOTP\b/gi, 'verification code');
+  return raw.replace(/\bOTP\b/gi, 'reset code');
 }
 
 export function AuthScreen({
@@ -130,6 +130,13 @@ export function AuthScreen({
   } | null>(null);
 
   const [error, setError] = useState<string | null>(null);
+  const [fieldErrors, setFieldErrors] = useState<{
+    name?: string;
+    email?: string;
+    password?: string;
+    code?: string;
+    newPassword?: string;
+  }>({});
   const [successMsg, setSuccessMsg] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
 
@@ -151,6 +158,7 @@ export function AuthScreen({
   const switchAuthMode = (next: AuthMode) => {
     setMode(next);
     setError(null);
+    setFieldErrors({});
     if (next !== 'login') {
       setSuccessMsg(null);
     }
@@ -193,19 +201,22 @@ export function AuthScreen({
     setError(null);
     setSuccessMsg(null);
 
+    const nextErrors: typeof fieldErrors = {};
     const trimmedEmail = email.trim();
     if (mode === 'register' && name.trim().length < 2) {
-      setError('Please enter your full name (at least 2 characters).');
-      return;
+      nextErrors.name = 'Enter your full name (at least 2 characters).';
     }
     if (!EMAIL_PATTERN.test(trimmedEmail)) {
-      setError('Please enter a valid email address.');
-      return;
+      nextErrors.email = 'Enter a valid email address.';
     }
     if (password.length < 6) {
-      setError('Password must be at least 6 characters.');
+      nextErrors.password = 'Enter at least 6 characters.';
+    }
+    if (Object.keys(nextErrors).length > 0) {
+      setFieldErrors(nextErrors);
       return;
     }
+    setFieldErrors({});
 
     setSubmitting(true);
     try {
@@ -236,9 +247,10 @@ export function AuthScreen({
 
     const trimmedEmail = email.trim();
     if (!EMAIL_PATTERN.test(trimmedEmail)) {
-      setError('Please enter a valid account email address.');
+      setFieldErrors({ email: 'Enter the email address on your account.' });
       return;
     }
+    setFieldErrors({});
 
     setSubmitting(true);
     try {
@@ -250,7 +262,7 @@ export function AuthScreen({
       setForgotStep('verify');
       setResetCodeInput(res.previewOtp ?? '');
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Unable to send verification code.');
+      setError(err instanceof Error ? err.message : 'Unable to send reset instructions.');
     } finally {
       setSubmitting(false);
     }
@@ -260,15 +272,19 @@ export function AuthScreen({
     e.preventDefault();
     setError(null);
 
+    const nextErrors: typeof fieldErrors = {};
     const code = resetCodeInput.trim();
     if (!/^\d{6}$/.test(code)) {
-      setError('Please enter the 6-digit verification code.');
-      return;
+      nextErrors.code = 'Enter the 6-digit reset code.';
     }
     if (newPassword.length < 6) {
-      setError('New password must be at least 6 characters.');
+      nextErrors.newPassword = 'New password must be at least 6 characters.';
+    }
+    if (Object.keys(nextErrors).length > 0) {
+      setFieldErrors(nextErrors);
       return;
     }
+    setFieldErrors({});
 
     setSubmitting(true);
     try {
@@ -283,7 +299,7 @@ export function AuthScreen({
       setNewPassword('');
       setRecoveryInfo(null);
       setForgotStep('request');
-      setSuccessMsg(res.message.replace(/\bOTP\b/gi, 'verification code'));
+      setSuccessMsg(res.message.replace(/\bOTP\b/gi, 'reset code'));
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Unable to update password.');
     } finally {
@@ -361,8 +377,8 @@ export function AuthScreen({
                   : mode === 'register'
                     ? 'Start tracking personal money privately, with shared groups anytime.'
                     : forgotStep === 'request'
-                      ? 'Enter your email address to receive a 6-digit verification code.'
-                      : 'Enter the 6-digit code and choose a new password.'}
+                      ? 'Enter your email address to request a password reset.'
+                      : 'Enter the 6-digit reset code and choose a new password.'}
               </p>
             </div>
 
@@ -393,23 +409,31 @@ export function AuthScreen({
 
             {mode === 'forgot' ? (
               forgotStep === 'request' ? (
-                <form className={styles.form} onSubmit={handleRequestCode} noValidate>
+                <form className={styles.form} onSubmit={handleRequestCode} noValidate aria-busy={submitting}>
                   <div className={styles.field}>
                     <label className={styles.label} htmlFor="forgot-email">
                       Email address
                     </label>
                     <input
                       id="forgot-email"
-                      className={styles.input}
+                      className={`${styles.input} ${fieldErrors.email ? styles.inputInvalid : ''}`}
                       type="email"
                       autoComplete="email"
+                      aria-invalid={Boolean(fieldErrors.email)}
+                      aria-describedby={fieldErrors.email ? 'forgot-email-err' : undefined}
                       value={email}
                       onChange={(e) => {
                         setEmail(e.target.value);
+                        if (fieldErrors.email) setFieldErrors((p) => ({ ...p, email: undefined }));
                         if (error) setError(null);
                       }}
                       placeholder="name@example.com"
                     />
+                    {fieldErrors.email && (
+                      <span id="forgot-email-err" className={styles.fieldErrorText}>
+                        {fieldErrors.email}
+                      </span>
+                    )}
                   </div>
 
                   {error && (
@@ -421,18 +445,18 @@ export function AuthScreen({
 
                   <button type="submit" className={styles.submitBtn} disabled={submitting}>
                     <Mail size={15} />
-                    <span>{submitting ? 'Sending code...' : 'Send verification code'}</span>
+                    <span>{submitting ? 'Sending reset code...' : 'Send reset code'}</span>
                   </button>
                 </form>
               ) : (
-                <form className={styles.form} onSubmit={handleResetPassword} noValidate>
+                <form className={styles.form} onSubmit={handleResetPassword} noValidate aria-busy={submitting}>
                   {recoveryInfo && (
                     <div className={styles.successBox} role="status">
                       <KeyRound size={15} style={{ flexShrink: 0, marginTop: 2 }} />
                       <div>
                         <div>{recoveryInfo.message}</div>
                         {recoveryInfo.previewCode && (
-                          <div className={styles.codePreviewPill} aria-label="Verification code">
+                          <div className={styles.codePreviewPill} aria-label="Reset code">
                             {recoveryInfo.previewCode}
                           </div>
                         )}
@@ -443,32 +467,41 @@ export function AuthScreen({
                   <div className={styles.field}>
                     <div className={styles.labelRow}>
                       <label className={styles.label} htmlFor="reset-code">
-                        6-digit verification code
+                        6-digit reset code
                       </label>
                       <button
                         type="button"
                         className={styles.inlineLink}
                         onClick={() => {
                           setForgotStep('request');
+                          setFieldErrors({});
                           setError(null);
                         }}
                       >
-                        Resend code
+                        Request new code
                       </button>
                     </div>
                     <input
                       id="reset-code"
-                      className={styles.input}
+                      className={`${styles.input} ${fieldErrors.code ? styles.inputInvalid : ''}`}
                       type="text"
                       inputMode="numeric"
                       maxLength={6}
+                      aria-invalid={Boolean(fieldErrors.code)}
+                      aria-describedby={fieldErrors.code ? 'reset-code-err' : undefined}
                       value={resetCodeInput}
                       onChange={(e) => {
                         setResetCodeInput(e.target.value.replace(/\D/g, '').slice(0, 6));
+                        if (fieldErrors.code) setFieldErrors((p) => ({ ...p, code: undefined }));
                         if (error) setError(null);
                       }}
                       placeholder="Enter 6-digit code"
                     />
+                    {fieldErrors.code && (
+                      <span id="reset-code-err" className={styles.fieldErrorText}>
+                        {fieldErrors.code}
+                      </span>
+                    )}
                   </div>
 
                   <div className={styles.field}>
@@ -478,12 +511,17 @@ export function AuthScreen({
                     <div className={styles.inputWrap}>
                       <input
                         id="reset-new-password"
-                        className={styles.input}
+                        className={`${styles.input} ${fieldErrors.newPassword ? styles.inputInvalid : ''}`}
                         type={showNewPassword ? 'text' : 'password'}
                         autoComplete="new-password"
+                        aria-invalid={Boolean(fieldErrors.newPassword)}
+                        aria-describedby={fieldErrors.newPassword ? 'reset-pass-err' : undefined}
                         value={newPassword}
                         onChange={(e) => {
                           setNewPassword(e.target.value);
+                          if (fieldErrors.newPassword) {
+                            setFieldErrors((p) => ({ ...p, newPassword: undefined }));
+                          }
                           if (error) setError(null);
                         }}
                         placeholder="At least 6 characters"
@@ -494,10 +532,16 @@ export function AuthScreen({
                         className={styles.passwordToggleBtn}
                         onClick={() => setShowNewPassword((prev) => !prev)}
                         aria-label={showNewPassword ? 'Hide password' : 'Show password'}
+                        aria-pressed={showNewPassword}
                       >
                         {showNewPassword ? <EyeOff size={15} /> : <Eye size={15} />}
                       </button>
                     </div>
+                    {fieldErrors.newPassword && (
+                      <span id="reset-pass-err" className={styles.fieldErrorText}>
+                        {fieldErrors.newPassword}
+                      </span>
+                    )}
                   </div>
 
                   {error && (
@@ -514,7 +558,7 @@ export function AuthScreen({
                 </form>
               )
             ) : (
-              <form className={styles.form} onSubmit={handleLoginOrRegister} noValidate>
+              <form className={styles.form} onSubmit={handleLoginOrRegister} noValidate aria-busy={submitting}>
                 {mode === 'register' && (
                   <div className={styles.field}>
                     <label className={styles.label} htmlFor="auth-name">
@@ -522,15 +566,24 @@ export function AuthScreen({
                     </label>
                     <input
                       id="auth-name"
-                      className={styles.input}
+                      className={`${styles.input} ${fieldErrors.name ? styles.inputInvalid : ''}`}
                       type="text"
+                      autoComplete="name"
+                      aria-invalid={Boolean(fieldErrors.name)}
+                      aria-describedby={fieldErrors.name ? 'auth-name-err' : undefined}
                       value={name}
                       onChange={(e) => {
                         setName(e.target.value);
+                        if (fieldErrors.name) setFieldErrors((p) => ({ ...p, name: undefined }));
                         if (error) setError(null);
                       }}
-                      placeholder="e.g. Arjun Patel"
+                      placeholder="e.g. Alex Mercer"
                     />
+                    {fieldErrors.name && (
+                      <span id="auth-name-err" className={styles.fieldErrorText}>
+                        {fieldErrors.name}
+                      </span>
+                    )}
                   </div>
                 )}
 
@@ -540,16 +593,24 @@ export function AuthScreen({
                   </label>
                   <input
                     id="auth-email"
-                    className={styles.input}
+                    className={`${styles.input} ${fieldErrors.email ? styles.inputInvalid : ''}`}
                     type="email"
                     autoComplete="email"
+                    aria-invalid={Boolean(fieldErrors.email)}
+                    aria-describedby={fieldErrors.email ? 'auth-email-err' : undefined}
                     value={email}
                     onChange={(e) => {
                       setEmail(e.target.value);
+                      if (fieldErrors.email) setFieldErrors((p) => ({ ...p, email: undefined }));
                       if (error) setError(null);
                     }}
                     placeholder="name@example.com"
                   />
+                  {fieldErrors.email && (
+                    <span id="auth-email-err" className={styles.fieldErrorText}>
+                      {fieldErrors.email}
+                    </span>
+                  )}
                 </div>
 
                 <div className={styles.field}>
@@ -570,12 +631,17 @@ export function AuthScreen({
                   <div className={styles.inputWrap}>
                     <input
                       id="auth-password"
-                      className={styles.input}
+                      className={`${styles.input} ${fieldErrors.password ? styles.inputInvalid : ''}`}
                       type={showPassword ? 'text' : 'password'}
                       autoComplete={mode === 'login' ? 'current-password' : 'new-password'}
+                      aria-invalid={Boolean(fieldErrors.password)}
+                      aria-describedby={fieldErrors.password ? 'auth-pass-err' : undefined}
                       value={password}
                       onChange={(e) => {
                         setPassword(e.target.value);
+                        if (fieldErrors.password) {
+                          setFieldErrors((p) => ({ ...p, password: undefined }));
+                        }
                         if (error) setError(null);
                       }}
                       placeholder={mode === 'login' ? 'Enter your password' : 'At least 6 characters'}
@@ -586,10 +652,16 @@ export function AuthScreen({
                       className={styles.passwordToggleBtn}
                       onClick={() => setShowPassword((prev) => !prev)}
                       aria-label={showPassword ? 'Hide password' : 'Show password'}
+                      aria-pressed={showPassword}
                     >
                       {showPassword ? <EyeOff size={15} /> : <Eye size={15} />}
                     </button>
                   </div>
+                  {fieldErrors.password && (
+                    <span id="auth-pass-err" className={styles.fieldErrorText}>
+                      {fieldErrors.password}
+                    </span>
+                  )}
                 </div>
 
                 {mode === 'register' && (
@@ -798,7 +870,7 @@ export function AuthScreen({
                       setContactName(e.target.value);
                       if (contactError) setContactError(null);
                     }}
-                    placeholder="e.g. Arjun Patel"
+                    placeholder="e.g. Alex Mercer"
                   />
                 </div>
 
@@ -1018,36 +1090,39 @@ export function AuthScreen({
               </div>
             </div>
 
-            <div className={styles.showcasePreviewWrap} aria-label={`${SHOWCASE_PILLARS[activeShowcase].label} preview`}>
+            <div className={styles.showcasePreviewWrap} aria-label={`${SHOWCASE_PILLARS[activeShowcase].label} sample preview`}>
               {activeShowcase === 'overview' && (
                 <>
-                  <div className={styles.previewHeaderRow}>
-                    <span>Personal overview · Monthly</span>
-                    <span className={styles.previewBadge}>Live snapshot</span>
+                  <div className={styles.mockAppTopBar}>
+                    <div style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
+                      <span>Personal space / Overview</span>
+                      <span className={styles.mockMutedPill}>Private</span>
+                    </div>
+                    <span className={styles.mockPrimaryPill}>+ Add transaction</span>
                   </div>
                   <div className={styles.previewKpiGrid}>
                     <div className={styles.previewKpiCard}>
                       <span style={{ fontSize: 11, color: 'var(--text-muted)' }}>Income</span>
-                      <strong className="tabular-nums" style={{ fontSize: 15, color: 'var(--text-primary)' }}>
-                        CA$5,450.00
+                      <strong className="tabular-nums" style={{ fontSize: 14.5, color: 'var(--text-primary)' }}>
+                        CA$4,800.00
                       </strong>
                     </div>
                     <div className={styles.previewKpiCard}>
                       <span style={{ fontSize: 11, color: 'var(--text-muted)' }}>Expenses</span>
-                      <strong className="tabular-nums" style={{ fontSize: 15, color: 'var(--accent-terracotta)' }}>
-                        CA$2,885.00
+                      <strong className="tabular-nums" style={{ fontSize: 14.5, color: 'var(--accent-terracotta)' }}>
+                        CA$2,640.00
                       </strong>
                     </div>
                     <div className={styles.previewKpiCard}>
                       <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 4 }}>
                         <span style={{ fontSize: 11, color: 'var(--text-muted)' }}>Savings</span>
                         <span className={styles.previewBadge} style={{ fontSize: 10, padding: '1px 6px' }}>
-                          47.1%
+                          45%
                         </span>
                       </div>
                       <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 6 }}>
-                        <strong className="tabular-nums" style={{ fontSize: 15, color: 'var(--accent-forest)' }}>
-                          CA$2,565.00
+                        <strong className="tabular-nums" style={{ fontSize: 14.5, color: 'var(--accent-forest)' }}>
+                          CA$2,160.00
                         </strong>
                         <svg width="28" height="14" viewBox="0 0 28 14" aria-hidden="true">
                           <polyline
@@ -1062,53 +1137,85 @@ export function AuthScreen({
                         </svg>
                       </div>
                       <span style={{ fontSize: 10.5, color: 'var(--text-muted)' }}>
-                        +5 percentage points vs previous month
+                        +4.5 percentage points vs previous month
                       </span>
                     </div>
                   </div>
-                  <div className={styles.previewRowCard}>
-                    <div className={styles.previewHeaderRow}>
-                      <span>Category breakdown</span>
-                      <span style={{ fontSize: 11, color: 'var(--text-muted)', fontWeight: 500 }}>
-                        Expenses &amp; goals
+                  <div className={styles.previewSplitGrid}>
+                    <div className={styles.previewRowCard}>
+                      <span style={{ fontSize: 11.5, fontWeight: 700, color: 'var(--text-primary)' }}>
+                        Category breakdown
                       </span>
+                      <div style={{ display: 'flex', alignItems: 'center', gap: 12, marginTop: 2 }}>
+                        <svg width="56" height="56" viewBox="0 0 42 42" aria-hidden="true" style={{ flexShrink: 0 }}>
+                          <circle cx="21" cy="21" r="15.9" fill="none" stroke="#185c41" strokeWidth="6" strokeDasharray="54 46" strokeDashoffset="25" />
+                          <circle cx="21" cy="21" r="15.9" fill="none" stroke="#3c9b6b" strokeWidth="6" strokeDasharray="28 72" strokeDashoffset="-29" />
+                          <circle cx="21" cy="21" r="15.9" fill="none" stroke="#8ad2a8" strokeWidth="6" strokeDasharray="18 82" strokeDashoffset="-57" />
+                        </svg>
+                        <div style={{ fontSize: 11, color: 'var(--text-secondary)', display: 'flex', flexDirection: 'column', gap: 3 }}>
+                          <span>Home &amp; bills · 54%</span>
+                          <span>Groceries · 28%</span>
+                          <span>Transport · 18%</span>
+                        </div>
+                      </div>
                     </div>
-                    <div className={styles.previewBarTrack} style={{ height: 10, display: 'flex' }}>
-                      <div style={{ width: '54%', background: '#185c41' }} />
-                      <div style={{ width: '24%', background: '#2e8b60' }} />
-                      <div style={{ width: '14%', background: '#61b88a' }} />
-                      <div style={{ width: '8%', background: '#9bd8b2' }} />
+                    <div className={styles.previewRowCard}>
+                      <span style={{ fontSize: 11.5, fontWeight: 700, color: 'var(--text-primary)' }}>
+                        Recent expenses
+                      </span>
+                      <div style={{ display: 'flex', flexDirection: 'column', gap: 6, fontSize: 11.5 }}>
+                        <div style={{ display: 'flex', justifyContent: 'space-between', color: 'var(--text-secondary)' }}>
+                          <span>Sample market</span>
+                          <strong style={{ color: 'var(--accent-terracotta)' }}>-CA$64.50</strong>
+                        </div>
+                        <div style={{ display: 'flex', justifyContent: 'space-between', color: 'var(--text-secondary)' }}>
+                          <span>City transit</span>
+                          <strong style={{ color: 'var(--accent-terracotta)' }}>-CA$42.00</strong>
+                        </div>
+                      </div>
                     </div>
-                    <span style={{ fontSize: 11.5, color: 'var(--text-secondary)' }}>
-                      Home &amp; bills · Groceries · Transport · Goals
-                    </span>
                   </div>
                 </>
               )}
 
               {activeShowcase === 'budgets' && (
                 <>
-                  <div className={styles.previewHeaderRow}>
-                    <span>Monthly budgets · Alert thresholds</span>
-                    <span className={styles.previewBadge}>80% · 90% · 100%</span>
+                  <div className={styles.mockAppTopBar}>
+                    <span>Personal space / Budgets</span>
+                    <span className={styles.mockMutedPill}>Sample preview</span>
                   </div>
                   <div className={styles.previewRowCard}>
-                    <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 12.5 }}>
-                      <strong>Groceries</strong>
-                      <span className="tabular-nums" style={{ color: 'var(--accent-forest)', fontWeight: 600 }}>
-                        CA$412.50 / CA$550.00 · On track
-                      </span>
+                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', fontSize: 12.5 }}>
+                      <div>
+                        <strong>Groceries</strong>{' '}
+                        <span className={styles.previewBadge} style={{ marginLeft: 4 }}>On track</span>
+                      </div>
+                      <span className={styles.mockMutedPill}>Edit details</span>
+                    </div>
+                    <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 12, color: 'var(--text-secondary)' }}>
+                      <span>CA$410.00 spent of CA$550.00</span>
+                      <span>CA$140.00 left</span>
                     </div>
                     <div className={styles.previewBarTrack}>
                       <div className={styles.previewBarFill} style={{ width: '75%' }} />
                     </div>
                   </div>
                   <div className={styles.previewRowCard}>
-                    <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 12.5 }}>
-                      <strong>Transport</strong>
-                      <span className="tabular-nums" style={{ color: 'var(--accent-ochre)', fontWeight: 600 }}>
-                        CA$264.00 / CA$300.00 · Near limit (88%)
-                      </span>
+                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', fontSize: 12.5 }}>
+                      <div>
+                        <strong>Transport</strong>{' '}
+                        <span
+                          className={styles.mockMutedPill}
+                          style={{ color: 'var(--accent-ochre)', borderColor: 'var(--accent-ochre)' }}
+                        >
+                          Near limit · 88%
+                        </span>
+                      </div>
+                      <span className={styles.mockMutedPill}>Edit details</span>
+                    </div>
+                    <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 12, color: 'var(--text-secondary)' }}>
+                      <span>CA$264.00 spent of CA$300.00</span>
+                      <span>CA$36.00 left</span>
                     </div>
                     <div className={styles.previewBarTrack}>
                       <div
@@ -1122,27 +1229,37 @@ export function AuthScreen({
 
               {activeShowcase === 'goals' && (
                 <>
-                  <div className={styles.previewHeaderRow}>
-                    <span>Savings goals · Personal &amp; Shared</span>
-                    <span className={styles.previewBadge}>Goal progress</span>
+                  <div className={styles.mockAppTopBar}>
+                    <span>Goals · Sample preview</span>
+                    <span className={styles.mockPrimaryPill}>+ New goal</span>
                   </div>
                   <div className={styles.previewRowCard}>
-                    <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 12.5 }}>
-                      <strong>Emergency fund · Personal</strong>
-                      <span className="tabular-nums" style={{ color: 'var(--accent-forest)', fontWeight: 700 }}>
-                        CA$4,250.00 / CA$5,000.00 (85%)
-                      </span>
+                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', fontSize: 12.5 }}>
+                      <div>
+                        <strong>Emergency fund</strong>{' '}
+                        <span className={styles.mockMutedPill}>Personal</span>
+                      </div>
+                      <span className={styles.mockMutedPill}>Edit details</span>
+                    </div>
+                    <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 12, color: 'var(--text-secondary)' }}>
+                      <span className="tabular-nums">CA$4,100.00 / CA$5,000.00</span>
+                      <strong style={{ color: 'var(--accent-forest)' }}>82%</strong>
                     </div>
                     <div className={styles.previewBarTrack}>
-                      <div className={styles.previewBarFill} style={{ width: '85%' }} />
+                      <div className={styles.previewBarFill} style={{ width: '82%' }} />
                     </div>
                   </div>
                   <div className={styles.previewRowCard}>
-                    <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 12.5 }}>
-                      <strong>Japan trip · Patel household</strong>
-                      <span className="tabular-nums" style={{ color: 'var(--accent-forest)', fontWeight: 700 }}>
-                        CA$1,950.00 / CA$3,000.00 (65%)
-                      </span>
+                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', fontSize: 12.5 }}>
+                      <div>
+                        <strong>Summer trip</strong>{' '}
+                        <span className={styles.previewBadge}>Maple household</span>
+                      </div>
+                      <span className={styles.mockMutedPill}>Edit details</span>
+                    </div>
+                    <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 12, color: 'var(--text-secondary)' }}>
+                      <span className="tabular-nums">CA$1,950.00 / CA$3,000.00</span>
+                      <strong style={{ color: 'var(--accent-forest)' }}>65% · Target Jul 2027</strong>
                     </div>
                     <div className={styles.previewBarTrack}>
                       <div className={styles.previewBarFill} style={{ width: '65%' }} />
@@ -1153,68 +1270,79 @@ export function AuthScreen({
 
               {activeShowcase === 'reports' && (
                 <>
-                  <div className={styles.previewHeaderRow}>
-                    <span>Reports · Period comparison &amp; goals</span>
-                    <span className={styles.previewBadge}>Monthly · Yearly</span>
+                  <div className={styles.mockAppTopBar}>
+                    <span>Reports · Sample preview</span>
+                    <span className={styles.mockMutedPill}>Monthly · Yearly</span>
                   </div>
                   <div className={styles.previewRowCard}>
                     <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 12.5 }}>
                       <strong>Savings rate</strong>
                       <span style={{ color: 'var(--accent-forest)', fontWeight: 700 }}>
-                        47.1% · +5.0 percentage points vs last month
+                        45.0% · +4.5 percentage points vs last month
                       </span>
                     </div>
                     <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10, marginTop: 4 }}>
                       <div style={{ padding: '7px 9px', borderRadius: 8, background: 'var(--bg-inset)' }}>
-                        <span style={{ fontSize: 10.5, color: 'var(--text-muted)' }}>Oct 2026</span>
+                        <span style={{ fontSize: 10.5, color: 'var(--text-muted)' }}>Sample month A</span>
                         <div style={{ fontSize: 12.5, fontWeight: 700, color: 'var(--text-primary)' }}>
-                          CA$2,140.00 net
+                          CA$1,940.00 net
                         </div>
                       </div>
                       <div style={{ padding: '7px 9px', borderRadius: 8, background: 'var(--accent-forest-soft)' }}>
-                        <span style={{ fontSize: 10.5, color: 'var(--accent-forest)' }}>Nov 2026</span>
+                        <span style={{ fontSize: 10.5, color: 'var(--accent-forest)' }}>Sample month B</span>
                         <div style={{ fontSize: 12.5, fontWeight: 700, color: 'var(--accent-forest)' }}>
-                          CA$2,565.00 net
+                          CA$2,160.00 net
                         </div>
                       </div>
                     </div>
                   </div>
                   <div className={styles.previewRowCard}>
                     <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 12 }}>
-                      <strong>Budget tracking · Actual vs. limit</strong>
-                      <span style={{ color: 'var(--text-muted)' }}>Daily &amp; 12-month goals</span>
+                      <strong>Goal progress · Last 12 months</strong>
+                      <span style={{ color: 'var(--text-muted)' }}>Daily &amp; yearly curves</span>
                     </div>
-                    <div className={styles.previewBarTrack} style={{ height: 8 }}>
-                      <div style={{ width: '78%', height: '100%', background: '#185c41', borderRadius: 999 }} />
-                    </div>
+                    <svg width="100%" height="44" viewBox="0 0 280 44" aria-hidden="true">
+                      <polyline
+                        fill="none"
+                        stroke="#185c41"
+                        strokeWidth="2.2"
+                        strokeLinecap="round"
+                        points="6,36 62,34 118,28 174,20 230,14 274,8"
+                      />
+                      <polyline
+                        fill="none"
+                        stroke="#52a67a"
+                        strokeWidth="2.0"
+                        strokeLinecap="round"
+                        points="6,40 62,38 118,36 174,30 230,24 274,18"
+                      />
+                    </svg>
                   </div>
                 </>
               )}
 
               {activeShowcase === 'groups' && (
                 <>
-                  <div className={styles.previewHeaderRow}>
-                    <span>Workspace switcher · Private by default</span>
-                    <span className={styles.previewBadge}>Optional sharing</span>
+                  <div className={styles.mockAppTopBar}>
+                    <span>Workspace switcher · Sample preview</span>
+                    <span className={styles.mockMutedPill}>Private by default</span>
                   </div>
                   <div className={styles.previewRowCard}>
                     <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
                       <strong style={{ fontSize: 12.5 }}>Personal space</strong>
-                      <span className={styles.previewBadge}>Private</span>
+                      <span className={styles.mockMutedPill}>Private</span>
                     </div>
                     <span style={{ fontSize: 12, color: 'var(--text-secondary)' }}>
-                      Personal transactions, budgets, and goals stay visible only to you.
+                      Personal transactions, budgets, and private goals stay separated here.
                     </span>
                   </div>
                   <div className={styles.previewRowCard}>
                     <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                      <strong style={{ fontSize: 12.5 }}>Patel household</strong>
-                      <span style={{ fontSize: 11.5, color: 'var(--accent-forest)', fontWeight: 600 }}>
-                        Shared · Invite member
-                      </span>
+                      <strong style={{ fontSize: 12.5 }}>Maple household</strong>
+                      <span className={styles.mockPrimaryPill}>+ Invite member</span>
                     </div>
                     <span style={{ fontSize: 12, color: 'var(--text-secondary)' }}>
-                      Collaborate with household members via email invite or shareable invite link.
+                      Shared household bills and joint goals · Invite via account email or shareable link.
                     </span>
                   </div>
                 </>
@@ -1326,13 +1454,13 @@ export function AuthScreen({
                   }}
                 >
                   <ShieldCheck size={12} />
-                  <span>Privacy &amp; account protection</span>
+                  <span>Privacy &amp; sharing choice</span>
                 </span>
                 <h2 style={{ fontSize: 23, fontWeight: 700, letterSpacing: '-0.02em' }}>
-                  Private by default, simple to recover
+                  Your finances stay private until you choose to share
                 </h2>
                 <p style={{ fontSize: 13.5, color: 'rgba(235, 244, 239, 0.86)', marginTop: 6, lineHeight: 1.55 }}>
-                  Your financial records stay saved to your account and remain strictly personal unless you add items to a shared household.
+                  Personal activity stays separate from household spaces so you decide what others can see.
                 </p>
               </div>
               <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap' }}>
@@ -1359,19 +1487,19 @@ export function AuthScreen({
               <div className={styles.securityItem}>
                 <div className={styles.securityItemTitle}>Private by default</div>
                 <div className={styles.securityItemDesc}>
-                  Personal spending, budgets, and goals stay separated from shared household groups unless you mark them shared.
+                  Anything you record in your personal space stays visible only to you.
                 </div>
               </div>
               <div className={styles.securityItem}>
-                <div className={styles.securityItemTitle}>Protected access</div>
+                <div className={styles.securityItemTitle}>Share only what you choose</div>
                 <div className={styles.securityItemDesc}>
-                  Your password is never kept in plain text, and your active sign-in remains tied to your account.
+                  Create a household group whenever you want to plan shared bills or joint goals together.
                 </div>
               </div>
               <div className={styles.securityItem}>
-                <div className={styles.securityItemTitle}>Straightforward recovery</div>
+                <div className={styles.securityItemTitle}>Manage your access</div>
                 <div className={styles.securityItemDesc}>
-                  If you forget your password, reset it safely with a temporary verification code sent to your email.
+                  Update group settings, remove shared items, or leave a household group anytime.
                 </div>
               </div>
             </div>
@@ -1386,10 +1514,14 @@ export function AuthScreen({
             <span>Nestwise</span>
             <span style={{ fontWeight: 400, color: 'var(--text-muted)' }}>·</span>
             <span style={{ fontWeight: 400, color: 'var(--text-muted)' }}>
-              Need help with your account or household space?
+              Personal &amp; household money planning
             </span>
           </div>
           <div className={styles.footerActions}>
+            <a className={styles.footerLinkBtn} href="#security">
+              <ShieldCheck size={14} />
+              <span>Privacy</span>
+            </a>
             <button type="button" className={styles.footerLinkBtn} onClick={openContactPage}>
               <MessageSquare size={14} />
               <span>Contact</span>
